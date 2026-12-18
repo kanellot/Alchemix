@@ -1,16 +1,16 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.0"
+version: "0.1.1"
 spec_series: "0.1"
-implements_functional: "0.1.0"
+implements_functional: "0.1.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-17"
+last_updated: "2026-12-18"
 ---
 
-# Especificación Técnica — kAudio Studio (v0.1.0)
+# Especificación Técnica — Alchemix (v0.1.1)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **kAudio Studio v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.0`), [arquitectura_software.md](file:///c:/Users/kanel/kAduio_Studio/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.0`) y los 10 registros de [ADRs.md](file:///c:/Users/kanel/kAduio_Studio/spec/ADRs.md) (`SPEC-ADR v0.1.0`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`), [arquitectura_software.md](file:///c:/Users/kanel/kAduio_Studio/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/kAduio_Studio/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.1`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/kAduio_Studio/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
 
 ---
 
@@ -18,20 +18,20 @@ last_updated: "2026-12-17"
 
 ### 1.1. Arquitectura General del Sistema
 
-**kAudio Studio** sigue una arquitectura de **aplicación de escritorio híbrida 100 % local** compuesta por cuatro planos desacoplados:
+**Alchemix** sigue una arquitectura de **aplicación de escritorio híbrida 100 % local** compuesta por cuatro planos desacoplados (más el pipeline *build-time* de gráficos UI):
 
 1. **Plano de Arranque y Provisionamiento (`launcher/`):** *Thin Bootstrapper* ligero (`< 80 MB`) sin dependencias pesadas que detecta el hardware del equipo, provisiona Python (`python-build-standalone`) y el entorno aislado `.venv` con `uv sync --extra <backend>` (ADR-003).
-2. **Plano de Presentación (`frontend/` + `pywebview`):** Ventana nativa del SO (`pywebview`, ADR-001) que renderiza un bundle estático ligero (Vite + TypeScript + `wavesurfer.js` core + Web Audio API + `i18n/{es,en}.json`, ADR-002, ADR-009) servido localmente por FastAPI.
-3. **Plano de Control y Servicios (`src/kaudio/`):** Servidor local **FastAPI** enlazado exclusivamente a `127.0.0.1` en puerto efímero con autenticación por token de sesión por arranque. Orquesta configuración (`config.json`), catálogo (`models_manifest.json`), descargas transaccionales, decodificación/picos de audio (`soundfile`) y ciclo de vida de trabajos.
+2. **Plano de Presentación (`frontend/` + `pywebview`):** Ventana nativa del SO (`pywebview`, ADR-001) que renderiza un bundle estático ligero (Vite + TypeScript + `wavesurfer.js` core + Web Audio API + `i18n/{cat,es,en}.json` + assets UI precocinados en `frontend/public/assets/ui/` sin WebGL en runtime, ADR-002, ADR-009, ADR-011) servido localmente por FastAPI.
+3. **Plano de Control y Servicios (`src/alchemix/`):** Servidor local **FastAPI** enlazado exclusivamente a `127.0.0.1` en puerto efímero con autenticación por token de sesión por arranque. Orquesta configuración (`config.json`), catálogo (`models_manifest.json`), descargas transaccionales, decodificación/picos de audio (`soundfile`) y ciclo de vida de trabajos.
 4. **Plano de Cómputo Aislado (Subproceso de Inferencia — Política Zero-Idle):** Cada tarea de separación de audio (**Acapella**, **Instrumental**, **Stems**) se ejecuta en un **subproceso hijo aislado** (`spawn`) que carga el modelo bajo demanda desde caché local, invoca el `InferenceRouter` (`PyTorch`, `ONNX Runtime`, `Apple MLX`, `OpenVINO`, ADR-004), escribe en `.tmp_<job_id>/` y garantiza cancelación instantánea con 0 residuos (ADR-008) y liberación del 100 % de VRAM/RAM al terminar (ADR-010).
 
-> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](file:///c:/Users/kanel/kAduio_Studio/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.0`).
+> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](file:///c:/Users/kanel/kAduio_Studio/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`).
 
 ```mermaid
 flowchart TD
     subgraph Desktop["Ventana Nativa (pywebview: WebView2 / WKWebView / WebKit2GTK)"]
-        UI["Frontend Vite + TypeScript + i18n (es/en)"]
-        PLAYER["Reproductor: Web Audio API (AudioContext + GainNodes) + wavesurfer.js core"]
+        UI["Frontend Vite + TypeScript + i18n (CAT/ES/EN) + Assets UI precocinados (0 WebGL)"]
+        PLAYER["Reproductor: Web Audio API (AudioContext + GainNodes + stopAll()) + wavesurfer.js core"]
     end
 
     subgraph Backend["Backend Local FastAPI (127.0.0.1:<puerto_efimero> + X-Session-Token)"]
@@ -65,27 +65,37 @@ flowchart TD
 ### 1.2. Estructura del Repositorio
 
 ```text
-kAudio_Studio/
+Alchemix/
 ├── .github/
 │   └── workflows/
 │       ├── ci.yml                     # Lint, mypy, pytest, check_versions.py, uv lock --check, vite build
 │       └── release.yml                # Matriz Win/Linux/macOS invocando scripts/build_local.py + SHA256SUMS
 ├── docs/
 │   ├── usuarios/                      # Guía de usuario final (mantenida por Specs Agent)
-│   └── developers/                    # Documentación técnica de arquitectura y contribución
+│   └── developers/                    # Documentación técnica, arquitectura y ui_design_reference.md
 ├── frontend/
 │   ├── package.json                   # Dependencias mínimas: vite, typescript, wavesurfer.js (core)
 │   ├── tsconfig.json                  # Tipado estricto TypeScript
 │   ├── vite.config.ts                 # Proxy dev hacia 127.0.0.1:8765 y build estático a frontend/dist/
 │   ├── index.html
+│   ├── public/                        # Versionado en Git sin Git LFS (~1–2 MB totales)
+│   │   ├── fonts/                     # Tipografías OFL 1.1 locales (*.woff2: Uncial Antiqua, Almendra)
+│   │   └── assets/
+│   │       └── ui/                    # ~15–20 assets BG2 precocinados + bake_manifest.json (hash de ui_graphics/)
+│   ├── dist/                          # Ignorado en Git; bundle estático generado por Vite (servido por FastAPI)
 │   └── src/
 │       ├── main.ts                    # Punto de entrada y gestor de vistas (Wizard / Main / Modos)
-│       ├── api/                       # Cliente tipado REST + WebSocket (con X-Session-Token)
-│       ├── audio/                     # AudioTransportCoordinator, MultiTrackPlayer, WaveformView
+│       ├── styles/                    # fonts.css (@font-face local) y theme-bg2.css (border-image 9-slice)
+│       ├── api/                       # client.ts (REST + X-Session-Token) y events.ts (WebSocket /ws/events)
+│       ├── audio/                     # coordinator.ts (stopAll()), multitrack.ts (GainNodes), waveform.ts
 │       ├── i18n/
-│       │   ├── es.json                # Traducciones en español (idioma por defecto)
+│       │   ├── index.ts               # Cargador i18n (orden selector: CAT | ES | EN; defecto: es)
+│       │   ├── cat.json               # Traducciones en catalán
+│       │   ├── es.json                # Traducciones en español (idioma por defecto al primer arranque)
 │       │   └── en.json                # Traducciones en inglés
-│       └── ui/                        # Componentes: OnboardingWizard, TaskDialog, ModeManager, DropZone
+│       └── ui/                        # TopBar.ts, MainWorkspace.ts, OnboardingWizard.ts, ExtractTaskModal.ts,
+│                                      # TaskProgressModal.ts, ModeManagerView.ts, SettingsModal.ts,
+│                                      # ErrorModal.ts, DownloadProgressModal.ts
 ├── launcher/
 │   ├── __init__.py
 │   ├── detect_hardware.py             # Sondeo OS/GPU/VRAM/RAM/drivers (100 % stdlib + ctypes, sin PyTorch)
@@ -93,16 +103,17 @@ kAudio_Studio/
 ├── manifests/
 │   └── models_manifest.json           # Catálogo versionado de modelos v0.1 (URLs, SHA-256, licencias, VRAM)
 ├── scripts/
-│   └── build_local.py                 # Script único multiplataforma de build/despliegue local y CI (release.yml)
+│   ├── bake_ui_assets.py              # Pipeline local dev: precocina ui_graphics/ → frontend/public/assets/ui/ + bake_manifest.json (excluido del release)
+│   └── build_local.py                 # Script único multiplataforma de build/despliegue local y CI (valida hash UI y excluye ui_graphics/ y bake_ui_assets.py)
 ├── spec/
-│   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.0
-│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.0 (este documento)
-│   ├── arquitectura_software.md       # SPEC-ARCH v0.1.0 (arquitectura visual, Zero-Idle y stack completo)
-│   ├── ADRs.md                        # SPEC-ADR v0.1.0 (ADR-001 a ADR-010)
-│   ├── FASES_DEL_PROYECTO.md          # SPEC-PHASES v0.1.0 (Fase 0 doc, Fase 1 impl v0.1, Fase 2 QA/release)
+│   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.1
+│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.1 (este documento)
+│   ├── arquitectura_software.md       # SPEC-ARCH v0.1.1 (arquitectura visual, Zero-Idle y stack completo)
+│   ├── ADRs.md                        # SPEC-ADR v0.1.1 (ADR-001 a ADR-011)
+│   ├── FASES_DEL_PROYECTO.md          # SPEC-PHASES v0.1.1 (Fase 0 doc, Fase 1 impl v0.1, Fase 2 QA/release)
 │   └── VERSIONS.md                    # Registro central de versiones
 ├── src/
-│   └── kaudio/
+│   └── alchemix/
 │       ├── __init__.py                # __version__ = "0.1.0"
 │       ├── app.py                     # Lanzador de FastAPI + ventana nativa pywebview (prod y dev)
 │       ├── core/
@@ -113,8 +124,8 @@ kAudio_Studio/
 │       │   └── audio.py               # AudioService (soundfile: validación, metadatos, picos y WAV PCM_24; NO reproduce)
 │       ├── installer/
 │       │   ├── manifest.py            # Carga y validación de manifests/models_manifest.json
-│       │   ├── downloader.py          # Descarga resiliente (*.part, >=1.5x espacio, SHA-256, Range fallback)
-│       │   └── manager.py             # Cálculo de espacio por asset/modo/total, conservación y borrado limpio
+│       │   ├── downloader.py          # Descarga resiliente por modo (<mode_id>/<model_id>/*.part, >=1.5x espacio, SHA-256)
+│       │   └── manager.py             # Almacenamiento atómico por modo (install_mode, activar, reparar, borrar)
 │       ├── engines/
 │       │   ├── base.py                # Protocol InferenceBackend y dataclasses de entrada/salida
 │       │   ├── router.py              # InferenceRouter (hardware + modelo → backend óptimo)
@@ -130,13 +141,14 @@ kAudio_Studio/
 │       └── api/
 │           ├── server.py              # App FastAPI, middleware de token, estáticos y CORS dev
 │           ├── routes_system.py       # /api/v1/system/* (hardware, config, i18n, carpetas)
-│           ├── routes_models.py       # /api/v1/models/* (catálogo, descargas, modos, espacio, borrado)
+│           ├── routes_models.py       # /api/v1/models/* y /api/v1/modes/* (catálogo, descarga por modo, activar, reparar, borrar modo)
 │           ├── routes_audio.py        # /api/v1/audio/* (carga, metadatos, picos, streaming)
 │           ├── routes_jobs.py         # /api/v1/jobs/* (lanzar tarea, cancelar, estado, resultados)
 │           └── ws.py                  # WebSocket /ws/events (progreso descargas y tareas en tiempo real)
 ├── tests/
 │   ├── unit/                          # Tests unitarios sin GPU (mocks HW, contratos, manifest, cancelación)
 │   └── integration/                   # Tests API FastAPI + AudioService + JobManager con backend simulado
+├── ui_graphics/                       # Solo desarrollo (excluido del release): shaders/ (GLSL 3-Pass), svg_generators/ y bake_harness.html (ADR-011)
 ├── pyproject.toml                     # Dependencias base, extras mutuamente excluyentes e índices explícitos uv
 └── uv.lock                            # Lockfile reproducible multiplataforma
 ```
@@ -162,7 +174,7 @@ kAudio_Studio/
 
 **Responsabilidad:** Abstraer los 4 motores de inferencia open source (ADR-004), ejecutar los pipelines de **Acapella**, **Instrumental** y **Stems** en subproceso aislado bajo política **Zero-Idle** (ADR-010, [arquitectura_software.md](file:///c:/Users/kanel/kAduio_Studio/spec/arquitectura_software.md)), garantizar salida `WAV` PCM lineal (ADR-006) y cancelación transaccional con 0 residuos (ADR-008).
 
-#### Interfaz `InferenceBackend` (`src/kaudio/engines/base.py`)
+#### Interfaz `InferenceBackend` (`src/alchemix/engines/base.py`)
 
 ```python
 from dataclasses import dataclass
@@ -219,7 +231,7 @@ class InferenceBackend(Protocol):
    * **Windows / Linux Intel Arc / Core Ultra (`xpu`):** `PyTorchBackend(xpu)` + `OpenVINOBackend` / `ORTBackend(OpenVINOExecutionProvider)`.
    * **macOS Apple Silicon (`arm64`, macOS ≥ 14):** `MLXBackend` (`mlx-audio-separator` / `demucs-mlx`) como motor prioritario para toda separación.
    * **CPU universal (`cpu` — Windows, Linux, macOS Intel):** `ORTBackend(OpenVINOExecutionProvider | CPUExecutionProvider)` y `PyTorchBackend(cpu)` con `torch.set_num_threads(physical_cores)`.
-2. **Pipelines por tarea (`src/kaudio/tasks/`):**
+2. **Pipelines por tarea (`src/alchemix/tasks/`):**
    * **`AcapellaTask`:** Carga el modelo asignado al modo activo (`MDX23C` / `Mel-Band RoFormer Vocals` / `BS-RoFormer Viperx 1297`) y devuelve `{"vocals": ndarray}`.
    * **`InstrumentalTask`:**
      * En `light`: usa `MDX23C InstVoc HQ` y extrae directamente la salida instrumental.
@@ -227,9 +239,9 @@ class InferenceBackend(Protocol):
      * En `studio` (**Ensemble secuencial obligatorio**): carga `BS-RoFormer Viperx 1297` → infiere rama 1 (0–45 % progreso) → `backend.unload()` + limpieza de VRAM → carga `Mel-Band RoFormer Inst` → infiere rama 2 (45–90 % progreso) → `backend.unload()` → promedio ponderado (`0.5 * out_bs + 0.5 * out_mel`, 90–100 %). Nunca coexisten ambos modelos en VRAM.
    * **`StemsTask`:** Carga `HTDemucs v4` (4 pistas: `vocals`, `drums`, `bass`, `other`), `HTDemucs 6s` (6 pistas: añade `guitar`, `piano`) o `BS-RoFormer-SW` (6 pistas) con *chunking* adaptativo si la VRAM libre es `< 12 GB`.
 
-#### Ejecución Aislada, Salida `WAV` PCM y Cancelación Transaccional (`src/kaudio/core/jobs.py`)
+#### Ejecución Aislada, Salida `WAV` PCM y Cancelación Transaccional (`src/alchemix/core/jobs.py`)
 
-* **Validación previa:** Antes de lanzar el subproceso, `JobManager` verifica que: (1) los modelos requeridos existen y tienen SHA-256 válido, (2) no hay otro trabajo de inferencia activo (v0.1 ejecuta 1 trabajo a la vez), y (3) el espacio libre en el volumen de `output_dir` es `>= 2.0 × estimated_output_bytes` (calculado según duración × pistas × 44.1 kHz × 2 canales × 3 bytes `PCM_24`).
+* **Validación previa:** Antes de lanzar el subproceso, `JobManager` verifica que: (1) existe un `active_mode` válido e íntegro (si `active_mode is None` o `installed_modes == []` devuelve `ERR_NO_MODE_INSTALLED`; si falta algún archivo o falla SHA-256 en `<models_dir>/<active_mode>/` devuelve `ERR_MODE_INCOMPLETE`), (2) no hay otro trabajo de inferencia activo (v0.1 ejecuta 1 trabajo a la vez), y (3) el espacio libre en el volumen de `output_dir` es `>= 2.0 × estimated_output_bytes` (calculado según duración × pistas × 44.1 kHz × 2 canales × 3 bytes `PCM_24`).
 * **Subproceso hijo aislado y política Zero-Idle (ADR-010):** En estado *idle* el proceso padre mantiene **0 modelos cargados en VRAM y RAM**. Cada tarea se crea mediante `multiprocessing.get_context("spawn").Process`, comunicando progreso (`0.0–100.0`, `stage`, incluyendo `"loading_model"`) y resultado/error vía `Queue`. El modelo se carga bajo demanda desde caché local dentro del subproceso y, al finalizar con éxito o cancelarse, el subproceso termina para que el SO libere el **100 % de la VRAM y RAM** de forma instantánea (cero fugas de CUDA/PyTorch/MLX).
 * **Directorio temporal transaccional:** El subproceso escribe todos los archivos `WAV` (`soundfile.write(..., samplerate=44100, subtype="PCM_24")`) exclusivamente en `<output_dir>/.tmp_<job_id>/`.
 * **Cancelación inmediata (ADR-008):**
@@ -245,13 +257,13 @@ class InferenceBackend(Protocol):
     * Instrumental: `<song_stem>_instrumental.wav` (o `_<N>.wav`).
     * Stems: `<song_stem>_stems_<pista>.wav` (ej. `mi_cancion_stems_vocals.wav`, `..._drums.wav`, `..._bass.wav`, `..._guitar.wav`, `..._piano.wav`, `..._other.wav`, con sufijo `_<N>` en caso de colisión).
   * Renombrado atómico `os.replace(tmp_dir, final_dir)` (mismo volumen = operación atómica O(1)).
-* **Higiene al arrancar:** Al iniciar `kaudio`, se eliminan automáticamente posibles carpetas huérfanas `.tmp_*` en `output_dir` y archivos `*.part` en el directorio de modelos derivados de cierres abruptos del SO.
+* **Higiene al arrancar:** Al iniciar `alchemix`, se eliminan automáticamente posibles carpetas huérfanas `.tmp_*` en `output_dir` y archivos `*.part` en el directorio de modelos derivados de cierres abruptos del SO.
 
 ---
 
 ### 2.2. Módulo 2: Instalador y Gestor de Motores y Modelos
 
-**Responsabilidad:** Detectar el hardware sin PyTorch, provisionar el entorno aislado con `uv`, gestionar descargas resilientes/transaccionales y administrar el espacio en disco por asset y modo.
+**Responsabilidad:** Detectar el hardware sin PyTorch, provisionar el entorno aislado con `uv`, gestionar descargas resilientes/transaccionales y administrar el almacenamiento **atómico y aislado por modo**.
 
 #### Detección de Hardware Sin Dependencias Pesadas (`launcher/detect_hardware.py`)
 
@@ -292,61 +304,80 @@ class HardwareProfile:
 
 #### Bootstrapper `uv` (`launcher/bootstrap.py`)
 
-1. Ubica el directorio de datos gestionado (`platformdirs.user_data_dir("kAudioStudio", appauthor=False)`).
-2. Verifica si ya existe `.venv` y compara el hash SHA-256 de `uv.lock` empaquetado contra `.venv/.kaudio_lock_hash`:
+1. Ubica el directorio de datos gestionado (`platformdirs.user_data_dir("Alchemix", appauthor=False)`).
+2. Verifica si ya existe `.venv` y compara el hash SHA-256 de `uv.lock` empaquetado contra `.venv/.alchemix_lock_hash`:
    * **Si coincide:** omite la sincronización de motores y arranca inmediatamente (crucial para actualizaciones rápidas y redespliegues locales).
    * **Si no existe o cambió `uv.lock`:** ejecuta `uv python install 3.12` (si hace falta) y `uv sync --frozen --extra <backend>` en el `.venv` aislado.
 3. Ejecuta un *smoke test* mínimo de tensor en el backend elegido; si falla por driver/entorno, registra aviso y degrada de forma segura (`directml` en Windows o `cpu`).
 
-#### Descargador Resiliente y Gestor de Espacio (`src/kaudio/installer/`)
+#### Descargador Resiliente y Gestor de Modos (`src/alchemix/installer/`)
 
+* **Almacenamiento atómico y aislado por modo (sin compartir archivos entre modos):**
+  * Cada modo guarda sus propios checkpoints en un directorio independiente: **`<models_dir>/<mode_id>/<model_id>/<filename>`**.
+  * **Sin deduplicación entre modos distintos:** Si un mismo modelo se utiliza en dos modos diferentes (por ejemplo, `mel_band_roformer_inst` en `normal` y `studio`), se descarga y almacena por separado dentro de `<models_dir>/normal/` y `<models_dir>/studio/`. Esta duplicación es intencionada para garantizar máxima simplicidad lógica y borrado atómico sin conteo de referencias cruzadas.
+  * **Deduplicación solo intramodo:** Dentro del *mismo* modo, un modelo usado por más de una tarea se guarda una sola vez (ej. `mdx23c_instvoc_hq` para Acapella e Instrumental en `light`, o `bs_roformer_viperx_1297` para Acapella e Instrumental Ensemble en `studio`).
 * **Descarga transaccional (`downloader.py`, ADR-008):**
-  1. Calcula el total de bytes pendientes deduplicando modelos ya presentes y válidos.
+  1. Resuelve la lista única de modelos requeridos por las **3 tareas** de `mode_id` (deduplicando únicamente dentro del mismo modo) y omite archivos ya presentes con SHA-256 válido en `<models_dir>/<mode_id>/` (lo que cubre tanto instalaciones nuevas como reparaciones).
   2. Comprueba espacio libre en disco: exige **`free_bytes >= 1.5 * total_pending_bytes`**; si no alcanza, aborta antes de abrir sockets devolviendo `ERR_INSUFFICIENT_DISK_SPACE`.
-  3. Descarga secuencial o con concurrencia máxima de `2` descargas a `<models_dir>/<model_id>/<filename>.part` usando `huggingface_hub` (público, sin token, `gated: false`) con fallback automático a `httpx` streaming + cabecera `Range` ante bloqueos de red.
+  3. Descarga secuencial o con concurrencia máxima de `2` descargas a **`<models_dir>/<mode_id>/<model_id>/<filename>.part`** usando `huggingface_hub` (público, sin token, `gated: false`) con fallback automático a `httpx` streaming + cabecera `Range` ante bloqueos de red.
   4. Emite eventos de progreso (`bytes_downloaded`, `total_bytes`, `speed_bps`, `eta_sec`) por WebSocket cada 200 ms.
-  5. Al finalizar, calcula **SHA-256 en streaming**; si coincide con `models_manifest.json`, ejecuta `os.replace(part_path, final_path)`. Si falla el hash, borra `.part` y prueba el siguiente `source` del manifiesto.
-  6. **Cancelación:** cierra la conexión inmediatamente y elimina todos los `*.part` de la operación cancelada (0 residuos).
+  5. Al finalizar, calcula **SHA-256 en streaming**; si coincide con `models_manifest.json`, ejecuta `os.replace(part_path, final_path)` hacia `<models_dir>/<mode_id>/<model_id>/<filename>`. Si falla el hash, borra `.part` y prueba el siguiente `source` del manifiesto.
+  6. **Cancelación:** cierra la conexión inmediatamente, elimina todos los `*.part` de la operación cancelada y, si se trataba de la instalación de un modo nuevo (no presente previamente en `installed_modes`), elimina también cualquier archivo/subcarpeta parcial creada dentro de `<models_dir>/<mode_id>/` (0 residuos).
 * **Gestor de Modos y Almacenamiento (`manager.py`, `SPEC-FUNC §4`):**
-  * `get_storage_summary()` devuelve:
-    * Espacio real en disco por cada **asset individual** instalado (y qué tareas/modos lo referencian).
-    * Espacio agregado por **modo** (`light`, `normal`, `studio`), señalando explícitamente qué assets son compartidos (ej. `MDX23C` entre Acapella e Instrumental Ligero; `BS-RoFormer 1297` y `Mel-Band Inst` en Ensemble Estudio).
-    * **Espacio total real** ocupado por la app en disco (sin doble conteo de assets compartidos).
-  * `switch_mode(target_mode, tasks, keep_previous_modes: bool)`:
-    * Descarga incremental: solo baja los assets faltantes para `(target_mode, tasks)`.
-    * Si `keep_previous_modes=False`, tras completar con éxito la descarga nueva, elimina únicamente los assets del modo anterior que **no** sean referenciados por `target_mode` (ni por otros modos conservados), informando exactamente cuántos bytes se liberaron.
-    * Si `keep_previous_modes=True`, conserva ambos modos en `config.json -> installed_modes` permitiendo alternar sin descargas.
-  * `delete_asset(model_id)`: elimina el archivo del disco y actualiza la disponibilidad de tareas en la UI.
+  * `get_modes_summary()` devuelve el estado de cada modo (`installed` | `incomplete` | `not_installed`), su espacio individual real en disco (`<models_dir>/<mode_id>/`) y el desglose informativo de sus modelos por tarea (`acapella`, `instrumental`, `stems`). *(No se requiere ni se muestra un total global de espacio ocupado en disco en la UI.)*
+  * `install_mode(mode_id)`:
+    * Descarga de forma atómica en `<models_dir>/<mode_id>/` todos los assets necesarios para las 3 tareas de `mode_id`, sin modificar ni eliminar ningún otro modo instalado.
+    * Añade `mode_id` a `config.json -> installed_modes` y, si no existía `active_mode` previo (o durante el Onboarding), fija `active_mode = mode_id`.
+    * *(Eliminado cualquier flujo automático o parámetro `keep_previous_modes`: el usuario decide explícitamente en la tabla qué instala y qué elimina.)*
+  * `activate_mode(mode_id)`: establece `active_mode = mode_id` (validando previamente que `mode_id` está instalado e íntegro; un modo no descargado nunca puede activarse).
+  * `delete_mode(mode_id)`: elimina de forma íntegra y atómica la carpeta `<models_dir>/<mode_id>/` sin afectar a ningún otro modo y devuelve `freed_bytes`. **Se permite eliminar cualquier modo instalado, incluido el modo activo y el último modo instalado:**
+    * Si se elimina `active_mode` pero quedan otros modos en `installed_modes`, `active_mode` cambia automáticamente al primer modo instalado restante.
+    * Si se elimina el último modo instalado, `installed_modes` pasa a `[]` y `active_mode` pasa a `null`.
+    * *(Se elimina el borrado individual de modelos sueltos en `v0.1.1`.)*
+  * `validate_mode_integrity(mode_id)` y `repair_mode(mode_id)`: comprueba la existencia y el hash SHA-256 de todos los archivos esperados en `<models_dir>/<mode_id>/`. Si falta algún archivo o falla el hash, marca el modo como `incomplete` y `repair_mode(mode_id)` redescarga transaccionalmente solo los archivos faltantes o corruptos de ese modo.
 
 ---
 
-### 2.3. Módulo 3: Interfaz de Usuario (UI) e Internacionalización (i18n)
+### 2.3. Módulo 3: Interfaz de Usuario (UI), Precocinado Gráfico e Internacionalización (i18n)
 
-**Responsabilidad:** Ofrecer una experiencia de escritorio nativa, guiada y bilingüe (`es` por defecto / `en`), conectada de forma segura al backend local FastAPI.
+**Responsabilidad:** Ofrecer una experiencia de escritorio nativa con la identidad visual oficial **Alchemix** (estilo Baldur's Gate II, `DOC-DEV-UI v0.1.1`), guiada y trilingüe (**`CAT | ES | EN`**, Español por defecto), conectada de forma segura al backend local FastAPI.
 
-#### Seguridad y Ciclo de Vida de Ventana (`src/kaudio/app.py`, `src/kaudio/api/server.py`)
+#### Seguridad y Ciclo de Vida de Ventana (`src/alchemix/app.py`, `src/alchemix/api/server.py`)
 
 * FastAPI se inicia en `127.0.0.1` con puerto efímero (`port=0`) asignado por el SO.
 * En cada arranque se genera un token aleatorio criptográfico (`secrets.token_urlsafe(32)`) inyectado en el `pywebview` y requerido en toda petición `/api/v1/*` (`Header: X-Session-Token`) y `/ws/events?token=...`.
 * Al cerrar la ventana de `pywebview`, el proceso principal cancela limpiamente cualquier descarga o tarea activa (ejecutando la limpieza transaccional ADR-008) y detiene `uvicorn`.
 
-#### Flujos de UI Obligatorios (`SPEC-FUNC §§3, 4, 5, 8`)
+#### Pipeline de Gráficos UI Precocinados (`ui_graphics/` + `scripts/bake_ui_assets.py`, ADR-011)
 
-1. **Asistente de Primer Arranque (`OnboardingWizard`):**
-   * **Barra superior persistente:** Selector de idioma (`ES` / `EN`, español por defecto) disponible desde la primera pantalla.
-   * **Paso 1 — Diagnóstico de Hardware:** Muestra SO, GPU detectada, VRAM / Memoria unificada, backend asignado y avisos accionables si existen (ej. driver NVIDIA antiguo o `/dev/kfd`).
-   * **Paso 2 — Selección de Modo:** Tarjetas para **Ligero**, **Normal** y **Estudio**. Los modos fuera de capacidad del hardware aparecen **deshabilitados** con explicación contextual exacta de la memoria requerida vs. detectada.
-   * **Paso 3 — Selección de Tareas:** Checkboxes para **Acapella**, **Instrumental** y **Stems** (permite marcar 1, 2 o las 3). Calcula en vivo los assets a descargar (deduplicados) y el espacio exacto requerido.
-   * **Paso 4 — Confirmación y Descarga:** Muestra lista de componentes, tamaño exacto y espacio libre en disco; botón *Confirmar e Instalar*, barra de progreso en tiempo real y botón *Cancelar* (0 residuos).
-2. **Vista Principal de Trabajo (`MainWorkspace`):**
-   * **Cabecera:** Indicador visible del **Modo Activo** (ej. `Modo Normal`), acceso directo al **Gestor de Modos y Almacenamiento**, selector de **Carpeta de Resultados** y selector de **Idioma (`ES`/`EN`)**.
+* El código fuente procedural del tema visual (shaders WebGL 3-Pass, SVG de pergaminos/tinta/mármol rojo y azul y CSS base adaptados de `pruebas de diseño UI/`) se mantiene en **`ui_graphics/`**.
+* El script **`scripts/bake_ui_assets.py`** (invocable manualmente y como paso en `scripts/build_local.py` y `release.yml`) precocina en *build-time* todos los assets hacia **`frontend/public/assets/ui/`** (piedra tileable, marcos/botones `9-slice`, pergaminos, sellos, iconos, scroll BG2, texturas de mármol rojo/azul y fuentes locales `.woff2` `Uncial Antiqua` y `Almendra` SIL OFL 1.1).
+* En producción, el frontend renderiza la interfaz completa desde estos assets precocinados en **0 ms sin WebGL en tiempo de ejecución**.
+
+#### Flujos de UI Obligatorios (`SPEC-FUNC §§3, 4, 5, 6, 8` y `DOC-DEV-UI`)
+
+1. **Asistente de Primer Arranque (`OnboardingWizard` — `02`):**
+   * **Barra superior persistente:** Selector de idioma en orden obligatorio **`CAT | ES | EN`** (Español seleccionado por defecto al primer arranque).
+   * **Diagnóstico de Hardware:** Barra de piedra hundida mostrando SO, GPU detectada, VRAM / Memoria unificada, backend asignado y avisos accionables si existen (ej. driver NVIDIA antiguo o `/dev/kfd`).
+   * **Selección de Modo (sin checkboxes de tareas):** 3 pergaminos para **Ligero**, **Normal** y **Estudio**. Cada modo incluye automáticamente las **3 tareas** (**Acapella**, **Instrumental** y **Stems**) y muestra su tamaño en disco. Los modos fuera de capacidad del hardware aparecen **deshabilitados** con explicación contextual exacta de la memoria requerida vs. detectada.
+   * **Confirmación y Descarga:** Botón *Confirmar e Instalar* que abre el diálogo modal de descarga **`08`** con **barra de progreso en mármol azul**, fases de descarga + verificación SHA-256 en pergamino y botón *Cancelar descarga* (0 residuos).
+2. **Vista Principal de Trabajo (`MainWorkspace` — `01a`, `01b`, `01c`):**
+   * **Cabecera:** Marca `Alchemix` + caldero humeante, indicador visible del **Modo Activo** (o aviso *«Sin modo instalado»* cuando `active_mode == null`), acceso a **Gestión de Modos**, **Ajustes** (`06`) y selector de **Idioma (`CAT | ES | EN`)**.
    * **Zona de Carga y Reproductor Original:** Área *Drag & Drop* + botón selector de archivos nativo (`pywebview` dialog, filtro `WAV`/`FLAC`/`MP3`). Al cargar, muestra la forma de onda y controles completos.
-   * **Botón Principal de Acción (*"Extraer"* / *"Extract"*):** Abre el diálogo modal `TaskDialog` con las 3 tareas; **solo están habilitadas las tareas cuyos modelos estén instalados para el modo activo**. Las no instaladas muestran ayuda contextual y enlace directo al gestor de modelos.
-   * **Progreso y Cancelación:** Durante la inferencia muestra porcentaje, etapa actual y botón *Cancelar* inmediato.
-   * **Reproductor de Resultados:** Muestra exclusivamente el resultado de la **última tarea ejecutada** (1 pista para Acapella/Instrumental; 4 o 6 pistas sincronizadas con Solo/Mute para Stems) y enlace para abrir la carpeta destino en el explorador del SO. Al cargar un nuevo audio original o lanzar una nueva tarea, el resultado anterior desaparece de la UI.
-3. **Menú de Gestión de Modos y Assets (`ModeManagerModal`):**
-   * Muestra modo activo, tabla de assets instalados con tamaño individual, espacio total por modo y **espacio total usado por la app**.
-   * Permite añadir tareas faltantes, cambiar de modo con opción explícita **Conservar modo anterior** vs. **Eliminar modo anterior para liberar espacio**, y borrar assets individuales mostrando el espacio a liberar.
+   * **Botón Principal de Acción centrado (`✦ FOT-LI` | `✦ DALE VA` | `✦ JUST DO IT`):**
+     * **Detención de audio:** Pulsarlo invoca inmediatamente `AudioTransportCoordinator.stopAll()`.
+     * **Sin modos instalados (`installed_modes == []` / `active_mode == null`):** No abre `TaskDialog`; abre directamente `ModeManager` (`05`) con un banner de aviso indicando que es necesario tener al menos un modo instalado.
+     * **Modo activo incompleto:** Muestra aviso de integridad y acceso directo a **«REPARAR»** en `ModeManager` (`05`).
+     * **Modo activo íntegro:** Abre `TaskDialog` (`03`) con las **3 tareas (`Acapella`, `Instrumental`, `Stems`) siempre habilitadas**, iconos a pluma y selección única mediante sello de lacre.
+   * **Progreso y Cancelación de Tarea (`04`):** Muestra diálogo modal con **barra de progreso en mármol rojo**, fases actuales, nota de limpieza transaccional y botón *Cancelar tarea* inmediato.
+   * **Reproductor de Resultados:** Muestra exclusivamente el resultado de la **última tarea ejecutada** (`01b` 1 pista para Acapella/Instrumental; `01c` 4 o 6 pistas sincronizadas con Solo/Mute para Stems, habilitando **scroll vertical interno estilo BG2** cuando hay 6+ pistas y no caben en pantalla). Al cargar un nuevo audio original o lanzar una nueva tarea, el resultado anterior desaparece de la UI.
+   * **Barra inferior `Carpeta de guardado` siempre visible:** Barra de piedra hundida debajo del panel de resultados que siempre muestra una ruta: la ruta por defecto (`output_dir`) o configurada cuando no hay resultado (`01a` y estado inicial sin canción cargada), y la subcarpeta generada cuando hay resultado (`01b`/`01c`), junto al botón *Abrir carpeta*.
+3. **Pantalla de Gestión de Modos y Modelos (`ModeManager` — `05`):**
+   * **3 pergaminos de modo** con el desglose de modelos por tarea (`Acapella`, `Instrumental`, `Stems`). **Los modos no descargados muestran candado y no se pueden seleccionar** hasta descargarlos desde la tabla inferior.
+   * **Tabla de acciones por modo:** Muestra el tamaño individual de cada modo y las acciones directas **`↓ DESCARGAR`** (abre `08` con barra azul), **`REPARAR`** (si está incompleto, abre `08` con barra azul) y **`ELIMINAR`** (borrado íntegro de `<models_dir>/<mode_id>/`, permitido incluso si es el activo o el último modo instalado). **Sin indicador/barra de espacio total ocupado en disco y sin flujo de «conservar vs. eliminar modo anterior».**
+   * **Barra inferior de piedra hundida:** Muestra el **Motor de inferencia activo**.
+4. **Diálogos de Aviso y Error (`07`):**
+   * Plantilla unificada de pergamino con iconos a pluma para *Espacio insuficiente en disco*, *Sin conexión a internet*, *Archivo de audio no válido/corrupto* y *Asset inaccesible por URL / error SHA-256*.
 
 #### Contrato de API REST y WebSocket (`/api/v1/*`)
 
@@ -354,14 +385,16 @@ class HardwareProfile:
 | :--- | :--- | :--- |
 | `GET /api/v1/system/hardware` | Devuelve `HardwareProfile` detectado + modos habilitados/deshabilitados con razón i18n. | `{ os_name, selected_gpu, recommended_backend, allowed_modes, mode_restrictions, warnings }` |
 | `GET /api/v1/system/config` | Lee `config.json` actual. | `{ language, onboarding_completed, active_mode, installed_modes, output_dir, ... }` |
-| `PATCH /api/v1/system/config` | Actualiza idioma (`es`/`en`), `output_dir` o preferencias (escritura atómica). | `{ language?, output_dir? }` → `200 OK` |
+| `PATCH /api/v1/system/config` | Actualiza idioma (`cat`/`es`/`en`), `output_dir` o preferencias (escritura atómica). | `{ language?, output_dir? }` → `200 OK` |
 | `POST /api/v1/system/select-folder` | Abre diálogo nativo del SO vía `pywebview` para elegir `output_dir`. | `{ path: string \| null }` |
 | `POST /api/v1/system/open-folder` | Abre en el explorador del SO la carpeta de resultados indicada. | `{ path: string }` → `204 No Content` |
-| `GET /api/v1/models/catalog` | Catálogo completo por modo × tarea con estado (`installed` / `missing`), tamaños y memoria. | `{ manifest_version, modes, models, storage_summary }` |
-| `POST /api/v1/models/plan` | Calcula descarga incremental y espacio necesario para `(mode, tasks)` antes de confirmar. | Req: `{ mode, tasks }` → `{ assets_to_download, total_bytes, disk_free_bytes, sufficient_space }` |
-| `POST /api/v1/models/download` | Inicia descarga transaccional de los assets seleccionados. | Req: `{ mode, tasks, keep_previous_modes }` → `{ download_id }` |
-| `POST /api/v1/models/download/{id}/cancel` | Cancela descarga en curso y borra todos los `*.part`. | `200 OK` `{ status: "cancelled" }` |
-| `DELETE /api/v1/models/{model_id}` | Elimina un asset descargado del disco. | `200 OK` `{ freed_bytes, storage_summary }` |
+| `GET /api/v1/models/catalog` | Catálogo completo por modo con estado de integridad (`installed` / `incomplete` / `not_installed`), desglose de modelos por tarea, tamaño por modo y requisitos de memoria. | `{ manifest_version, modes, models }` |
+| `POST /api/v1/models/plan` | Calcula descarga y espacio necesario para las 3 tareas de `mode` antes de confirmar. | Req: `{ mode }` → `{ mode, assets_to_download, total_bytes, disk_free_bytes, sufficient_space }` |
+| `POST /api/v1/models/download` | Inicia descarga transaccional atómica de todos los assets de `mode` en `<models_dir>/<mode>/` sin modificar otros modos. | Req: `{ mode }` → `{ download_id }` |
+| `POST /api/v1/models/download/{id}/cancel` | Cancela descarga en curso y borra todos los `*.part` (y carpeta parcial si el modo era nuevo). | `200 OK` `{ status: "cancelled" }` |
+| `POST /api/v1/modes/{mode_id}/activate` | Activa un modo ya instalado e íntegro como `active_mode` (rechaza modos no descargados con `409`). | `200 OK` `{ active_mode, installed_modes }` |
+| `POST /api/v1/modes/{mode_id}/repair` | Valida integridad y redescarga transaccionalmente solo los archivos faltantes o corruptos de `mode_id`. | `200 OK` `{ download_id, missing_assets }` |
+| `DELETE /api/v1/modes/{mode_id}` | Elimina de forma íntegra y atómica `<models_dir>/<mode_id>/` (permitido incluso si es el activo o el último modo instalado). | `200 OK` `{ freed_bytes, active_mode, installed_modes }` |
 | `POST /api/v1/audio/load` | Valida y carga un archivo original (`WAV`/`FLAC`/`MP3`), extrae metadatos y calcula picos. | Req: `{ file_path }` → `{ audio_id, filename, duration_sec, sample_rate, channels, peaks }` |
 | `GET /api/v1/audio/{audio_id}/stream` | Sirve el archivo de audio original o de resultado con soporte `Range` (HTTP 206). | Stream binario `audio/wav`, `audio/flac`, `audio/mpeg` |
 | `GET /api/v1/audio/{audio_id}/peaks` | Devuelve el vector compacto de picos `(min, max)` precalculado en `soundfile`. | `{ sample_rate, duration_sec, points: number[] }` |
@@ -372,7 +405,8 @@ class HardwareProfile:
 
 #### Internacionalización (`frontend/src/i18n/`)
 
-* Archivos externos JSON planos/jerárquicos: `es.json` (por defecto) y `en.json`.
+* Archivos externos JSON planos/jerárquicos: **`cat.json`**, **`es.json`** (idioma por defecto al primer arranque) y **`en.json`**.
+* Orden obligatorio en todos los selectores de idioma (cabecera y Ajustes `06`): **`CAT | ES | EN`** (`Català`, `Español`, `English`).
 * Convención de claves por dominio: `common.*`, `onboarding.*`, `workspace.*`, `tasks.*`, `player.*`, `modes.*`, `errors.*`.
 * El cambio de idioma actualiza el DOM inmediatamente sin recargar la app y persiste vía `PATCH /api/v1/system/config`.
 
@@ -380,9 +414,9 @@ class HardwareProfile:
 
 ### 2.4. Módulo 4: Reproductor de Audio
 
-**Responsabilidad:** Decodificar y validar `WAV`, `FLAC` y `MP3`, renderizar formas de onda instantáneas y reproducir tanto pista única como hasta 6 pistas *Stems* perfectamente sincronizadas con controles *Solo/Mute* y pausa mutua (ADR-002, `SPEC-FUNC §5`).
+**Responsabilidad:** Decodificar y validar `WAV`, `FLAC` y `MP3`, renderizar formas de onda instantáneas y reproducir tanto pista única como hasta 6 pistas *Stems* perfectamente sincronizadas con controles *Solo/Mute*, pausa mutua y detención automática global (ADR-002, `SPEC-FUNC §5`).
 
-#### Backend de Audio (`src/kaudio/audio_io/audio.py`)
+#### Backend de Audio (`src/alchemix/audio_io/audio.py`)
 
 * **Decodificación y validación:** Usa **`soundfile` / `libsndfile`** (BSD-3-Clause (`soundfile`) / LGPL-2.1 (`libsndfile`)) para abrir `WAV`, `FLAC` y `MP3` (y formatos adicionales soportados nativamente por `libsndfile` como `OGG`/`AIFF`). Rechaza archivos corruptos, truncados o no soportados con `ERR_AUDIO_UNSUPPORTED_OR_CORRUPT`.
 * **Pre-cálculo de picos (*Waveform Peaks*):** Lee bloques con `soundfile`, mezcla a mono para visualización y calcula un vector compacto de `2.000` a `4.000` pares `(min, max)` normalizados en `[-1.0, 1.0]` (~16–32 KB en JSON), evitando decodificar el archivo completo en el frontend solo para pintar la onda.
@@ -390,7 +424,7 @@ class HardwareProfile:
 
 #### Frontend de Audio (`frontend/src/audio/`)
 
-* **Visualización (`WaveformView`):** Usa exclusivamente **`wavesurfer.js` core (BSD-3-Clause)** inicializado con los `peaks` precalculados por el backend (prohibido usar `wavesurfer-multitrack` comercial). Soporta clic en cualquier punto de la onda para *seek* exacto y cursor sincronizado a 60 fps (`requestAnimationFrame`).
+* **Visualización (`WaveformView`):** Usa exclusivamente **`wavesurfer.js` core (BSD-3-Clause)** inicializado con los `peaks` precalculados por el backend (prohibido usar `wavesurfer-multitrack` comercial). Soporta clic en cualquier punto de la onda para *seek* exacto y cursor sincronizado a 60 fps (`requestAnimationFrame`). Paleta de ondas para 6 pistas: Voz (Ámbar), Batería (Violeta), Bajo (Esmeralda), Guitarra (Coral/Rosa `#FB7185`), Piano (Turquesa `#2DD4BF`), Otros (Azul cielo).
 * **Motor multipista (`MultiTrackPlayer`):**
   * Un único `AudioContext` compartido y un `GainNode` dedicado por cada pista (`stem`) + un `GainNode` maestro de volumen.
   * Al pulsar *Play* o hacer *click-to-seek(offset)*, crea los `AudioBufferSourceNode` de todas las pistas y los arranca simultáneamente en `ctx.currentTime + 0.02` con el mismo `offset`, logrando sincronización exacta a nivel de muestra (cero deriva).
@@ -398,33 +432,36 @@ class HardwareProfile:
     * Si una o más pistas tienen `Solo = true`, suenan únicamente las pistas con `Solo = true` (salvo que también estén explícitamente en `Mute`).
     * Si ninguna pista tiene `Solo = true`, suenan todas las pistas con `Mute = false`.
     * Los cambios de `Solo`/`Mute` aplican rampa suave de `5 ms` (`gain.setTargetAtTime`) para evitar clics audibles.
-* **Exclusividad mutua (`AudioTransportCoordinator`):**
+* **Exclusividad mutua y detención automática global (`AudioTransportCoordinator`):**
   * Coordina las dos instancias independientes (`originalPlayer` y `resultPlayer`).
   * Invocar `play()` en `originalPlayer` pausa inmediatamente `resultPlayer`, y viceversa. Nunca suenan ambos a la vez (`SPEC-FUNC §5.3`).
+  * **`stopAll()` obligatorio ante cualquier acción o cambio de pantalla/modal:** El audio solo puede sonar mientras el usuario permanece en la vista principal interactuando con controles de reproducción (*Play/Pausa*, *seek*, *volumen*, *Solo*, *Mute*). Pulsar el botón principal, abrir cualquier diálogo o pantalla (`03`, `04`, `05`, `06`, `07`, `08`), cargar un nuevo archivo o iniciar una tarea invoca inmediatamente `AudioTransportCoordinator.stopAll()`.
 * **Sustitución y gestión de memoria:**
-  * Al cargar una nueva canción original o al iniciarse/completarse una nueva tarea, el coordinador detiene la reproducción, destruye los `AudioBufferSourceNode` previos, libera las referencias a los `AudioBuffer` anteriores (evitando retener ~300 MB de 6 stems en RAM) y limpia la vista de resultados.
+  * Al cargar una nueva canción original o al iniciarse/completarse una nueva tarea, el coordinador invoca `stopAll()`, destruye los `AudioBufferSourceNode` previos, libera las referencias a los `AudioBuffer` anteriores (evitando retener ~300 MB de 6 stems en RAM) y limpia la vista de resultados.
 
 ---
 
 ## 3. Matriz Completa de Modos, Modelos y Límites Exactos de VRAM / Memoria Unificada
 
-Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1 son **100 % licencia MIT** y **sin tokens (`gated: false`)**.
+Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1 son **100 % licencia MIT** y **sin tokens (`gated: false`)**.
 
 ### 3.1. Catálogo Cerrado por Tarea × Modo (v0.1)
 
 | Tarea | Modo Ligero (`light`) | Modo Normal (`normal`) | Modo Estudio (`studio`) |
 | :--- | :--- | :--- | :--- |
 | **Acapella** *(1 pista)* | `MDX23C InstVoc HQ` (~300 MB) | `Mel-Band RoFormer Vocals` (~450 MB) | `BS-RoFormer Viperx 1297` (~375 MB) |
-| **Instrumental** *(1 pista)* | `MDX23C InstVoc HQ` *(compartido, 0 MB extra)* | `Mel-Band RoFormer Inst` (~450 MB) | `Ensemble BS-RoFormer + Mel-Band Inst` *(secuencial, ~825 MB máx., reutiliza checkpoints)* |
+| **Instrumental** *(1 pista)* | `MDX23C InstVoc HQ` *(deduplicado intramodo en `light`, 0 MB extra)* | `Mel-Band RoFormer Inst` (~450 MB) | `Ensemble BS-RoFormer + Mel-Band Inst` *(secuencial; reutiliza `BS-RoFormer` intramodo en `studio` y guarda su propia copia de `Mel-Band Inst` en `studio`)* |
 | **Stems** *(multipista)* | `HTDemucs v4` *(4 pistas: Vocals, Drums, Bass, Other; ~300 MB)* | `HTDemucs 6s` *(6 pistas: Vocals, Drums, Bass, Guitar, Piano, Other; ~300 MB)* | `BS-RoFormer-SW` *(6 pistas: Vocals, Drums, Bass, Guitar, Piano, Other; ~450 MB)* |
 
 ### 3.2. Umbrales Exactos por Modo
 
-| Modo (`id`) | Win/Linux VRAM Mín. | Win/Linux VRAM Rec. | Win/Linux RAM Sistema (Mín. / Rec.) | macOS Apple Silicon Mem. Unificada Mín. | macOS Apple Silicon Mem. Unificada Rec. | Espacio Total (3 tareas) |
+| Modo (`id`) | Win/Linux VRAM Mín. | Win/Linux VRAM Rec. | Win/Linux RAM Sistema (Mín. / Rec.) | macOS Apple Silicon Mem. Unificada Mín. | macOS Apple Silicon Mem. Unificada Rec. | Espacio Atómico del Modo (3 tareas) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`light`** | **0 GB** *(CPU/iGPU)* | **≥ 4 GB** | 8 GB / 16 GB | **8 GB** | **16 GB** | ~600 MB |
 | **`normal`** | **6 GB** *(GPU dedicada)* | **8 – 10 GB** | 8 GB / 16 GB | **16 GB** | **16 – 24 GB** | ~1.200 MB |
 | **`studio`** | **8 GB** *(chunking en 6s)* | **≥ 12 GB** | 16 GB / 32 GB | **24 GB** | **≥ 32 GB** | ~1.275 MB |
+
+> **Regla de aislamiento entre modos (`v0.1.1`):** Cada modo es completamente autocontenido en `<models_dir>/<mode_id>/`. La deduplicación aplica **únicamente dentro del mismo modo** (`mdx23c_instvoc_hq` en `light`; `bs_roformer_viperx_1297` en `studio`). Si el usuario conserva simultáneamente `normal` y `studio`, `mel_band_roformer_inst` (~450 MB) se almacena por separado en ambos directorios (~2.475 MB combinados) para garantizar borrado atómico e independencia total entre modos.
 
 ### 3.3. Umbrales Exactos por Modelo Individual
 
@@ -459,21 +496,21 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1
 
 | Recurso | Windows | Linux | macOS |
 | :--- | :--- | :--- | :--- |
-| **Configuración (`config.json`)** | `%APPDATA%\kAudioStudio\config.json` | `~/.config/kaudio-studio/config.json` | `~/Library/Application Support/kAudioStudio/config.json` |
-| **Datos gestionados (`.venv` + `models/`)** | `%LOCALAPPDATA%\kAudioStudio\` | `~/.local/share/kaudio-studio/` | `~/Library/Application Support/kAudioStudio/` |
-| **Carpeta de resultados por defecto (`output_dir`)** | `%USERPROFILE%\Music\kAudio Studio` | `~/Music/kAudio Studio` | `~/Music/kAudio Studio` |
+| **Configuración (`config.json`)** | `%APPDATA%\Alchemix\config.json` | `~/.config/alchemix/config.json` | `~/Library/Application Support/Alchemix/config.json` |
+| **Datos gestionados (`.venv` + `models/`)** | `%LOCALAPPDATA%\Alchemix\` | `~/.local/share/alchemix/` | `~/Library/Application Support/Alchemix/` |
+| **Carpeta de resultados por defecto (`output_dir`)** | `%USERPROFILE%\Music\Alchemix` | `~/Music/Alchemix` | `~/Music/Alchemix` |
 
 ### 4.2. Esquema Completo de `config.json`
 
 ```json
 {
-  "schema_version": "0.1.0",
+  "schema_version": "0.1.1",
   "language": "es",
   "onboarding_completed": true,
   "active_backend": "cuda",
   "active_mode": "normal",
   "installed_modes": ["light", "normal"],
-  "output_dir": "C:\\Users\\usuario\\Music\\kAudio Studio",
+  "output_dir": "C:\\Users\\usuario\\Music\\Alchemix",
   "ui_preferences": {
     "volume": 0.9,
     "window_width": 1280,
@@ -481,6 +518,11 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1
   }
 }
 ```
+
+> **Invariantes de `language`, `active_mode` e `installed_modes`:**
+> * `language`: `"cat" | "es" | "en"`. El valor por defecto en el primer arranque es `"es"` (Español), y el orden visual de selección es siempre **`CAT | ES | EN`**.
+> * `installed_modes`: lista de modos instalados (`ModeId[]`); **puede ser `[]`** si el usuario elimina todos los modos instalados.
+> * `active_mode`: `"light" | "normal" | "studio" | null`. Es **`null`** exclusivamente cuando `installed_modes` está vacío (`[]`). Si se elimina el modo activo y quedan otros modos instalados, el backend reasigna automáticamente `active_mode` al primer modo disponible en `installed_modes`.
 
 ### 4.3. Esquema Completo de `manifests/models_manifest.json`
 
@@ -526,7 +568,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1
       "sources": [
         {
           "type": "huggingface",
-          "repo_id": "public-mirror/kaudio-mdx23c",
+          "repo_id": "public-mirror/alchemix-mdx23c",
           "filename": "MDX23C-8KFFT-InstVoc_HQ.ckpt"
         }
       ]
@@ -551,7 +593,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1
       "sources": [
         {
           "type": "huggingface",
-          "repo_id": "public-mirror/kaudio-demucs",
+          "repo_id": "public-mirror/alchemix-demucs",
           "filename": "htdemucs.th"
         }
       ]
@@ -576,7 +618,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1
       "sources": [
         {
           "type": "huggingface",
-          "repo_id": "public-mirror/kaudio-demucs",
+          "repo_id": "public-mirror/alchemix-demucs",
           "filename": "htdemucs_6s.th"
         }
       ]
@@ -601,7 +643,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1
       "sources": [
         {
           "type": "huggingface",
-          "repo_id": "public-mirror/kaudio-roformer",
+          "repo_id": "public-mirror/alchemix-roformer",
           "filename": "mel_band_roformer_vocals.ckpt"
         }
       ]
@@ -626,7 +668,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1
       "sources": [
         {
           "type": "huggingface",
-          "repo_id": "public-mirror/kaudio-roformer",
+          "repo_id": "public-mirror/alchemix-roformer",
           "filename": "mel_band_roformer_inst.ckpt"
         }
       ]
@@ -651,7 +693,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1
       "sources": [
         {
           "type": "huggingface",
-          "repo_id": "public-mirror/kaudio-roformer",
+          "repo_id": "public-mirror/alchemix-roformer",
           "filename": "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
         }
       ]
@@ -676,7 +718,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.0`). Todos los modelos de v0.1
       "sources": [
         {
           "type": "huggingface",
-          "repo_id": "public-mirror/kaudio-roformer",
+          "repo_id": "public-mirror/alchemix-roformer",
           "filename": "bs_roformer_sw_6s.ckpt"
         }
       ]
@@ -702,6 +744,8 @@ Todas las respuestas de error HTTP devuelven el contrato JSON uniforme `{ "error
 | **Archivo de audio corrupto o no soportado** | `ERR_AUDIO_UNSUPPORTED_OR_CORRUPT` | `422` | Excepción `soundfile.LibsndfileError` o duración `<= 0` s. | Muestra mensaje claro indicando formatos válidos (`WAV`, `FLAC`, `MP3`) sin alterar el estado previo. |
 | **Driver NVIDIA antiguo (< 550)** | `WARN_NVIDIA_DRIVER_OUTDATED` | `200` *(warning)* | `detect_hardware.py` detecta driver `< 550`. | Muestra enlace/instrucción de actualización NVIDIA y ofrece degradar a `directml` (Win) o `cpu`. |
 | **Linux AMD sin permisos `/dev/kfd`** | `WARN_LINUX_KFD_PERMISSIONS` | `200` *(warning)* | `os.access("/dev/kfd", R_OK\|W_OK) == False`. | Degrada a `cpu` (habilita `light`) y muestra comando `sudo usermod -aG render,video $USER`. |
+| **Sin ningún modo instalado al extraer** | `ERR_NO_MODE_INSTALLED` | `409` | `POST /api/v1/jobs` con `active_mode == null` o `installed_modes == []`. | La UI redirige/abre directamente la pantalla de Gestión/Descarga de Modos indicando que se requiere al menos un modo instalado. |
+| **Modo instalado incompleto o corrupto** | `ERR_MODE_INCOMPLETE` | `409` | Falta algún checkpoint o falla SHA-256 en `<models_dir>/<mode_id>/`. | Marca el modo como `incomplete` y ofrece el botón *«Reparar / Redescargar faltantes»* (`POST /api/v1/modes/{mode_id}/repair`). |
 | **OOM en GPU durante inferencia** | `ERR_INFERENCE_OOM` | `500` | `torch.OutOfMemoryError` / error de asignación en subproceso. | Reintenta automáticamente 1 vez con `chunk_size` reducido a la mitad; si persiste, limpia `.tmp_<job_id>/` y sugiere liberar apps o bajar de modo. |
 | **Cierre abrupto / caída de energía** | *(Higiene de arranque)* | N/A | Rutina en `app.py` al iniciar. | Elimina automáticamente `.tmp_*` en `output_dir` y `*.part` en `models_dir`. |
 
@@ -732,24 +776,42 @@ Para iterar código Python y TypeScript en subsegundos sin reconstruir el paquet
 
 ```bash
 # Terminal 1 — Backend FastAPI con recarga en caliente
-uv run uvicorn kaudio.api.server:app --reload --host 127.0.0.1 --port 8765
+uv run uvicorn alchemix.api.server:app --reload --host 127.0.0.1 --port 8765
 
 # Terminal 2 — Frontend Vite con HMR (proxy automático a :8765)
 npm --prefix frontend run dev
 
 # Terminal 3 (opcional) — Abrir ventana nativa pywebview apuntando a Vite HMR con DevTools
-KAUDIO_DEV_URL=http://127.0.0.1:5173 uv run python -m kaudio.app
+ALCHEMIX_DEV_URL=http://127.0.0.1:5173 uv run python -m alchemix.app
 ```
 
-### 6.4. Script de Build y Despliegue Local (`scripts/build_local.py`)
+### 6.4. Pipeline de Precocinado UI y Script de Build Local (`scripts/bake_ui_assets.py` y `scripts/build_local.py`)
 
-Para compilar y desplegar una versión empaquetada localmente tras cualquier modificación **sin tener que ejecutar la pipeline de GitHub Actions**, el repositorio incluye un único script multiplataforma:
+El pipeline de gráficos UI sigue un flujo determinista en dos tiempos (ver arquitectura detallada de carpetas en [ui_design_reference.md](file:///c:/Users/kanel/kAduio_Studio/docs/developers/ui_design_reference.md) y `ADR-011`):
+
+1. **Precocinado local en la estación de desarrollo (`scripts/bake_ui_assets.py`):**
+   * Solo es necesario ejecutarlo cuando se modifica algún shader o generador dentro de `ui_graphics/`.
+   * Genera los ~15–20 assets optimizados (~1–2 MB totales) en `frontend/public/assets/ui/` y escribe **`frontend/public/assets/ui/bake_manifest.json`** con el hash determinista de `ui_graphics/`.
+   * Ambos directorios (`ui_graphics/` y `frontend/public/assets/ui/`, sin Git LFS) se confirman juntos en Git.
 
 ```bash
-# Compila frontend/dist + empaqueta el Thin Bootstrapper para el SO actual en dist/
+# Ejecutar solo cuando cambie ui_graphics/ (estación de desarrollo):
+uv run python scripts/bake_ui_assets.py
+
+# Comprobación rápida (< 0.1 s, sin GPU/WebGL) de sincronización ui_graphics/ vs. bake_manifest.json:
+uv run python scripts/bake_ui_assets.py --check
+```
+
+2. **Compilación y empaquetado multiplataforma (`scripts/build_local.py`):**
+   * Permite compilar y desplegar localmente **sin depender de GitHub Actions**, y es el mismo script invocado por `release.yml`.
+   * Valida automáticamente en Python (`< 0.1 s`, **0 GPU / 0 WebGL / 0 navegador headless**) que el hash de `ui_graphics/` coincide con `frontend/public/assets/ui/bake_manifest.json`, compila `frontend/dist/` (`npm run build`) y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del paquete final de release.
+
+```bash
+# Valida hash UI + compila frontend/dist + empaqueta el Thin Bootstrapper para el SO actual en dist/
 uv run python scripts/build_local.py
 
 # Opciones soportadas:
+#   --bake            Fuerza la ejecución previa de bake_ui_assets.py en la estación de desarrollo
 #   --skip-frontend   Omite npm run build si no hubo cambios en frontend/
 #   --install-local   Despliega el nuevo build en el directorio local de instalación del usuario
 ```
@@ -759,7 +821,7 @@ uv run python scripts/build_local.py
   1. Todos los **modelos descargados** en el directorio gestionado de `platformdirs` (`models/`).
   2. El archivo de preferencias del usuario (`config.json`).
   3. El entorno aislado **`.venv` y la caché global de `uv`** con los motores de inferencia (`PyTorch`, `ONNX Runtime`, `MLX`, `OpenVINO`).
-* Cuando **`uv.lock` no ha cambiado**, el bootstrapper detecta que el hash `.venv/.kaudio_lock_hash` coincide y **omite por completo `uv sync`**: reconstruir y redesplegar una modificación de código Python o frontend tarda solo unos segundos y **nunca vuelve a descargar modelos ni motores**.
+* Cuando **`uv.lock` no ha cambiado**, el bootstrapper detecta que el hash `.venv/.alchemix_lock_hash` coincide y **omite por completo `uv sync`**: reconstruir y redesplegar una modificación de código Python o frontend tarda solo unos segundos y **nunca vuelve a descargar modelos ni motores**.
 
 ---
 
@@ -767,20 +829,21 @@ uv run python scripts/build_local.py
 
 ### 7.1. Pipelines en `.github/workflows/`
 
-1. **`ci.yml` (en cada `push` y `pull_request`, runners gratuitos sin GPU):**
+1. **`ci.yml` (en cada `push` y `pull_request`, runners gratuitos sin GPU, sin WebGL ni navegador headless):**
    * `ruff check .` y `ruff format --check .` (linting y formato).
    * `mypy src/ launcher/` (tipado estático estricto).
    * `uv lock --check` (verifica que el lockfile multi-backend no tiene conflictos).
    * `python .agents/hooks/check_versions.py` (verifica trazabilidad y frontmatter YAML).
+   * `uv run python scripts/bake_ui_assets.py --check` (validación rápida en Python `< 0.1 s` del hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, **sin ejecutar WebGL ni requerir GPU o navegador headless**).
    * `pytest tests/` (tests unitarios de `detect_hardware.py`, `InferenceRouter`, validación de esquema `models_manifest.json`, cancelación transaccional `.tmp_*`/`*.part`, `AudioService` y API FastAPI).
    * `npm --prefix frontend ci && npm --prefix frontend run build` (verifica compilación TypeScript y bundle Vite).
 
 2. **`release.yml` (al publicar un tag `v*.*.*`):**
-   * Ejecuta en matriz paralela sobre runners gratuitos:
-     * `windows-latest` → `kAudioStudio-x64-windows.zip` / instalador ligero.
-     * `ubuntu-latest` → `kAudioStudio-x86_64-linux.AppImage` + `.tar.gz`.
-     * `macos-15` (`arm64`) → `kAudioStudio-arm64-macos.dmg`.
-   * **Paridad Local ↔ CI (ADR-009):** Cada job de la matriz invoca exactamente **`uv run python scripts/build_local.py`** (mismo script usado en desarrollo local), eliminando divergencias entre lo que prueba el desarrollador y lo que se publica en producción.
+   * Ejecuta en matriz paralela sobre runners gratuitos (**0 GPU, 0 WebGL, 0 navegador headless**):
+     * `windows-latest` → `Alchemix-x64-windows.zip` / instalador ligero.
+     * `ubuntu-latest` → `Alchemix-x86_64-linux.AppImage` + `.tar.gz`.
+     * `macos-15` (`arm64`) → `Alchemix-arm64-macos.dmg`.
+   * **Paridad Local ↔ CI y exclusión de fuentes UI (ADR-009, ADR-011):** Cada job de la matriz invoca exactamente **`uv run python scripts/build_local.py`**, que valida el hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, empaqueta `frontend/dist/` (con los assets precocinados y fuentes OFL) y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del artefacto final de release.
    * **Puerta de tamaño:** Verifica que cada artefacto del *Thin Bootstrapper* sea estrictamente **`< 80 MB`** (muy por debajo del límite de 2 GiB de GitHub Releases).
    * **Integridad y publicación:** Genera **`SHA256SUMS.txt`** de todos los artefactos y publica automáticamente el release en GitHub Releases.
 
@@ -788,11 +851,12 @@ uv run python scripts/build_local.py
 
 Ningún componente de v0.1 utiliza licencias comerciales, GPL copyleft fuerte ni runtimes propietarios (descartados explícitamente `TensorRT` y `wavesurfer-multitrack`):
 
-| Componente | Rol | Licencia (OSI) |
+| Componente | Rol | Licencia (OSI / OFL) |
 | :--- | :--- | :--- |
 | **FastAPI / Uvicorn / Pydantic / httpx** | Backend HTTP/WS y descargas | MIT / BSD-3-Clause |
 | **`pywebview`** | Ventana de escritorio nativa | BSD-3-Clause |
 | **Vite / TypeScript** | Build y lógica de frontend | MIT / Apache-2.0 |
+| **`Uncial Antiqua` / `Almendra` (`.woff2` locales)** | Tipografías del tema oficial Alchemix (100 % offline) | SIL OFL 1.1 |
 | **`wavesurfer.js` (core)** | Renderizado de forma de onda | BSD-3-Clause |
 | **`soundfile` (`libsndfile`) / NumPy / SciPy** | Decodificación, picos y salida `WAV` PCM | BSD-3-Clause (`soundfile`, NumPy, SciPy) / LGPL-2.1 (`libsndfile`) |
 | **`audio-separator` (`python-audio-separator`)** | Orquestación de arquitecturas MDX23C / RoFormer / Demucs | MIT |

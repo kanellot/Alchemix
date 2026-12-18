@@ -1,50 +1,57 @@
 ---
 doc_id: SPEC-ARCH
-version: "0.1.0"
+version: "0.1.1"
 spec_series: "0.1"
-implements_functional: "0.1.0"
+implements_functional: "0.1.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-17"
+last_updated: "2026-12-18"
 ---
 
-# Arquitectura de Software y Stack Tecnológico — kAudio Studio (v0.1.0)
+# Arquitectura de Software y Stack Tecnológico — Alchemix (v0.1.1)
 
-> **Propósito del documento:** Ofrecer una vista arquitectónica consolidada, visual y de extremo a extremo de **kAudio Studio v0.1.x**: capas del sistema, responsabilidad única de cada paquete del backend Python, ciclo de vida de memoria **Zero-Idle** en VRAM/RAM e inventario completo del stack tecnológico open source.
+> **Propósito del documento:** Ofrecer una vista arquitectónica consolidada, visual y de extremo a extremo de **Alchemix v0.1.x**: capas del sistema, responsabilidad única de cada paquete del backend Python (`src/alchemix/`), pipeline build-time de precocinado de gráficos UI (`ui_graphics/` + `scripts/bake_ui_assets.py`), ciclo de vida de memoria **Zero-Idle** en VRAM/RAM e inventario completo del stack tecnológico open source.
 >
 > **Documentos normativos relacionados:**
-> * [especificacion_funcional.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.0`)
-> * [especificacion_tecnica.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_tecnica.md) (`SPEC-TECH v0.1.0`)
-> * [ADRs.md](file:///c:/Users/kanel/kAduio_Studio/spec/ADRs.md) (`SPEC-ADR v0.1.0`, ADR-001 a ADR-010)
-> * [FASES_DEL_PROYECTO.md](file:///c:/Users/kanel/kAduio_Studio/spec/FASES_DEL_PROYECTO.md) (`SPEC-PHASES v0.1.0` — Fase 0: documentación previa; Fase 1: implementación inicial v0.1; Fase 2: pruebas reales y release v0.1.0)
+> * [especificacion_funcional.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`)
+> * [especificacion_tecnica.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_tecnica.md) (`SPEC-TECH v0.1.1`)
+> * [ADRs.md](file:///c:/Users/kanel/kAduio_Studio/spec/ADRs.md) (`SPEC-ADR v0.1.1`, ADR-001 a ADR-011)
+> * [FASES_DEL_PROYECTO.md](file:///c:/Users/kanel/kAduio_Studio/spec/FASES_DEL_PROYECTO.md) (`SPEC-PHASES v0.1.1`)
+> * [ui_design_reference.md](file:///c:/Users/kanel/kAduio_Studio/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.1`)
 
 ---
 
 ## 1. Visión Arquitectónica General
 
-**kAudio Studio** se estructura como una **aplicación de escritorio híbrida 100 % local** dividida en cuatro capas desacopladas que separan estrictamente presentación/reproducción, control/servicios y cómputo de IA aislado:
+**Alchemix** se estructura como una **aplicación de escritorio híbrida 100 % local** dividida en cuatro capas desacopladas (más un plano de *build-time* para precocinado de gráficos UI) que separan estrictamente presentación/reproducción, control/servicios y cómputo de IA aislado:
 
-1. **Capa de Presentación y Reproducción (Ventana Nativa + Frontend Web):** Ventana nativa del sistema operativo (`pywebview` sobre WebView2 / WKWebView / WebKit2GTK) que ejecuta un bundle estático ligero (**Vite + TypeScript**) con el motor de reproducción multipista sincronizado (**Web Audio API** + **`wavesurfer.js` core**) y localización bilingüe (`es`/`en`).
+1. **Capa de Presentación y Reproducción (Ventana Nativa + Frontend Web Precocinado):** Ventana nativa del sistema operativo (`pywebview` sobre WebView2 / WKWebView / WebKit2GTK) que ejecuta un bundle estático ligero (**Vite + TypeScript**) con el tema visual oficial estilo Baldur's Gate II servido desde **assets precocinados en build-time** (`frontend/public/assets/ui/`, **0 WebGL en runtime**, ADR-011), fuentes locales OFL (`Uncial Antiqua` y `Almendra`), el motor de reproducción multipista sincronizado (**Web Audio API** + **`wavesurfer.js` core** con detención automática global `stopAll()` ante cambios de pantalla o acciones) y localización trilingüe (**`CAT | ES | EN`**, Español por defecto).
 2. **Capa de Transporte Local (FastAPI REST + WebSocket):** Servidor local enlazado exclusivamente a `127.0.0.1` en puerto efímero y protegido con token de sesión criptográfico por arranque (`X-Session-Token`).
-3. **Capa de Dominio y Servicios Python (`src/kaudio/`):** Paquetes modulares con responsabilidad única para configuración, gestión de trabajos, catálogo/descarga de modelos, E/S de audio (`soundfile`) y enrutamiento de motores.
+3. **Capa de Dominio y Servicios Python (`src/alchemix/`):** Paquetes modulares con responsabilidad única para configuración, gestión de trabajos, catálogo/descarga de modelos por modo atómico, E/S de audio (`soundfile`) y enrutamiento de motores.
 4. **Capa de Inferencia Efímera (Subproceso Aislado — Política Zero-Idle VRAM):** Cada ejecución de separación (**Acapella**, **Instrumental** o **Stems**) arranca un subproceso hijo independiente (`multiprocessing` con contexto `spawn`) que carga el modelo desde caché local, procesa el audio en `.tmp_<job_id>/` y termina al concluir o cancelar, devolviendo el **100 % de la VRAM y RAM** al sistema operativo.
 
 ```mermaid
 flowchart LR
+    subgraph BuildTime["0. Build-Time Pipeline (ADR-011)"]
+        direction TB
+        UIGFX["ui_graphics/<br/>Shaders WebGL 3-Pass + SVG + CSS BG2"]
+        BAKE["scripts/bake_ui_assets.py<br/>Precocina 9-slice, piedra, pergaminos, mármol rojo/azul"]
+    end
+
     subgraph Desktop["1. Ventana Nativa (pywebview)"]
         direction TB
-        UI["Frontend Web<br/>(Vite + TypeScript + i18n es/en)"]
-        AUDIO_FE["Motor de Reproducción Web<br/>(Web Audio API + wavesurfer.js core)<br/>Solo / Mute · Pausa Mutua"]
+        UI["Frontend Web<br/>(Vite + TS + i18n CAT/ES/EN + Assets UI precocinados · 0 WebGL)"]
+        AUDIO_FE["Motor de Reproducción Web<br/>(Web Audio API + wavesurfer.js core)<br/>Solo / Mute · Pausa Mutua · stopAll() global"]
     end
 
     subgraph Backend["2. Backend Local Python (FastAPI · 127.0.0.1:<efímero>)"]
         direction TB
         API["api/<br/>REST /api/v1/* + WS /ws/events<br/>+ Auth X-Session-Token"]
-        subgraph Modules["3. Módulos Python (src/kaudio/)"]
+        subgraph Modules["3. Módulos Python (src/alchemix/)"]
             direction TB
             CORE["core/<br/>Config · Jobs · Errors · Claves i18n"]
             AUDIO_IO["audio_io/<br/>Validación · Picos · WAV PCM_24<br/>(NO reproduce audio)"]
-            INST["installer/<br/>Manifest · Descargas · Modos · Espacio"]
+            INST["installer/<br/>Manifest · Descargas · Modos atómicos"]
             ENG["engines/<br/>InferenceRouter + 4 Backends"]
             TASKS["tasks/<br/>Acapella · Instrumental · Stems"]
         end
@@ -58,6 +65,8 @@ flowchart LR
         EXIT["Fin / Cancelación → Exit proceso<br/>100 % VRAM y RAM liberadas por el SO"]
     end
 
+    UIGFX --> BAKE
+    BAKE -.->|"frontend/public/assets/ui/"| UI
     UI <-->|"HTTP REST + WS + Token"| API
     AUDIO_FE <-->|"Streaming HTTP 206 + Peaks JSON"| API
     API --> CORE
@@ -72,31 +81,31 @@ flowchart LR
 
 ---
 
-## 2. Arquitectura Modular del Backend Python (`src/kaudio/`)
+## 2. Arquitectura Modular del Backend Python (`src/alchemix/`)
 
 El backend está organizado por responsabilidad única para mantener un acoplamiento mínimo, facilitar pruebas unitarias sin GPU y permitir auditoría clara por módulo.
 
 > **Principio arquitectónico clave — Python NO reproduce audio:**
-> El backend Python **no** abre dispositivos de salida de audio ni mezcla pistas en tiempo real. Toda la reproducción (pista original, pista resultado o hasta 6 *stems* sincronizados a nivel de muestra con controles **Solo/Mute** y **pausa mutua**) y el renderizado de la forma de onda residen exclusivamente en el **Frontend Web** mediante **Web Audio API** (`AudioContext` + `GainNode` por pista) y **`wavesurfer.js` core** (ADR-002).
+> El backend Python **no** abre dispositivos de salida de audio ni mezcla pistas en tiempo real. Toda la reproducción (pista original, pista resultado o hasta 6 *stems* sincronizados a nivel de muestra con controles **Solo/Mute**, **pausa mutua** y **detención automática global `stopAll()`** ante cualquier cambio de pantalla o acción) y el renderizado de la forma de onda residen exclusivamente en el **Frontend Web** mediante **Web Audio API** (`AudioContext` + `GainNode` por pista) y **`wavesurfer.js` core** (ADR-002).
 
-| Paquete / Dominio (`src/kaudio/`) | Responsabilidad Única | Componentes Clave y Correspondencia |
+| Paquete / Dominio (`src/alchemix/`) | Responsabilidad Única | Componentes Clave y Correspondencia |
 | :--- | :--- | :--- |
-| **`core/`** | Orquestación central de la aplicación, ciclo de vida de trabajos, persistencia de configuración, errores de dominio y claves de traducción del backend. | `config.py` (`ConfigManager` en `platformdirs` con escritura atómica), `jobs.py` (`JobManager`: subproceso `spawn`, `.tmp_<job_id>/`, cancelación en ≤ 2 s, nomenclatura anti-colisión `_1`, `_2`…), limpieza de huérfanos al arrancar y `errors.py` (jerarquía tipada de errores, warnings `WARN_*` y claves `i18n_key` resueltas en `frontend/src/i18n/{es,en}.json`). |
+| **`core/`** | Orquestación central de la aplicación, ciclo de vida de trabajos, persistencia de configuración, errores de dominio y claves de traducción del backend. | `config.py` (`ConfigManager` en `platformdirs` con escritura atómica), `jobs.py` (`JobManager`: subproceso `spawn`, `.tmp_<job_id>/`, cancelación en ≤ 2 s, nomenclatura anti-colisión `_1`, `_2`…), limpieza de huérfanos al arrancar y `errors.py` (jerarquía tipada de errores, warnings `WARN_*` y claves `i18n_key` resueltas en `frontend/src/i18n/{cat,es,en}.json`). |
 | **`audio_io/`** | **Únicamente E/S de archivos de audio en disco** (sin reproducción). | `audio.py` (`AudioService` sobre `soundfile` / `libsndfile` + `numpy` + `scipy`): valida y decodifica archivos de entrada (`WAV`, `FLAC`, `MP3`), extrae metadatos, normaliza a `float32` 44.1 kHz estéreo para inferencia, precalcula el vector compacto de picos `(min, max)` (~2.000–4.000 puntos en JSON) para `wavesurfer.js`, y escribe los resultados finales en formato **`WAV` PCM_24** (ADR-006). |
-| **`installer/`** | Gestión del catálogo de modelos, descargas transaccionales y administración de modos/espacio en disco (coordinado con `launcher/`). | `manifest.py` (validación de `manifests/models_manifest.json`), `downloader.py` (descargador resiliente `*.part`, `>= 1.5×` espacio libre, SHA-256 en streaming, `Range` fallback) y `manager.py` (espacio por asset/modo/total, conservación y borrado limpio). Complementa el sondeo sin dependencias y bootstrapper `uv` de `launcher/` (`detect_hardware.py`, `bootstrap.py`). |
+| **`installer/`** | Gestión del catálogo de modelos, descargas transaccionales y administración atómica de modos en disco (coordinado con `launcher/`). | `manifest.py` (validación de `manifests/models_manifest.json`), `downloader.py` (descargador resiliente `*.part`, `>= 1.5×` espacio libre, SHA-256 en streaming, `Range` fallback) y `manager.py` (instalación directa `install_mode(mode_id)`, activación, reparación de modos incompletos y borrado atómico por modo). Complementa el sondeo sin dependencias y bootstrapper `uv` de `launcher/` (`detect_hardware.py`, `bootstrap.py`). |
 | **`engines/`** | Abstracción de inferencia multi-hardware y adaptación de los 4 runtimes open source. | `base.py` (Protocolo `InferenceBackend`), `router.py` (`InferenceRouter`: selección óptima por SO/GPU/modelo) y los 4 backends: `pytorch_backend.py` (CUDA/ROCm/XPU/CPU), `ort_backend.py` (DirectML/CUDA/OpenVINO/CoreML/CPU con STFT/iSTFT fuera del grafo), `mlx_backend.py` (Apple MLX) y `openvino_backend.py` (OpenVINO), apoyados en `python-audio-separator`. |
 | **`tasks/`** | Pipelines de separación musical por tarea y modo activo. | `base.py` (`SeparationTask`), `acapella.py` (`MDX23C` / `Mel-Band Vocals` / `BS-RoFormer 1297`), `instrumental.py` (incluye **Ensemble secuencial** en Modo Estudio sin duplicar pico de VRAM) y `stems.py` (`HTDemucs v4` 4s / `HTDemucs 6s` / `BS-RoFormer-SW` 6s). |
-| **`api/`** | Exposición HTTP/WebSocket local, seguridad de sesión y servicio del bundle estático. | `server.py` (FastAPI + `uvicorn`, middleware `X-Session-Token`), `routes_system.py`, `routes_models.py`, `routes_audio.py` (streaming HTTP 206 `Range`), `routes_jobs.py`, `ws.py` (`WS /ws/events`) y ciclo de vida junto a `pywebview` (`src/kaudio/app.py`). |
+| **`api/`** | Exposición HTTP/WebSocket local, seguridad de sesión y servicio del bundle estático. | `server.py` (FastAPI + `uvicorn`, middleware `X-Session-Token`), `routes_system.py`, `routes_models.py`, `routes_audio.py` (streaming HTTP 206 `Range`), `routes_jobs.py`, `ws.py` (`WS /ws/events`) y ciclo de vida junto a `pywebview` (`src/alchemix/app.py`). |
 
-> **Internacionalización (`i18n`):** Los catálogos de cadenas (`es.json` por defecto y `en.json`) residen exclusivamente en **`frontend/src/i18n/`**. El backend emite únicamente códigos estandarizados (`error_code`, `i18n_key`, `stage`) definidos en `src/kaudio/core/errors.py`.
+> **Internacionalización (`i18n`):** Los catálogos de cadenas (`cat.json`, `es.json` por defecto y `en.json`) residen exclusivamente en **`frontend/src/i18n/`**. El backend emite únicamente códigos estandarizados (`error_code`, `i18n_key`, `stage`) definidos en `src/alchemix/core/errors.py`.
 
 ---
 
 ## 3. Ciclo de Vida de Memoria y Política Zero-Idle (ADR-010)
 
-**kAudio Studio** aplica una política estricta **Zero-Idle** para la gestión de modelos de IA en GPU (VRAM / memoria unificada) y CPU (RAM):
+**Alchemix** aplica una política estricta **Zero-Idle** para la gestión de modelos de IA en GPU (VRAM / memoria unificada) y CPU (RAM):
 
-* **Estado *idle* (reposo):** **0 modelos** permanecen cargados en VRAM ni en RAM. El usuario puede tener la aplicación abierta reproduciendo audio o gestionando archivos con impacto nulo sobre su GPU.
+* **Estado *idle* (reposo):** **0 modelos** permanecen cargados en VRAM ni en RAM. El usuario puede tener la aplicación abierta reproduciendo audio o gestionando archivos con impacto nulo sobre su GPU (y **0 consumo WebGL** gracias a los assets UI precocinados, ADR-011).
 * **Carga bajo demanda:** Al iniciar una tarea de separación, `JobManager` lanza un **subproceso hijo aislado** (`spawn`). Solo dentro de ese subproceso se carga el checkpoint correspondiente desde la caché local en disco (operación de pocos segundos desde SSD).
 * **Ensemble secuencial (Modo Estudio — Instrumental):** El subproceso carga primero `BS-RoFormer Viperx 1297`, infiere, ejecuta `unload()` + liberación de caché de GPU, y solo entonces carga `Mel-Band RoFormer Inst`, evitando duplicar el pico de VRAM.
 * **Liberación garantizada al 100 %:** Tanto al completar con éxito como al cancelar (o ante un fallo), el subproceso hijo finaliza (`exit` / `terminate` / `kill`) y el **sistema operativo reclama el 100 % de la VRAM y RAM de forma instantánea**, eliminando cualquier fuga o fragmentación acumulada de CUDA/PyTorch/MLX al cambiar de tarea o modo.
@@ -112,7 +121,7 @@ sequenceDiagram
 
     Note over API,GPU: Estado IDLE: 0 modelos en VRAM / 0 modelos en RAM
 
-    User->>FE: Selecciona tarea (Acapella / Instrumental / Stems) y pulsa "Extraer"
+    User->>FE: Pulsa "✦ DALE VA" / "✦ FOT-LI" / "✦ JUST DO IT" (stopAll() detiene audio) y elige tarea
     FE->>API: POST /api/v1/jobs { audio_id, task }
     API->>API: Valida modelos (SHA-256), ausencia de otro job y espacio libre (>= 2x)
     API->>Sub: spawn() subproceso aislado + crea .tmp_<job_id>/
@@ -122,7 +131,7 @@ sequenceDiagram
     loop Inferencia por chunks (o Ensemble secuencial en Estudio)
         Sub->>GPU: Ejecuta inferencia (PyTorch / ORT / MLX / OpenVINO)
         Sub-->>API: Progreso IPC (0..100 %, stage)
-        API-->>FE: WS job.progress
+        API-->>FE: WS job.progress (barra mármol rojo)
     end
 
     alt Tarea completada con éxito
@@ -132,9 +141,9 @@ sequenceDiagram
         Note over Sub,GPU: Subproceso terminado → SO libera 100 % VRAM y RAM al instante
         API->>API: os.replace(.tmp_<job_id>/ → <cancion>_<tarea>[_N]/)
         API-->>FE: WS job.completed + rutas y picos JSON
-        FE->>User: Habilita reproductor de resultados (Web Audio API)
-    else Usuario pulsa "Cancelar"
-        User->>FE: Pulsa "Cancelar"
+        FE->>User: Habilita reproductor de resultados (Web Audio API) y actualiza Carpeta de guardado
+    else Usuario pulsa "Cancelar tarea"
+        User->>FE: Pulsa "Cancelar tarea"
         FE->>API: POST /api/v1/jobs/{job_id}/cancel
         API->>Sub: terminate() (y kill() tras 2 s si persiste)
         Note over Sub,GPU: Subproceso destruido → SO libera 100 % VRAM y RAM al instante
@@ -149,7 +158,7 @@ sequenceDiagram
 
 ## 4. Stack de Software Completo (Inventario Consolidado End-to-End)
 
-Todos los componentes de **kAudio Studio v0.1** son **100 % Open Source** (licencias aprobadas por la OSI) y **sin tokens ni cuentas obligatorias** (`gated: false`).
+Todos los componentes de **Alchemix v0.1** son **100 % Open Source** (licencias aprobadas por la OSI / SIL OFL para tipografías) y **sin tokens ni cuentas obligatorias** (`gated: false`).
 
 | Componente | Capa / Rol | Plataforma | Licencia Open Source |
 | :--- | :--- | :--- | :--- |
@@ -165,10 +174,12 @@ Todos los componentes de **kAudio Studio v0.1** son **100 % Open Source** (licen
 | `uvicorn` | Servidor ASGI embebido para FastAPI (con `--reload` en modo desarrollo) | Windows, Linux, macOS | BSD-3-Clause |
 | `pydantic` | Validación estricta de esquemas API, `config.json` y `models_manifest.json` | Windows, Linux, macOS | MIT |
 | `pywebview` | Ventana nativa de escritorio sobre WebView del SO (WebView2 / WKWebView / WebKit2GTK) y diálogos nativos | Windows, Linux, macOS | BSD-3-Clause |
-| **Frontend Web y Motor de Audio** | | | |
-| `Vite` | Bundler estático ligero (`< 2 MB`) y servidor HMR para desarrollo local | Windows, Linux, macOS | MIT |
-| `TypeScript` | Lenguaje tipado estricto para UI, cliente API/WS, i18n y coordinador de audio | Windows, Linux, macOS | Apache-2.0 |
-| `Web Audio API` | Motor nativo de reproducción multipista sincronizada (`AudioContext` + `GainNode` Solo/Mute + pausa mutua) | Estándar Web (WebView2 / WKWebView / WebKit2GTK) | W3C (Estándar abierto) |
+| **Frontend Web, Gráficos UI Precocinados y Motor de Audio** | | | |
+| `Vite` | Bundler estático ligero y servidor HMR para desarrollo local | Windows, Linux, macOS | MIT |
+| `TypeScript` | Lenguaje tipado estricto para UI, cliente API/WS, i18n (`cat`/`es`/`en`) y coordinador de audio | Windows, Linux, macOS | Apache-2.0 |
+| `ui_graphics/` + `scripts/bake_ui_assets.py` | Pipeline build-time de precocinado de texturas WebGL 3-Pass / SVG (piedra 9-slice, pergaminos, mármol rojo/azul, iconos) hacia `frontend/public/assets/ui/` (ADR-011) | Build-time (Dev + CI) | Licencia del proyecto (MIT) |
+| `Uncial Antiqua` & `Almendra` (`.woff2` locales) | Tipografías del tema oficial Alchemix empaquetadas localmente (100 % offline) | Windows, Linux, macOS | SIL OFL 1.1 |
+| `Web Audio API` | Motor nativo de reproducción multipista sincronizada (`AudioContext` + `GainNode` Solo/Mute + pausa mutua + `stopAll()` global) | Estándar Web (WebView2 / WKWebView / WebKit2GTK) | W3C (Estándar abierto) |
 | `wavesurfer.js` (core) | Visualización interactiva de forma de onda sobre picos precalculados (sin plugin comercial `multitrack`) | Estándar Web (WebView del SO) | BSD-3-Clause |
 | **Procesamiento de Audio E/S en Backend** | | | |
 | `soundfile` (`libsndfile`) | Validación/decodificación de entrada (`WAV`/`FLAC`/`MP3`), cálculo de picos y escritura `WAV` PCM_24 | Windows, Linux, macOS | BSD-3-Clause (`soundfile`) / LGPL-2.1 (`libsndfile`) |
@@ -181,7 +192,7 @@ Todos los componentes de **kAudio Studio v0.1** son **100 % Open Source** (licen
 | `OpenVINO` | Aceleración optimizada en CPU `x86_64` y GPUs/NPUs Intel | Windows, Linux | Apache-2.0 |
 | `python-audio-separator` | Biblioteca de integración/orquestación de arquitecturas MDX23C, RoFormer y Demucs | Windows, Linux, macOS | MIT |
 | **Modelos de IA v0.1 por Tarea × Modo** | | | |
-| `MDX23C InstVoc HQ` | Acapella (`light`) e Instrumental (`light`, compartido · ~300 MB) | Multiplataforma (ONNX / PyTorch / MLX) | MIT |
+| `MDX23C InstVoc HQ` | Acapella (`light`) e Instrumental (`light`, compartido intramodo · ~300 MB) | Multiplataforma (ONNX / PyTorch / MLX) | MIT |
 | `HTDemucs v4` | Stems 4 pistas (`light`: Vocals, Drums, Bass, Other · ~300 MB) | Multiplataforma (PyTorch / ONNX / `demucs-mlx`) | MIT |
 | `HTDemucs 6s` | Stems 6 pistas (`normal`: añade Guitar y Piano · ~300 MB) | Multiplataforma (PyTorch / ONNX / `demucs-mlx`) | MIT |
 | `Mel-Band RoFormer Vocals` | Acapella (`normal` · ~450 MB) | GPU ≥ 6 GB VRAM / macOS Silicon ≥ 16 GB | MIT |
@@ -190,7 +201,7 @@ Todos los componentes de **kAudio Studio v0.1** son **100 % Open Source** (licen
 | `BS-RoFormer-SW` | Stems 6 pistas (`studio` · ~450 MB, con *chunking* en 8–11.9 GB) | GPU ≥ 8 GB VRAM / macOS Silicon ≥ 24 GB | MIT |
 | **Calidad, Testing y CI/CD** | | | |
 | `ruff` | Linter y formateador rápido de código Python | Windows, Linux, macOS (Dev + CI) | MIT |
-| `mypy` | Verificación estática de tipos en Python (`src/kaudio/`, `launcher/`) | Windows, Linux, macOS (Dev + CI) | MIT |
+| `mypy` | Verificación estática de tipos en Python (`src/alchemix/`, `launcher/`) | Windows, Linux, macOS (Dev + CI) | MIT |
 | `pytest` | Framework de pruebas unitarias, contratos de backends e integración FastAPI sin GPU | Windows, Linux, macOS (Dev + CI) | MIT |
 | `GitHub Actions` | Pipeline CI (`ci.yml`) y Release matriz multiplataforma (`release.yml`, `< 80 MB`) | Runners `windows-latest`, `ubuntu-latest`, `macos-15` | Servicio CI/CD (workflows abiertos en repo) |
-| `scripts/build_local.py` | Script único multiplataforma de build/empaquetado local y de CI (preserva `.venv` y modelos) | Windows, Linux, macOS | Licencia del proyecto (MIT) |
+| `scripts/build_local.py` | Script único multiplataforma de build/empaquetado local y de CI (invoca `bake_ui_assets.py` y preserva `.venv` y modelos) | Windows, Linux, macOS | Licencia del proyecto (MIT) |

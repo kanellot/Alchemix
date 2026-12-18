@@ -1,18 +1,18 @@
 ---
 doc_id: SPEC-ADR
-version: "0.1.0"
+version: "0.1.1"
 spec_series: "0.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-17"
+last_updated: "2026-12-18"
 ---
 
-# Registros de Decisión Arquitectónica (ADRs) — kAudio Studio (v0.1)
+# Registros de Decisión Arquitectónica (ADRs) — Alchemix (v0.1.1)
 
-> **Propósito del documento:** Registrar de forma estructurada y auditable el *porqué* de las 10 decisiones arquitectónicas fundamentales de **kAudio Studio v0.1**, contrastando las alternativas evaluadas y sus consecuencias técnicas, legales y operativas como evidencia de ingeniería de software.
+> **Propósito del documento:** Registrar de forma estructurada y auditable el *porqué* de las 11 decisiones arquitectónicas fundamentales de **Alchemix v0.1**, contrastando las alternativas evaluadas y sus consecuencias técnicas, legales y operativas como evidencia de ingeniería de software.
 >
 > **Fuentes de verdad de referencia:**
-> * [especificacion_funcional.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.0`)
+> * [especificacion_funcional.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`)
 > * [models.md](file:///c:/Users/kanel/kAduio_Studio/Research/models.md) (`RES-MODELS v0.1.0`)
 > * [inference_engines.md](file:///c:/Users/kanel/kAduio_Studio/Research/inference_engines.md) (`RES-ENGINES v0.1.0`)
 > * [audio_engine.md](file:///c:/Users/kanel/kAduio_Studio/Research/audio_engine.md) (`RES-AUDIO v0.1.0`)
@@ -28,23 +28,24 @@ last_updated: "2026-12-17"
 | **ADR-002** | Motor de Reproducción de Audio y Visualización de Forma de Onda | Propuesto (Acordado) | Web Audio API + `wavesurfer.js` core + `soundfile` |
 | **ADR-003** | Empaquetado, Distribución e Instalador Multiplataforma | Propuesto (Acordado) | Thin Bootstrapper + `uv` + `python-build-standalone` |
 | **ADR-004** | Motores de Inferencia y Viabilidad Multi-Hardware (Sin Tokens) | Propuesto (Acordado) | PyTorch + ONNX Runtime + Apple MLX + OpenVINO |
-| **ADR-005** | Catálogo de Modelos por Tarea × Modo y Umbrales de VRAM / Memoria Unificada | Propuesto (Acordado) | Matriz v0.1 (Acapella, Inst, Stems) + Umbrales exactos |
+| **ADR-005** | Catálogo de Modelos por Modo, Almacenamiento Atómico y Umbrales de VRAM / Memoria Unificada | En revisión (`v0.1.1`) | Matriz v0.1 (Acapella, Inst, Stems), instalación atómica por modo sin selección de tareas + Umbrales exactos |
 | **ADR-006** | Formato de Salida de Audio (`WAV` PCM lineal) | Propuesto (Acordado) | Salida directa `WAV` PCM 44.1 kHz con `soundfile` sin codificación extra |
 | **ADR-007** | Separación de Configuración de Usuario (`config.json`) y Catálogo de Modelos (`models_manifest.json`) | Propuesto (Acordado) | `config.json` (`platformdirs`) vs. `manifests/models_manifest.json` en repo |
 | **ADR-008** | Cancelación Transaccional (0 Residuos en Disco) | Propuesto (Acordado) | `*.part` + SHA-256 en descargas; subproceso aislado + `.tmp_<job_id>/` en inferencia |
 | **ADR-009** | Frontend Web Ligero, Modo Desarrollo Local y CI/CD en GitHub Actions | Propuesto (Acordado) | Vite + TypeScript + `wavesurfer.js` core + hot-reload local + CI/CD matriz `< 80 MB` |
 | **ADR-010** | Carga Bajo Demanda y Política Zero-Idle de Modelos en VRAM/RAM | Propuesto (Acordado) | 0 modelos residentes en *idle*; carga en subproceso aislado y liberación del 100 % VRAM/RAM al terminar |
+| **ADR-011** | Diseño Visual Oficial (Estilo Baldur's Gate II) y Precocinado de Gráficos UI en Build-Time | En revisión (`v0.1.1`) | `ui_graphics/` + `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/` (0 WebGL en runtime) + fuentes OFL locales |
 
 ---
 
 ## ADR-001 — Interfaz de Usuario (UI) y Ventana Nativa
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
+* **Estado:** Aprobado
 * **Fecha:** 2026-12-17
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 3, 4, 5, 8.2; `RES-AUDIO` §7; `RES-DEPLOY` §§1, 7.1.
 
 ### Contexto
-**kAudio Studio** es una aplicación de escritorio multiplataforma (Windows, Linux, macOS) cuyo backend de inferencia y procesamiento de audio está escrito en Python. La interfaz debe ofrecer una experiencia guiada (onboarding, gestión de assets, i18n ES/EN), visualización interactiva de forma de onda con *seeking* exacto y un reproductor multipista sincronizado con controles *Solo/Mute*, sin parecer una pestaña suelta del navegador ni penalizar el tamaño del instalador inicial.
+**Alchemix** es una aplicación de escritorio multiplataforma (Windows, Linux, macOS) cuyo backend de inferencia y procesamiento de audio está escrito en Python. La interfaz debe ofrecer una experiencia guiada (onboarding, gestión de assets, i18n `CAT | ES | EN`), visualización interactiva de forma de onda con *seeking* exacto y un reproductor multipista sincronizado con controles *Solo/Mute*, sin parecer una pestaña suelta del navegador ni penalizar el tamaño del instalador inicial.
 
 ### Decisión
 Adoptar una arquitectura de **Frontend Web local** (HTML / CSS / TypeScript servido localmente desde un backend Python **FastAPI**, licencia MIT, escuchando exclusivamente en `127.0.0.1` en puerto efímero) envuelto en una **ventana de escritorio nativa mediante `pywebview`** (licencia BSD-3-Clause).
@@ -73,7 +74,7 @@ Adoptar una arquitectura de **Frontend Web local** (HTML / CSS / TypeScript serv
 
 ## ADR-002 — Motor de Reproducción de Audio y Visualización de Forma de Onda
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
+* **Estado:** Aprobado
 * **Fecha:** 2026-12-17
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 5.1, 5.3; `RES-AUDIO` §§1–7.
 
@@ -83,7 +84,7 @@ La aplicación requiere reproducir archivos `WAV`, `FLAC` y `MP3` (obligatorios)
 ### Decisión
 1. **Reproducción y mezcla multipista:** Usar **Web Audio API** (estándar web nativo del WebView) mediante un controlador propio en TypeScript basado en un único `AudioContext` y un `GainNode` por pista.
    * Todas las pistas de un resultado *Stems* comparten el mismo reloj hardware (`AudioContext.currentTime`), logrando sincronización exacta a nivel de muestra (cero deriva al hacer *seek* o alternar *Solo/Mute*).
-   * Un coordinador de transporte en el frontend garantiza la **exclusividad mutua**: iniciar *Play* en el reproductor original pausa automáticamente el reproductor de resultados y viceversa.
+   * Un coordinador de transporte en el frontend (`AudioTransportCoordinator`) garantiza tanto la **exclusividad mutua** (iniciar *Play* en el reproductor original pausa automáticamente el reproductor de resultados y viceversa) como la **detención automática global (`stopAll()`)** ante cualquier acción o cambio de pantalla/modal fuera de los controles de reproducción de la vista principal.
 2. **Visualización de forma de onda:** Usar **`wavesurfer.js` (núcleo core, licencia BSD-3-Clause)** alimentado con **picos de onda precalculados en el backend Python**.
 3. **Decodificación, validación y pre-cálculo de picos en backend:** Usar **`soundfile` / `libsndfile`** (licencia BSD-3-Clause (`soundfile`) / LGPL-2.1 (`libsndfile`)) en Python para validar archivos de entrada (`WAV`, `FLAC`, `MP3`), extraer metadatos (duración, frecuencia de muestreo, canales) y calcular un vector compacto de picos `(min, max)` (~2.000–4.000 puntos, ~16–32 KB) servido al frontend para renderizado instantáneo.
 
@@ -108,7 +109,7 @@ La aplicación requiere reproducir archivos `WAV`, `FLAC` y `MP3` (obligatorios)
 
 ## ADR-003 — Empaquetado, Distribución e Instalador Multiplataforma
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
+* **Estado:** Aprobado
 * **Fecha:** 2026-12-17
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 3, 7.1, 8.1; `RES-DEPLOY` §§1–4, 6.
 
@@ -118,12 +119,12 @@ Los *wheels* de inferencia acelerada por GPU (ej. PyTorch + CUDA + cuDNN) supera
 ### Decisión
 Adoptar el patrón **Thin Bootstrapper + `uv` + `python-build-standalone`**:
 
-1. **Artefacto ligero de distribución (`< 80 MB`):** Cada release de GitHub contiene únicamente el lanzador ligero, el binario de **`uv`** (Astral, licencia MIT/Apache-2.0), el código de `kaudio`, `pyproject.toml`, `uv.lock` y el manifiesto de modelos (`manifests/models_manifest.json`).
+1. **Artefacto ligero de distribución (`< 80 MB`):** Cada release de GitHub contiene únicamente el lanzador ligero, el binario de **`uv`** (Astral, licencia MIT/Apache-2.0), el código de `alchemix`, `pyproject.toml`, `uv.lock`, el manifiesto de modelos (`manifests/models_manifest.json`) y el frontend con assets UI precocinados.
 2. **Detección de hardware sin dependencias pesadas:** En el primer arranque, `launcher/detect_hardware.py` sondea SO, GPU(s), VRAM dedicada, versión de driver y RAM total usando únicamente la librería estándar de Python y llamadas nativas del SO (`nvml.dll`/`nvidia-smi`, DXGI/CIM en Windows; `/dev/nvidia0`, `/dev/kfd`, `lspci` en Linux; `platform.machine()`, `sysctl`, `sw_vers` en macOS).
    * En portátiles con doble GPU (Optimus / Switchable Graphics), se enumeran **todos** los adaptadores y se puntúa para seleccionar la GPU discreta de mayor capacidad (`NVIDIA > AMD dedicada > Intel Arc > iGPU`).
 3. **Instalación aislada del extra exacto:** `uv` provisiona un intérprete Python embebido (`python-build-standalone`, Python `>=3.11,<3.13`) y crea un `.venv` aislado dentro del directorio de datos de usuario (`platformdirs`), ejecutando `uv sync --extra <backend>` con exactamente uno de los extras mutuamente excluyentes (`cuda`, `rocm`, `xpu`, `directml`, `macos`, `cpu`) declarados mediante `[tool.uv] conflicts` e índices explícitos (`explicit = true`).
 4. **Verificación y degradación segura:** Tras instalar el backend, se ejecuta un *smoke test* mínimo de tensor en el acelerador elegido; si falla por driver o permisos, se muestra un aviso claro y se degrada de forma segura (`directml` o `cpu`).
-5. **Complemento para desarrolladores:** Publicación opcional como wheel Python estándar (`kaudio-studio`) instalable con `uv`/`pip` en entornos de desarrollo.
+5. **Complemento para desarrolladores:** Publicación opcional como wheel Python estándar (`alchemix`) instalable con `uv`/`pip` en entornos de desarrollo.
 
 ### Alternativas Descartadas
 1. **Fat Portable Bundles (PyInstaller / Nuitka con PyTorch y runtimes preempaquetados):**
@@ -141,7 +142,7 @@ Adoptar el patrón **Thin Bootstrapper + `uv` + `python-build-standalone`**:
 
 ## ADR-004 — Motores de Inferencia y Viabilidad Multi-Hardware (Sin Tokens)
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
+* **Estado:** Aprobado
 * **Fecha:** 2026-12-17
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 3.2, 7.2; `RES-ENGINES` §§1–7; `RES-DEPLOY` §§4.2, 5.
 
@@ -165,7 +166,7 @@ Implementar una capa de abstracción **`InferenceBackend` + `Inference Router`**
 **Política Sin Tokens (v0.1):** Todos los motores y modelos de v0.1 se descargan desde repositorios públicos sin autenticación (PyPI, índices oficiales de PyTorch, Hugging Face público / espejos HTTP), con verificación criptográfica **SHA-256** y escritura atómica (`*.part` → destino). Ningún componente de v0.1 requiere cuenta ni token (`gated: false`).
 
 ### Mitigaciones Explícitas por Plataforma
-| Plataforma / Hardware | Riesgo Operativo | Mitigación Obligatoria en kAudio Studio |
+| Plataforma / Hardware | Riesgo Operativo | Mitigación Obligatoria en Alchemix |
 | :--- | :--- | :--- |
 | **Windows / Linux — NVIDIA** | Driver antiguo incompatible con CUDA 12.x (`torch+cu126`). | Verificar versión de driver **≥ 550** antes de instalar `[cuda]`. Si es inferior, mostrar aviso accionable para actualizar driver NVIDIA y ofrecer degradación segura a `directml` (Windows) o `cpu`. |
 | **Windows — AMD Radeon** | Fragmentación de ROCm Windows (solo RDNA 3/4 en Win 11 y sensibilidad a versión de driver Adrenalin). | Seleccionar **`DirectMLExecutionProvider` como opción prioritaria por defecto** en toda GPU AMD Windows DX12. `PyTorch ROCm Windows` queda como opción secundaria/avanzada con **fallback automático a DirectML** si falla el *smoke test*. |
@@ -190,14 +191,14 @@ Implementar una capa de abstracción **`InferenceBackend` + `Inference Router`**
 
 ---
 
-## ADR-005 — Catálogo de Modelos por Tarea × Modo y Umbrales Exactos de VRAM / Memoria Unificada
+## ADR-005 — Catálogo de Modelos por Modo, Almacenamiento Atómico y Umbrales Exactos de VRAM / Memoria Unificada
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
-* **Fecha:** 2026-12-17
-* **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 2.1, 2.2, 3.3, 3.4, 4, 8.1; `RES-MODELS` §§1–4, 7; `RES-ENGINES` §§4–5; `RES-DEPLOY` §§4.3, 5.
+* **Estado:** Actualizado en `v0.1.1` (pendiente de aprobación final del usuario)
+* **Fecha:** 2026-12-17 *(actualizado 2026-12-18)*
+* **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 2.1, 2.2, 3.3, 4, 5.2, 8.1; `RES-MODELS` §§1–4, 7; `RES-ENGINES` §§4–5; `RES-DEPLOY` §§4.3, 5.
 
 ### Contexto
-`SPEC-FUNC v0.1.0` limita el alcance inicial a **3 tareas** (**Acapella**, **Instrumental** y **Stems** — excluyendo explícitamente extracción por texto/SAM Audio y transcripción Audio→MIDI), priorizando la **calidad de audio por encima de la velocidad** y ofreciendo **3 niveles de capacidad** (**Ligero**, **Normal**, **Estudio**) con restricción automática cuando el hardware del usuario no alcanza los requisitos mínimos. Es imprescindible definir el catálogo cerrado de modelos para v0.1 y los **umbrales numéricos exactos** de VRAM (Windows/Linux) y memoria unificada (macOS Apple Silicon) que gobernaran tanto el detector de hardware como el bloqueo contextual en la UI.
+`SPEC-FUNC v0.1.1` limita el alcance inicial a **3 tareas** (**Acapella**, **Instrumental** y **Stems** — excluyendo explícitamente extracción por texto/SAM Audio y transcripción Audio→MIDI), priorizando la **calidad de audio por encima de la velocidad** y ofreciendo **3 niveles de capacidad** (**Ligero**, **Normal**, **Estudio**) con restricción automática cuando el hardware del usuario no alcanza los requisitos mínimos. En `v0.1.1` se simplifica además la UX y la lógica funcional eliminando la descarga granular por tareas: cada modo se descarga, almacena y elimina de forma **atómica e independiente** conteniendo los assets de las 3 tareas. Es imprescindible definir el catálogo cerrado de modelos para v0.1, la política de almacenamiento aislado por modo y los **umbrales numéricos exactos** de VRAM (Windows/Linux) y memoria unificada (macOS Apple Silicon) que gobernarán tanto el detector de hardware como el bloqueo contextual en la UI.
 
 ### Decisión
 
@@ -209,10 +210,11 @@ Implementar una capa de abstracción **`InferenceBackend` + `Inference Router`**
 | **Instrumental** *(1 pista instrumental)* | **`MDX23C InstVoc HQ`** *(compartido con Acapella)*<br>~300 MB (0 MB extra si ya existe) · MIT | **`Mel-Band RoFormer Inst`**<br>~450 MB · MIT | **`Ensemble BS-RoFormer + Mel-Band Inst`** *(carga secuencial)*<br>~825 MB (~375 + ~450 MB) · MIT |
 | **Stems** *(multipista)* | **`HTDemucs v4`** *(4 pistas: Vocals, Drums, Bass, Other)*<br>~300 MB · MIT | **`HTDemucs 6s`** *(6 pistas: Vocals, Drums, Bass, Guitar, Piano, Other)*<br>~300 MB · MIT | **`BS-RoFormer-SW`** *(6 pistas: Vocals, Drums, Bass, Guitar, Piano, Other)*<br>~450 MB · MIT |
 
-> **Deduplicación de almacenamiento en disco:**
-> * En **Modo Ligero**, `MDX23C InstVoc HQ` se comparte entre Acapella e Instrumental (~600 MB total con las 3 tareas instaladas).
-> * En **Modo Estudio**, `Ensemble BS-RoFormer + Mel-Band Inst` reutiliza el checkpoint `BS-RoFormer Viperx 1297` (de Acapella Estudio) y el checkpoint `Mel-Band RoFormer Inst` (de Instrumental Normal) si ya fueron descargados, evitando duplicar pesos en disco (~1.275 MB totales si se instalan las 3 tareas de Estudio desde cero).
-> * **Carga secuencial del Ensemble:** Durante la ejecución del *Ensemble* en Instrumental Estudio, se carga primero `BS-RoFormer`, se infiere y libera memoria VRAM (`empty_cache`), y a continuación se carga `Mel-Band RoFormer Inst` para promediar resultados. De este modo, **nunca se duplica el pico de VRAM**.
+> **Almacenamiento atómico y aislado por modo (deduplicación solo intramodo — `v0.1.1`):**
+> * **Sin selección de tareas al instalar:** Al elegir un modo (`light`, `normal` o `studio`), se descargan automáticamente todos los assets necesarios para ejecutar las **3 tareas** (**Acapella**, **Instrumental** y **Stems**).
+> * **Aislamiento en disco por modo (`<models_dir>/<mode_id>/<model_id>/<filename>`):** Cada modo guarda sus propios checkpoints en un directorio independiente. **No se comparten archivos entre modos distintos**: si un modelo se usa en dos modos (ej. `mel_band_roformer_inst` en `normal` y `studio`), se almacena por separado en ambos modos. Esta duplicación intencionada sacrifica ~450 MB únicamente si el usuario conserva ambos modos simultáneamente, a cambio de eliminar el conteo de referencias cruzadas, garantizar el borrado atómico de `<models_dir>/<mode_id>/` sin efectos colaterales y simplificar al máximo la lógica funcional.
+> * **Deduplicación únicamente dentro del mismo modo:** En **Modo Ligero**, `MDX23C InstVoc HQ` se guarda una sola vez dentro de `<models_dir>/light/` (~600 MB total). En **Modo Estudio**, `BS-RoFormer Viperx 1297` se guarda una sola vez dentro de `<models_dir>/studio/` (reutilizado por Acapella e Instrumental Ensemble; ~1.275 MB total en `studio`).
+> * **Carga secuencial del Ensemble:** Durante la ejecución del *Ensemble* en Instrumental Estudio, se carga primero `BS-RoFormer`, se infiere y libera memoria VRAM (`empty_cache`), y a continuación se carga `Mel-Band RoFormer Inst` (desde `<models_dir>/studio/`) para promediar resultados. De este modo, **nunca se duplica el pico de VRAM**.
 
 ---
 
@@ -283,10 +285,13 @@ En cumplimiento de `SPEC-FUNC §3.3` (*"Las opciones que superen la capacidad re
    * *Motivo de descarte:* Introduce huecos espectrales y artefactos de fase (`RES-MODELS §3`); se emplean modelos dedicados (`Mel-Band RoFormer Inst` y `Ensemble`) conforme al principio de calidad por encima de velocidad (`SPEC-FUNC §1.1`).
 3. **Permitir desbloquear `studio` en equipos CPU / 8 GB Mac sin restricción:**
    * *Motivo de descarte:* Provocaría errores *Out-Of-Memory (OOM)*, congelamiento del sistema por *swap* o tiempos de espera inaceptables, incumpliendo `SPEC-FUNC §3.3`.
+4. **Descarga granular por tareas individuales y caché compartida entre modos:**
+   * *Motivo de descarte (`v0.1.1`):* Obligaba al usuario a gestionar checkboxes por tarea en el onboarding, generaba estados parciales con tareas deshabilitadas en el diálogo de tareas y exigía conteo de referencias entre modos al borrar archivos. El almacenamiento atómico y aislado por modo ofrece una UX mucho más sencilla y borrados limpios O(1) por carpeta.
 
 ### Consecuencias y Mitigaciones
-* **Positivas:** Matriz cerrada, determinista y 100 % MIT sin tokens; evita errores OOM mediante reglas claras por SO y memoria; minimiza espacio en disco gracias a modelos compartidos (`MDX23C` en Ligero, reutilización en Ensemble Estudio).
+* **Positivas:** Matriz cerrada, determinista y 100 % MIT sin tokens; evita errores OOM mediante reglas claras por SO y memoria; UX simplificada (elegir modo → las 3 tareas siempre listas); borrado atómico e independiente de cualquier modo (`DELETE /api/v1/modes/{mode_id}`), incluido dejar 0 modos instalados con redirección guiada al pulsar el botón principal (`✦ DALE VA` / `✦ FOT-LI` / `✦ JUST DO IT`).
 * **Riesgos y mitigaciones:**
+  * *Duplicación controlada de `mel_band_roformer_inst` (~450 MB) si coexisten `normal` y `studio`:* Trade-off aceptado explícitamente en `v0.1.1` en favor de la simplicidad funcional y el aislamiento total por modo.
   * *Variaciones reales de VRAM disponible (apps abiertas en segundo plano):* Además de comprobar VRAM total del adaptador en onboarding, en tiempo de ejecución se valida memoria libre y se aplica *chunking* adaptativo antes de fallar por OOM.
   * *Evolución de checkpoints SOTA:* Al externalizar URLs y SHA-256 en `manifests/models_manifest.json`, actualizar a un checkpoint superior en futuras versiones no requiere modificar la arquitectura base.
 
@@ -294,7 +299,7 @@ En cumplimiento de `SPEC-FUNC §3.3` (*"Las opciones que superen la capacidad re
 
 ## ADR-006 — Formato de Salida de Audio (`WAV` PCM lineal)
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
+* **Estado:** Aprobado
 * **Fecha:** 2026-12-17
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 6; `RES-AUDIO` §§1, 3, 5.
 
@@ -319,7 +324,7 @@ Establecer **`WAV` (PCM lineal sin compresión, 44.1 kHz estéreo, 24 bits `PCM_
 
 ## ADR-007 — Separación de Configuración de Usuario (`config.json`) y Catálogo de Modelos (`manifests/models_manifest.json`)
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
+* **Estado:** Aprobado
 * **Fecha:** 2026-12-17
 * **Requisitos relacionados:** `SPEC-FUNC` §§3, 4, 8.1, 8.2; `RES-DEPLOY` §§2.1, 5.1, 5.5, 6.
 
@@ -328,7 +333,7 @@ La aplicación maneja dos tipos de metadatos con ciclos de vida distintos: (1) p
 
 ### Decisión
 Separar estrictamente ambos dominios en dos archivos JSON con esquemas versionados:
-1. **`config.json` (Configuración de usuario):** Almacenado en el directorio de configuración del usuario gestionado por **`platformdirs`** (`user_config_dir`), nunca dentro del repositorio ni del directorio de instalación. Guarda `schema_version`, `language` (`"es"` por defecto | `"en"`), `onboarding_completed`, `active_backend`, `active_mode` (`light` | `normal` | `studio`), `installed_modes` (modos conservados), `output_dir` (carpeta de resultados personalizable) y `ui_preferences`.
+1. **`config.json` (Configuración de usuario):** Almacenado en el directorio de configuración del usuario gestionado por **`platformdirs`** (`user_config_dir`), nunca dentro del repositorio ni del directorio de instalación. Guarda `schema_version`, `language` (`"es"` por defecto | `"cat"` | `"en"`), `onboarding_completed`, `active_backend`, `active_mode` (`"light"` | `"normal"` | `"studio"` | `null` cuando no hay modos instalados), `installed_modes` (modos instalados; puede ser `[]`), `output_dir` (carpeta de resultados personalizable) y `ui_preferences`.
 2. **`manifests/models_manifest.json` (Catálogo de modelos):** Versionado dentro del repositorio y empaquetado con la aplicación (actualizable de forma independiente en el futuro). Declara la matriz cerrada de tareas × modos, los assets individuales con sus URLs públicas (`gated: false`), `sha256`, `size_bytes`, `license`, motores compatibles, pistas de salida y umbrales mínimos/recomendados de VRAM y memoria unificada.
 
 ### Alternativas Descartadas
@@ -346,7 +351,7 @@ Separar estrictamente ambos dominios en dos archivos JSON con esquemas versionad
 
 ## ADR-008 — Cancelación Transaccional (0 Residuos en Disco)
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
+* **Estado:** Aprobado
 * **Fecha:** 2026-12-17
 * **Requisitos relacionados:** `SPEC-FUNC` §§6, 7.1, 7.2; `RES-DEPLOY` §5.3.
 
@@ -356,11 +361,11 @@ Tanto la descarga de modelos (300–825 MB) como la inferencia de audio (especia
 ### Decisión
 Implementar garantías transaccionales diferenciadas para ambos flujos:
 
-1. **Descargas de modelos y assets:**
-   * Comprobación previa de espacio libre en disco: exigir al menos **`>= 1.5 × size_bytes`** del total de assets a descargar.
-   * Escritura exclusiva en archivo temporal **`<archivo>.part`** dentro del directorio gestionado de modelos.
+1. **Descargas de modelos y assets (por modo):**
+   * Comprobación previa de espacio libre en disco: exigir al menos **`>= 1.5 × size_bytes`** del total de assets pendientes del modo a descargar.
+   * Escritura exclusiva en archivo temporal **`<models_dir>/<mode_id>/<model_id>/<archivo>.part`** dentro del directorio aislado del modo.
    * Al completar la descarga, cálculo en *streaming* de **SHA-256**; solo si coincide exactamente con `manifests/models_manifest.json` se realiza el **renombrado atómico (`os.replace`)** al nombre definitivo.
-   * Ante cancelación del usuario, corte de red o fallo de hash, se cierra el descriptor y se elimina inmediatamente el archivo `*.part`.
+   * Ante cancelación del usuario, corte de red o fallo de hash, se cierra el descriptor y se elimina inmediatamente el archivo `*.part` (y, si se trataba de un modo nuevo cancelado a mitad, se limpia también la carpeta parcial `<models_dir>/<mode_id>/`).
 2. **Tareas de inferencia de audio:**
    * Cada tarea se ejecuta en un **subproceso hijo aislado** (`multiprocessing` con contexto `spawn` o `subprocess` dedicado), evitando que la inferencia bloquee el bucle de eventos de FastAPI y permitiendo liberación inmediata de RAM/VRAM al terminar.
    * Todas las salidas intermedias y archivos `WAV` generados durante la tarea se escriben exclusivamente dentro de un directorio temporal de trabajo **`.tmp_<job_id>/`** en el mismo volumen que la carpeta de destino (para garantizar movimiento atómico O(1) sin copias entre particiones).
@@ -382,7 +387,7 @@ Implementar garantías transaccionales diferenciadas para ambos flujos:
 
 ## ADR-009 — Frontend Web Ligero, Modo Desarrollo Local y CI/CD en GitHub Actions
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
+* **Estado:** Aprobado
 * **Fecha:** 2026-12-17
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 8.2; `ADR-001`; `ADR-002`; `ADR-003`; `RES-DEPLOY` §3.
 
@@ -391,13 +396,13 @@ Tras adoptar una interfaz Web local envuelta en `pywebview` (ADR-001) y distribu
 
 ### Decisión
 1. **Stack del Frontend Web (`frontend/`):**
-   * **Vite + TypeScript** (sin frameworks pesados innecesarios o con arquitectura modular ligera en TS + CSS moderno), **`wavesurfer.js` core (BSD-3-Clause)** para renderizado de forma de onda sobre picos precalculados y archivos de traducción externos **`i18n/es.json`** y **`i18n/en.json`**.
-   * En producción, `npm run build` genera artefactos estáticos optimizados (`frontend/dist/`, `< 2 MB`) servidos directamente por FastAPI dentro de `pywebview`.
+   * **Vite + TypeScript** (sin frameworks pesados innecesarios o con arquitectura modular ligera en TS + CSS moderno), **`wavesurfer.js` core (BSD-3-Clause)** para renderizado de forma de onda sobre picos precalculados, assets visuales precocinados en `frontend/public/assets/ui/` (ADR-011) y archivos de traducción externos **`i18n/cat.json`**, **`i18n/es.json`** (por defecto) y **`i18n/en.json`**.
+   * En producción, `npm run build` genera artefactos estáticos optimizados (`frontend/dist/`) servidos directamente por FastAPI dentro de `pywebview`.
 2. **Modo Desarrollo Local (DX con recarga en caliente) y Script de Build Local (`scripts/build_local.py`):**
-   * Backend en caliente: `uv run uvicorn kaudio.api.server:app --reload --host 127.0.0.1 --port 8765`.
+   * Backend en caliente: `uv run uvicorn alchemix.api.server:app --reload --host 127.0.0.1 --port 8765`.
    * Frontend en caliente: `npm run dev` (Vite HMR en `http://127.0.0.1:5173` con proxy a la API FastAPI).
-   * Ventana de escritorio en modo dev: `KAUDIO_DEV_URL=http://127.0.0.1:5173 uv run python -m kaudio.app` apunta `pywebview` al servidor Vite con DevTools habilitados, permitiendo iterar UI y backend en tiempo real sin reconstruir ningún paquete.
-   * **Build y despliegue local (`scripts/build_local.py`):** Script multiplataforma en Python que compila `frontend/` (`npm run build`) y empaqueta el artefacto *Thin Bootstrapper* para el SO actual directamente en el equipo del desarrollador sin depender de GitHub Actions. Al desplegar/reconstruir localmente, preserva intactos tanto los modelos descargados (`platformdirs`) como el entorno `.venv` / caché `uv` de motores: si `uv.lock` no cambia, la actualización reemplaza únicamente el código de la app y el frontend en segundos sin volver a descargar modelos ni motores.
+   * Ventana de escritorio en modo dev: `ALCHEMIX_DEV_URL=http://127.0.0.1:5173 uv run python -m alchemix.app` apunta `pywebview` al servidor Vite con DevTools habilitados, permitiendo iterar UI y backend en tiempo real sin reconstruir ningún paquete.
+   * **Build y despliegue local (`scripts/build_local.py`):** Script multiplataforma en Python que valida el hash de `ui_graphics/` frente a `frontend/public/assets/ui/bake_manifest.json` (sin requerir GPU/WebGL en CI), compila `frontend/` (`npm run build`), excluye `ui_graphics/` y `scripts/bake_ui_assets.py` del artefacto final y empaqueta el *Thin Bootstrapper* para el SO actual directamente en el equipo del desarrollador sin depender de GitHub Actions. Al desplegar/reconstruir localmente, preserva intactos tanto los modelos descargados (`platformdirs`) como el entorno `.venv` / caché `uv` de motores: si `uv.lock` no cambia, la actualización reemplaza únicamente el código de la app y el frontend en segundos sin volver a descargar modelos ni motores.
 3. **CI/CD en GitHub Actions (`.github/workflows/`):**
    * **`ci.yml` (en cada Push/PR):** Ejecuta en runners gratuitos `ruff` (lint + formato), `mypy` (tipado estático), `pytest` (unitarios + contratos sin GPU), `python .agents/hooks/check_versions.py` (trazabilidad), `uv lock --check` (coherencia de extras mutuamente excluyentes) y `npm run build` (verificación de compilación TypeScript/Vite).
    * **`release.yml` (al publicar tag `v*.*.*`):** Invoca en matriz paralela (`windows-latest`, `ubuntu-latest`, `macos-15`) el **mismo script `scripts/build_local.py`** (garantizando paridad total entre build local y CI) para generar los artefactos del *Thin Bootstrapper* **`< 80 MB`**, produce `SHA256SUMS.txt` y publica automáticamente el release en GitHub Releases.
@@ -417,7 +422,7 @@ Tras adoptar una interfaz Web local envuelta en `pywebview` (ADR-001) y distribu
 
 ## ADR-010 — Carga Bajo Demanda y Política Zero-Idle de Modelos en VRAM/RAM
 
-* **Estado:** Propuesto (Acordado con el usuario; pendiente de aprobación formal de serie `0.1`)
+* **Estado:** Aprobado
 * **Fecha:** 2026-12-17
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 7.1, 8.1; `ADR-005`; `ADR-008`; `SPEC-ARCH` §3.
 
@@ -427,7 +432,7 @@ Los modelos SOTA de separación musical (`BS-RoFormer`, `Mel-Band RoFormer`, `HT
 ### Decisión
 Adoptar una política estricta de **Carga Bajo Demanda y Zero-Idle** para todos los modelos de IA:
 
-1. **0 modelos residentes en estado *idle*:** Mientras no haya una tarea de separación en ejecución, el proceso principal de **kAudio Studio** mantiene **0 modelos cargados en VRAM y 0 modelos cargados en RAM**.
+1. **0 modelos residentes en estado *idle*:** Mientras no haya una tarea de separación en ejecución, el proceso principal de **Alchemix** mantiene **0 modelos cargados en VRAM y 0 modelos cargados en RAM**.
 2. **Carga exclusiva dentro del subproceso hijo aislado (`spawn`):** Al iniciarse una tarea, el subproceso efímero de inferencia (ADR-008) carga únicamente el modelo requerido desde la caché local en disco (operación de pocos segundos en SSD) y ejecuta la separación. En el *Ensemble* de Modo Estudio, carga y descarga cada rama de forma secuencial (`unload()` entre ramas).
 3. **Liberación total garantizada por el SO:** Al finalizar con éxito, fallar o ser cancelada la tarea, el subproceso hijo termina por completo (`exit` / `terminate` / `kill`) y el sistema operativo reclama de inmediato el **100 % de la VRAM y la RAM** asignadas al contexto de inferencia, eliminando fugas de memoria o fragmentación residual de CUDA/PyTorch/MLX al cambiar de tarea o modo.
 
@@ -441,3 +446,43 @@ Adoptar una política estricta de **Carga Bajo Demanda y Zero-Idle** para todos 
 * **Positivas:** 0 MB de VRAM y RAM de modelos ocupados en estado *idle*; inmunidad total frente a fugas de memoria acumuladas entre ejecuciones; convivencia limpia con DAWs y otras aplicaciones GPU; coherencia directa con la cancelación instantánea de ADR-008.
 * **Riesgos y mitigaciones:**
   * *Latencia de carga por tarea (unos segundos al iniciar desde SSD):* Asumible y alineada con el principio de calidad y estabilidad por encima de velocidad (`SPEC-FUNC §1.1`). Se comunica claramente al usuario mediante la etapa inicial de progreso (`stage: "loading_model"`) vía WebSocket.
+
+---
+
+## ADR-011 — Diseño Visual Oficial (Estilo Baldur's Gate II) y Pipeline de Precocinado de Gráficos UI en Build-Time
+
+* **Estado:** En revisión (`v0.1.1`)
+* **Fecha:** 2026-12-18
+* **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 3.4, 5.2, 5.3, 6; `DOC-DEV-UI`; `ADR-001`; `ADR-003`; `ADR-009`.
+
+### Contexto
+La identidad visual aprobada para **Alchemix** adopta una estética artesanal estilo **Baldur's Gate II** (piedra caliza/pizarra fracturada en relieve 3D, piedra hundida en sombra, pergamino envejecido con bordes rasgados y tinta rojiza/sepia, sellos de lacre, iconos a pluma, jerarquía metálica Oro Luminoso / Plata Bruñida, barras de progreso en mármol rojo y azul con vetas blancas, y tipografías `Uncial Antiqua` + `Almendra`). El prototipo visual (`pruebas de diseño UI/`) genera estas superficies de forma procedural mediante un motor **WebGL de 3 pases (GLSL)** + **SVG procedural** + **CSS**. Sin embargo, calcular shaders WebGL en el equipo del usuario final al abrir o redimensionar la ventana introduce coste inicial innecesario, consumo de GPU en la UI y riesgo de incompatibilidad en drivers gráficos modestos o entornos sin aceleración WebGL en WebView.
+
+### Decisión
+Adoptar un **pipeline determinista de precocinado de gráficos UI en *build-time***:
+
+1. **Código fuente procedural en `ui_graphics/` (solo desarrollo):** El repositorio mantiene en la carpeta raíz `ui_graphics/` el código procedural fuente (`shaders/` WebGL 3-Pass, `svg_generators/` de pergamino/mármoles/iconos y `bake_harness.html`, adaptados de `pruebas de diseño UI/`), garantizando editabilidad y reproducibilidad 100 % open source. **Se excluye explícitamente del instalador/release final.**
+2. **Precocinado local y versionado conjunto en Git (`scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`):**
+   * El script `scripts/bake_ui_assets.py` (también excluido del release final) se ejecuta **únicamente en la estación de desarrollo** cuando se modifica `ui_graphics/`.
+   * Renderiza los ~15–20 assets optimizados (**~1–2 MB totales**, versionados directamente en Git **sin Git LFS**) hacia **`frontend/public/assets/ui/`** y escribe **`frontend/public/assets/ui/bake_manifest.json`** con el hash determinista de `ui_graphics/`:
+     * Textura de piedra *seamless tileable* (`stone_bg_tile.webp`) y piezas **`9-slice`** (`border-image-slice`) para paneles, cavidades, piedra hundida, losas modales, tarjetas de pergamino, botones ornamentados y scrollbar BG2 (`*_9s.png`), más medallones (`medallion_*.png`).
+     * Iconos vectoriales grabados a pluma y tinta (`icons/*.svg`) y texturas *tileables* de **mármol rojo** (`marble_red_tile.webp`, tareas `04`) y **mármol azul** (`marble_blue_tile.webp`, descargas/reparaciones `08`).
+     * **Tipografías locales `.woff2` (`Uncial Antiqua` y `Almendra`, SIL OFL 1.1)** en `frontend/public/fonts/` para funcionamiento **100 % offline**.
+3. **Validación rápida por hash en CI sin GPU/WebGL y exclusión en release:**
+   * En GitHub Actions (`ci.yml` y `release.yml`), **0 GPU, 0 WebGL y 0 navegador headless**: solo se ejecuta un chequeo instantáneo en Python (`< 0.1 s`, `scripts/bake_ui_assets.py --check`) que compara el hash actual de `ui_graphics/` frente a `frontend/public/assets/ui/bake_manifest.json`.
+   * Al generar los artefactos de distribución, `scripts/build_local.py` empaqueta `frontend/dist/` (compilado por Vite a partir de `frontend/public/`) y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del release final.
+4. **Runtime ligero sin WebGL (`0 ms` de cálculo):** El frontend de producción (`frontend/dist/`) servido por FastAPI en `pywebview` consume únicamente los assets precocinados y CSS `border-image` (`9-slice`) estándar, logrando **0 % de uso de WebGL / GPU en la UI** en el PC del usuario final.
+
+### Alternativas Descartadas
+1. **Ejecutar el motor WebGL 3-Pass en tiempo real en el PC del usuario:**
+   * *Motivo de descarte:* Coste de horneado inicial al abrir/redimensionar, posible conflicto de contexto GPU/ANGLE en equipos básicos o Linux WebKit2GTK, y consumo de memoria gráfica en reposo contrario a la filosofía *Zero-Idle* (ADR-010).
+2. **Crear imágenes estáticas manuales sin fuente procedural en el repositorio:**
+   * *Motivo de descarte:* Dificulta ajustar colores, biseles, resoluciones o añadir nuevos controles manteniendo coherencia exacta de iluminación y grano mineral.
+3. **Cargar las tipografías `Uncial Antiqua` y `Almendra` desde Google Fonts en runtime:**
+   * *Motivo de descarte:* Rompe el principio de aplicación **100 % local y offline** (`SPEC-FUNC §1`).
+
+### Consecuencias y Mitigaciones
+* **Positivas:** Arranque visual instantáneo (`0 ms` de cálculo gráfico); **0 dependencia de WebGL** en el equipo del usuario; compatibilidad total en WebView2, WKWebView y WebKit2GTK; 100 % offline; assets flexibles a cualquier tamaño de ventana o longitud de texto mediante `9-slice` + truncamiento con tooltip.
+* **Riesgos y mitigaciones:**
+  * *Tamaño de los assets precocinados en el instalador:* Usar formatos comprimidos optimizados (`WebP`/`PNG` lossless compacto + `SVG` limpio para iconos vectoriales) manteniendo el bundle estático muy por debajo del presupuesto del instalador `< 80 MB` (ADR-003).
+  * *Desincronización entre `ui_graphics/` y `frontend/public/assets/ui/`:* Mitigada mediante el chequeo determinista por hash en `bake_manifest.json` (`scripts/bake_ui_assets.py --check`, `< 0.1 s` en Python) ejecutado automáticamente en `ci.yml` y `scripts/build_local.py` sin requerir GPU, WebGL ni navegador *headless* en CI.

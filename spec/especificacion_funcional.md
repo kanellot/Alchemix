@@ -1,21 +1,21 @@
 ---
 doc_id: SPEC-FUNC
-version: "0.1.0"
+version: "0.1.1"
 spec_series: "0.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-17"
+last_updated: "2026-12-18"
 ---
 
-# Especificación Funcional — kAudio Studio (v0.1)
+# Especificación Funcional — Alchemix (v0.1)
 
-> **Propósito del documento:** Definir de forma clara y completa el comportamiento funcional y la experiencia de usuario (UX) de **kAudio Studio** para su primera implementación (v0.1). Las decisiones de arquitectura, stack tecnológico, motores concretos y formatos internos de modelos se abordarán posteriormente en el documento de Especificación Técnica.
+> **Propósito del documento:** Definir de forma clara y completa el comportamiento funcional y la experiencia de usuario (UX) de **Alchemix** para su primera implementación (v0.1). Las decisiones de arquitectura, stack tecnológico, motores concretos y formatos internos de modelos se abordan en la Especificación Técnica (`SPEC-TECH`) y los ADRs (`SPEC-ADR`).
 
 ---
 
 ## 1. Visión General del Producto
 
-**kAudio Studio** es una aplicación de escritorio multiplataforma que permite manipular archivos de audio (canciones) de forma **100 % local** mediante modelos de inteligencia artificial, sin depender de servicios en la nube.
+**Alchemix** es una aplicación de escritorio multiplataforma que permite manipular archivos de audio (canciones) de forma **100 % local** mediante modelos de inteligencia artificial, sin depender de servicios en la nube.
 
 ### 1.1. Principios y Filosofía de Diseño
 * **100 % Open Source:** Tanto la aplicación como los componentes que gestiona deben cumplir con licencias de código abierto para su distribución en un repositorio público.
@@ -50,40 +50,44 @@ Las siguientes capacidades quedan explícitamente fuera del alcance de esta prim
 Al ejecutar la aplicación por primera vez, un asistente guiado acompaña al usuario paso a paso para preparar el entorno según su equipo y sus necesidades:
 
 1. **Idioma inicial accesible:**
-   * Aunque el **español** es el idioma por defecto, el selector de idioma está disponible desde el inicio para que el usuario pueda cambiar a inglés si lo prefiere.
+   * El **español (`ES`)** es el idioma por defecto al abrir la aplicación por primera vez.
+   * El selector de idioma está disponible desde el inicio con el orden obligatorio **`CAT | ES | EN`** (**Catalán**, **Español**, **Inglés**) para que el usuario pueda cambiar en cualquier momento.
 2. **Detección automática del equipo:**
    * La aplicación identifica automáticamente el sistema operativo (Windows, Linux o macOS) y las capacidades de hardware disponibles en la máquina.
-3. **Selección del nivel de capacidad (Profesionalidad):**
-   * El usuario puede elegir entre tres niveles de funcionamiento:
+3. **Selección del nivel de capacidad (Modo):**
+   * El usuario elige únicamente entre tres niveles de funcionamiento:
      * **Modo Ligero / Ultrarrápido:** Pensado para equipos poco potentes o usuarios que desean ocupar poco espacio en disco.
      * **Modo Normal:** Nivel intermedio con mayor calidad y modelos más capaces.
      * **Modo Estudio / Profesional:** Máxima capacidad y calidad de procesamiento.
+   * **Instalación completa por modo:** Al seleccionar un modo, la aplicación prepara automáticamente **todos los assets necesarios para las 3 tareas** (**Acapella**, **Instrumental** y **Stems**) de ese modo, sin que el usuario tenga que marcar tareas individuales.
    * **Restricción por hardware:** Las opciones que superen la capacidad real del equipo detectado estarán restringidas o deshabilitadas, mostrando una explicación contextual clara del motivo.
-4. **Selección de tareas a instalar:**
-   * Un cuadro de diálogo permite marcar qué funciones se desean utilizar:
-     * Extraer Acapella.
-     * Conseguir versión Instrumental.
-     * Separar por pistas (Stems).
-   * El usuario puede seleccionar **una, dos o las tres opciones**. Esto determina exactamente qué componentes se descargarán, evitando ocupar espacio innecesario si solo se necesita una funcionalidad concreta.
-5. **Confirmación transparente de descargas y espacio en disco:**
-   * Antes de iniciar cualquier descarga, la aplicación informa claramente al usuario de **qué componentes se van a descargar** y **cuánto espacio exacto ocuparán en el disco duro**, solicitando su confirmación y mostrando el progreso en todo momento.
+4. **Confirmación transparente de descargas y progreso diferenciado:**
+   * Antes de iniciar la descarga del modo elegido, la aplicación informa claramente al usuario de **qué assets se van a descargar** (para habilitar las 3 tareas) y **cuánto espacio exacto ocuparán en el disco duro**, solicitando su confirmación.
+   * Durante la descarga de modelos/assets se muestra un diálogo de progreso dedicado con **barra de progreso azul** (diferenciada visualmente de la **barra roja** de las tareas de extracción de audio).
 
 ---
 
-## 4. Gestión Posterior de Niveles, Tareas y Assets Descargados
+## 4. Gestión Posterior de Modos y Assets Descargados
 
-Dado que los componentes y modelos descargados pueden ocupar un volumen considerable en el disco duro, la interfaz proporciona un menú dedicado para administrarlos después de la instalación inicial:
+Dado que los modos descargados pueden ocupar un volumen considerable en el disco duro, la interfaz proporciona una pantalla dedicada de **Gestión de Modos y Modelos** para administrarlos después de la instalación inicial:
 
-* **Visibilidad del modo activo y consumo de espacio:**
-  * En todo momento debe quedar claro **en qué nivel/modo está trabajando actualmente** la aplicación.
-  * En el menú de gestión de modos y assets descargados, se muestra claramente **cuánto espacio ocupa cada asset o modo** individualmente y el **espacio total** que está utilizando la aplicación en disco con todos sus assets.
-* **Añadir nuevas tareas:** Si en el primer arranque el usuario solo instaló una tarea (por ejemplo, Acapella), podrá habilitar y descargar posteriormente las tareas restantes (Instrumental o Stems).
-* **Cambio de nivel de capacidad:** Si el hardware del equipo lo permite, el usuario puede cambiar en cualquier momento de nivel (por ejemplo, pasar de *Modo Ligero* a *Modo Normal* o *Modo Estudio* si busca mayor calidad).
-  * **Descarga incremental:** Al cambiar de modo, únicamente se descargarán los elementos que cambien o falten respecto a los ya instalados.
-  * **Conservación o sustitución opcional:** Cuando un cambio de modo implique nuevos componentes, la aplicación permitirá al usuario elegir entre:
-    * **Eliminar** los elementos del modo anterior para liberar espacio en disco, o
-    * **Conservar** ambos modos instalados para poder alternar entre ellos en el futuro sin volver a descargar nada.
-* **Eliminación sencilla de assets:** El usuario podrá eliminar fácilmente desde este menú cualquier modelo o componente descargado para recuperar espacio en disco, con indicación clara del espacio que se liberará.
+* **Visibilidad del modo activo y tamaño por modo:**
+  * En todo momento debe quedar claro **en qué modo está trabajando actualmente** la aplicación (o indicar claramente si no hay ningún modo instalado).
+  * En la pantalla de gestión de modos, se muestra el desglose de modelos por tarea (**Acapella**, **Instrumental**, **Stems**) de cada modo y el **tamaño en disco de cada modo** en la tabla de acciones, además del **motor de inferencia activo** en la barra inferior. No se muestra una barra ni un total global de espacio ocupado en disco.
+* **Almacenamiento atómico e independiente por modo:**
+  * Cada modo almacena de forma independiente su conjunto completo de assets para las 3 tareas (**Acapella**, **Instrumental** y **Stems**). No se comparten archivos en disco entre modos distintos: si un modelo se utiliza en dos modos diferentes, se descarga y almacena por separado en cada uno para simplificar la lógica funcional y garantizar borrados limpios y atómicos.
+* **Selección restringida a modos descargados:**
+  * En los selectores de modo, **los modos que no estén descargados aparecen bloqueados (con candado) y no se pueden seleccionar** hasta que el usuario los descargue desde la tabla inferior (`↓ DESCARGAR`).
+* **Gestión directa de instalación y eliminación por parte del usuario:**
+  * El usuario gestiona libremente y de forma explícita qué modos instala (`↓ DESCARGAR`) y qué modos elimina (`ELIMINAR`) en la tabla de modos. **No existe ningún flujo automático ni opción de «conservar vs. eliminar modo anterior» al descargar un nuevo modo**: instalar un modo simplemente lo descarga en su directorio independiente sin tocar los demás modos ya presentes.
+  * La descarga de cualquier modo o reparación utiliza el diálogo de progreso de descarga con **barra azul**.
+* **Eliminación atómica de modos (incluido dejar 0 modos instalados):**
+  * El usuario puede eliminar fácilmente cualquier modo instalado para recuperar de forma íntegra el espacio exacto que ocupa en disco, sin afectar a ningún otro modo conservado. No existe borrado individual de modelos sueltos.
+  * El usuario puede eliminar **cualquier modo instalado, incluido el modo activo y el último modo instalado**:
+    * Si elimina el modo activo pero quedan otros modos instalados, la aplicación activa automáticamente otro modo instalado disponible.
+    * Si elimina todos los modos instalados, la aplicación queda en estado sin modos instalados; en cuanto el usuario pulse el botón principal de acción (**«✦ DALE VA»** / **«✦ FOT-LI»** / **«✦ JUST DO IT»**), se abrirá directamente la pantalla de gestión/descarga de modos con un banner de aviso indicando que es necesario tener al menos un modo instalado para poder realizar la tarea.
+* **Integridad y reparación por modo:**
+  * Si la aplicación detecta que a un modo instalado le falta algún archivo o presenta un fallo de integridad, lo marcará como incompleto y ofrecerá una acción directa de **«REPARAR»** (*Reparar / Redescargar faltantes*) para restaurarlo.
 
 ---
 
@@ -98,13 +102,19 @@ Dado que los componentes y modelos descargados pueden ocupar un volumen consider
   * Posibilidad de **marcar o hacer clic en cualquier punto de la onda** para iniciar la escucha desde ese instante exacto.
 
 ### 5.2. Selección y Ejecución de Tareas
-* La interfaz dispone de un botón principal de acción (por ejemplo, *"Extraer"*, etiqueta definitiva por concretar en diseño UI).
-* Al pulsar este botón, se abre una ventana o diálogo donde el usuario selecciona la tarea a ejecutar:
-  * **Extraer Acapella**
-  * **Conseguir Instrumental**
-  * **Separar por pistas (Stems)**
-* **Disponibilidad condicionada:** Únicamente estarán habilitadas las opciones cuyos modelos y componentes necesarios estén actualmente descargados. Las opciones no instaladas mostrarán ayuda contextual indicando que requieren descarga previa.
-* Durante la ejecución, la interfaz muestra el estado y progreso de la tarea de forma clara.
+* La interfaz dispone de un botón principal de acción centrado cuyas etiquetas oficiales por idioma son:
+  * **Catalán (`CAT`):** **`✦ FOT-LI`**
+  * **Español (`ES`):** **`✦ DALE VA`**
+  * **Inglés (`EN`):** **`✦ JUST DO IT`**
+* **Validación de modo instalado:**
+  * Si el usuario pulsa el botón principal sin tener ningún modo instalado, la aplicación **redirige/abre directamente la pantalla de gestión y descarga de modos**, mostrando un aviso claro indicando que se necesita tener al menos un modo instalado para poder realizar la tarea.
+  * Si el modo activo está incompleto por algún archivo faltante o dañado, se guía al usuario a la pantalla de modos para ejecutar **«REPARAR»**.
+* **Selección de tarea con modo activo íntegro:**
+  * Al pulsar el botón principal con un modo activo íntegro, se abre el diálogo de tareas donde las **3 opciones están siempre habilitadas** (ya que cada modo incluye de forma atómica los assets de las tres tareas):
+    * **Extraer Acapella**
+    * **Conseguir Instrumental**
+    * **Separar por pistas (Stems)**
+* Durante la ejecución, la interfaz muestra el diálogo de progreso de tarea con **barra de progreso roja**, fases actuales y botón de cancelación.
 
 ### 5.3. Reproductor y Visualización de Resultados
 Una vez finalizada la tarea, los resultados se muestran en el **reproductor de resultados** de la interfaz:
@@ -112,11 +122,13 @@ Una vez finalizada la tarea, los resultados se muestran en el **reproductor de r
 * **Resultado de pista única (Acapella o Instrumental):**
   * Se presenta con un reproductor equivalente al del archivo original: visualización de forma de onda, reproducción completa, indicador de tiempo y selección libre del punto de inicio de escucha.
 * **Resultado multipista (Separación por pistas / Stems):**
-  * Se muestran todas las pistas generadas por el modelo correspondiente.
+  * Se muestran todas las pistas generadas por el modelo correspondiente (4 pistas en Modo Ligero; 6 pistas en Modo Normal y Modo Estudio).
+  * **Desplazamiento vertical (*scroll*) para 6 o más pistas:** Cuando el número de pistas (6 stems o más) supere el espacio vertical disponible en pantalla, el panel de resultados habilita un **scroll vertical interno** con barra de desplazamiento e iconos integrados con la misma estética visual del resto de la interfaz.
   * **Reproducción sincronizada:** El usuario puede reproducir todas las pistas simultáneamente de forma perfectamente sincronizada y elegir el punto de inicio común.
   * **Controles por pista:** Cada pista dispone de comandos individuales de **Solo** (escuchar únicamente esa pista) y **Mute** (silenciar esa pista concreta mientras suenan las demás).
-* **Exclusividad entre reproductores:**
+* **Exclusividad entre reproductores y detención automática global:**
   * El reproductor del archivo original y el reproductor de resultados son independientes, pero **nunca pueden sonar ambos a la vez**: al pulsar *Play* en uno de los reproductores, si el otro estaba sonando, se pausará automáticamente.
+  * **Detención automática ante cualquier acción o cambio de pantalla:** El audio (original o resultados) **solo puede reproducirse mientras el usuario permanece en la vista principal** interactuando con los controles de reproducción (*Play/Pausa*, *seek*, *volumen*, *Solo*, *Mute*). Cualquier otra acción o cambio de pantalla/modal (pulsar el botón principal, abrir el diálogo de extracción, acceder a Gestión de Modos o Ajustes, cargar un nuevo archivo, iniciar una tarea o abrir cualquier modal) **detiene inmediatamente toda reproducción activa**.
 * **Sustitución de resultados en pantalla:**
   * La vista de salida muestra siempre **exclusivamente el resultado de la última tarea ejecutada**.
   * Al cargar un nuevo archivo original o ejecutar una nueva tarea, los elementos visuales y el reproductor de salida se actualizan con el nuevo resultado, desapareciendo el anterior de la interfaz. No se mantiene un historial de escucha de resultados previos en la UI.
@@ -128,8 +140,11 @@ Una vez finalizada la tarea, los resultados se muestran en el **reproductor de r
 * **Guardado automático y permanente en disco:**
   * Al finalizar correctamente una tarea, los archivos de audio resultantes se guardan **de forma automática y permanente** en la carpeta de destino configurada por el usuario.
   * De este modo, el usuario puede acceder a los archivos de inmediato desde el explorador de archivos de su sistema operativo sin pasos adicionales.
+* **Carpeta de guardado siempre visible en la vista principal:**
+  * La barra inferior de **Carpeta de guardado** siempre muestra una ruta, incluso cuando todavía no se ha ejecutado ninguna tarea ni se ha cargado ninguna canción.
+  * Si el usuario no ha configurado una ruta personalizada, muestra la **ruta por defecto** de Alchemix; cuando existe un resultado activo en pantalla, muestra la **subcarpeta concreta generada** para ese resultado.
 * **Formato de los archivos resultantes:**
-  * Preferentemente `WAV` o `FLAC` (el formato exacto se definirá en la especificación técnica en función del formato nativo de salida de los modelos empleados).
+  * Preferentemente `WAV` o `FLAC` (fijado en `WAV` PCM lineal en `SPEC-TECH` / `ADR-006`).
 * **Estructura de carpetas y nomenclatura:**
   * Por cada tarea ejecutada se crea una subcarpeta dentro de la carpeta de destino configurada, siguiendo el patrón:
     * `<nombre_cancion>_acapella/`
@@ -153,7 +168,7 @@ Una vez finalizada la tarea, los resultados se muestran en el **reproductor de r
 ### 7.2. Gestión de Errores e Información al Usuario
 La aplicación debe detectar y comunicar mediante mensajes claros y comprensibles cualquier incidencia operativa, incluyendo al menos:
 * **Sin conexión a internet:** Aviso claro cuando no sea posible descargar componentes o modelos, permitiendo reintentar más tarde.
-* **Asset inaccesible por URL:** Información explícita al usuario si no se puede acceder o descargar un asset concreto desde su URL configurada.
+* **Asset inaccesible por URL o error de integridad (SHA-256):** Información explícita al usuario si no se puede acceder o descargar un asset concreto desde su URL configurada o falla su verificación de integridad.
 * **Espacio insuficiente en disco:** Validación previa antes de iniciar descargas o ejecutar tareas, informando al usuario de la falta de espacio disponible.
 * **Archivo de audio no válido o corrupto:** Aviso comprensible si el usuario intenta cargar un archivo dañado o en un formato no soportado.
 
@@ -173,6 +188,6 @@ La aplicación debe detectar y comunicar mediante mensajes claros y comprensible
   * La configuración/catálogo de la aplicación contempla la correspondencia de qué modelos y URLs de descarga se utilizan para cada tarea (**Acapella**, **Instrumental**, **Stems**) en cada nivel de potencia (**Ligero**, **Normal**, **Estudio**).
 
 ### 8.2. Soporte Multiidioma (Internacionalización)
-* La interfaz gráfica incluye un **selector de idioma** accesible para el usuario que actualiza todos los textos visibles de la aplicación.
+* La interfaz gráfica incluye un **selector de idioma** accesible para el usuario (en cabecera y Ajustes) que actualiza todos los textos visibles de la aplicación.
 * Todos los textos de la interfaz deben gestionarse mediante archivos de idioma externos separados, facilitando el mantenimiento y la futura incorporación de nuevos idiomas.
-* **Idiomas iniciales (v0.1):** **Español** (idioma por defecto) e **Inglés**.
+* **Idiomas iniciales (v0.1) y orden obligatorio:** **Catalán (`CAT`)**, **Español (`ES`, idioma por defecto al primer arranque)** e **Inglés (`EN`)**, mostrados siempre en el orden **`CAT | ES | EN`** (`Català`, `Español`, `English`).
