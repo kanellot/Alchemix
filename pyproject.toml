@@ -68,6 +68,7 @@ dev = [
   "mypy",
   "pyinstaller",
   "playwright",
+  "pillow",
 ]
 
 [tool.hatch.build.targets.wheel]

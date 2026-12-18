@@ -199,7 +199,11 @@ def run_full_bake() -> int:
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
-            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            context = browser.new_context(
+                viewport={"width": 1280, "height": 900},
+                device_scale_factor=2,
+            )
+            page = context.new_page()
             page.goto(harness_url, wait_until="networkidle")
             asset_names: list[str] = page.evaluate("window.__ALCHEMIX_BAKE__.renderAll()")
             for name in asset_names:
@@ -207,14 +211,35 @@ def run_full_bake() -> int:
                 filename = name if Path(name).suffix else f"{name}.png"
                 out_path = OUTPUT_UI_DIR / filename
                 if out_path.suffix.lower() == ".webp":
-                    from PIL import Image
+                    from PIL import Image, ImageChops, ImageDraw
 
                     png_bytes = locator.screenshot(omit_background=True)
                     with Image.open(io.BytesIO(png_bytes)) as img:
-                        img.save(out_path, format="WEBP", quality=92)
+                        out_img = img
+                        if filename == "stone_bg_tile.webp":
+                            rgba = img.convert("RGBA")
+                            w, h = rgba.size
+                            shifted = ImageChops.offset(rgba, w // 2, h // 2)
+                            mask = Image.new("L", (w, h), 0)
+                            draw = ImageDraw.Draw(mask)
+                            margin_x = w // 6
+                            margin_y = h // 6
+                            for i in range(margin_x):
+                                alpha = int(255 * (i / max(1, margin_x)))
+                                draw.rectangle(
+                                    [i, i, w - 1 - i, h - 1 - i],
+                                    outline=alpha,
+                                )
+                            draw.rectangle(
+                                [margin_x, margin_y, w - 1 - margin_x, h - 1 - margin_y],
+                                fill=255,
+                            )
+                            out_img = Image.composite(rgba, shifted, mask)
+                        out_img.save(out_path, format="WEBP", quality=92)
                 else:
                     locator.screenshot(path=str(out_path), omit_background=True)
                 baked_assets.append(out_path.relative_to(OUTPUT_UI_DIR).as_posix())
+            context.close()
             browser.close()
     finally:
         httpd.shutdown()

@@ -354,11 +354,13 @@ async function handleDeleteMode(mode: ModeId): Promise<void> {
 
 async function handleWsEvent(event: WsEvent): Promise<void> {
   if (state.modal.kind === "job-progress" && event.type.startsWith("job.")) {
-    const data = event.data;
-    if ("job_id" in data && data.job_id !== state.modal.jobId) return;
+    if ("job_id" in event.data && event.data.job_id !== state.modal.jobId) return;
 
     if (event.type === "job.progress") {
-      activeJobModal?.update({ progress: data.progress, stage: data.stage });
+      activeJobModal?.update({
+        progress: event.data.progress,
+        stage: event.data.stage,
+      });
       return;
     }
     if (event.type === "job.cancelled") {
@@ -366,7 +368,7 @@ async function handleWsEvent(event: WsEvent): Promise<void> {
       return;
     }
     if (event.type === "job.error") {
-      const errPayload = data.error ?? {
+      const errPayload = event.data.error ?? {
         error_code: "ERR_INTERNAL",
         i18n_key: "errors.internal",
         details: {},
@@ -404,7 +406,7 @@ async function handleWsEvent(event: WsEvent): Promise<void> {
 
   if (state.modal.kind === "download-progress" && event.type.startsWith("download.")) {
     const { downloadId, mode, isRepair, fromOnboarding } = state.modal;
-    if (event.data.download_id !== downloadId) return;
+    if ("download_id" in event.data && event.data.download_id !== downloadId) return;
 
     if (event.type === "download.progress") {
       activeDownloadModal?.update({

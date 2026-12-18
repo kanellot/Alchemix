@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1.1",
-  "bake_mode": "manifest_and_icons",
-  "ui_graphics_sha256": "4dd042c8ba62cb4594012b86a9e88193d959302f953b843d1c68d6285fd770f7",
+  "bake_mode": "full_playwright_bake",
+  "ui_graphics_sha256": "58e431241c8656293e507e6854f8d85c4af0074371fa35846f01b5cc1c8e1320",
   "source_files": [
     "bake_harness.html",
     "shaders/stone_lighting_pass.glsl",
@@ -12,6 +12,10 @@
     "svg_generators/parchment.js"
   ],
   "baked_assets": [
+    "btn_normal_9s.png",
+    "btn_ornate_9s.png",
+    "btn_ornate_pressed_9s.png",
+    "btn_pressed_9s.png",
     "icons/acapella.svg",
     "icons/cauldron.svg",
     "icons/download.svg",
@@ -22,6 +26,17 @@
     "icons/settings.svg",
     "icons/stems.svg",
     "icons/warning.svg",
-    "icons/wax-seal.svg"
+    "icons/wax-seal.svg",
+    "marble_blue_tile.webp",
+    "marble_red_tile.webp",
+    "medallion_normal.png",
+    "medallion_pressed.png",
+    "modal_slab_9s.png",
+    "panel_9s.png",
+    "parchment_card_9s.png",
+    "recessed_9s.png",
+    "scrollbar_9s.png",
+    "stone_bg_tile.webp",
+    "sunken_9s.png"
   ]
 }

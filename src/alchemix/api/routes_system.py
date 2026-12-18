@@ -93,10 +93,9 @@ def build_system_router(state: AppState) -> Any:
         except Exception:
             return {"path": None}
 
-    @router.post("/open-folder", status_code=204)
-    async def open_folder(body: OpenFolderRequest) -> Response:
+    @router.post("/open-folder", status_code=204, response_class=Response)
+    async def open_folder(body: OpenFolderRequest) -> None:
         _open_folder_in_os(Path(body.path))
-        return Response(status_code=204)
 
     return router
 

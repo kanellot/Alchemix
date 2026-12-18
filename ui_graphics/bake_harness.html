@@ -10,8 +10,15 @@
         background: transparent;
       }
       .bake-slot {
-        display: block;
+        display: inline-block;
         position: relative;
+        line-height: 0;
+        overflow: hidden;
+      }
+      .bake-slot > svg {
+        display: block;
+        width: 100%;
+        height: 100%;
       }
     </style>
   </head>
@@ -78,14 +85,20 @@
         return { fbo, tex };
       }
 
-      async function renderStoneAsset({ name, width, height, elemType, seedOffset = 0.0, press = 0.0, isModal = 0.0 }) {
+      async function renderStoneAsset({ name, width, height, elemType, seedOffset = 0.0, press = 0.0, isModal = 0.0, seamlessTile = false }) {
         const rockFrag = await loadShader("./shaders/stone_rock_pass.glsl");
         const sculptFrag = await loadShader("./shaders/stone_sculpt_pass.glsl");
         const lightFrag = await loadShader("./shaders/stone_lighting_pass.glsl");
 
+        const dpr = window.devicePixelRatio || 2.0;
+        const pixW = Math.round(width * dpr);
+        const pixH = Math.round(height * dpr);
         const canvas = document.createElement("canvas");
-        canvas.width = width;
-        canvas.height = height;
+        canvas.width = pixW;
+        canvas.height = pixH;
+        canvas.style.width = `${width}px`;
+        canvas.style.height = `${height}px`;
+        canvas.style.display = "block";
         canvas.dataset.asset = name;
         const gl = canvas.getContext("webgl", { alpha: isModal > 0.5, preserveDrawingBuffer: true });
         if (!gl) throw new Error("WebGL unavailable for stone bake");
@@ -102,23 +115,23 @@
         gl.bindBuffer(gl.ARRAY_BUFFER, unitQuad);
         gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1]), gl.STATIC_DRAW);
 
-        const rockFBO = createFBO(gl, width, height);
-        const uiFBO = createFBO(gl, width, height);
+        const rockFBO = createFBO(gl, pixW, pixH);
+        const uiFBO = createFBO(gl, pixW, pixH);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, rockFBO.fbo);
-        gl.viewport(0, 0, width, height);
+        gl.viewport(0, 0, pixW, pixH);
         gl.useProgram(rockProg);
         gl.bindBuffer(gl.ARRAY_BUFFER, fsQuad);
         const aPos1 = gl.getAttribLocation(rockProg, "a_pos");
         gl.enableVertexAttribArray(aPos1);
         gl.vertexAttribPointer(aPos1, 2, gl.FLOAT, false, 0, 0);
         gl.uniform2f(gl.getUniformLocation(rockProg, "u_res"), width, height);
-        gl.uniform1f(gl.getUniformLocation(rockProg, "u_dpr"), 1.0);
+        gl.uniform1f(gl.getUniformLocation(rockProg, "u_dpr"), dpr);
         gl.uniform1f(gl.getUniformLocation(rockProg, "u_seedOffset"), seedOffset);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, uiFBO.fbo);
-        gl.viewport(0, 0, width, height);
+        gl.viewport(0, 0, pixW, pixH);
         gl.useProgram(uiProg);
         gl.bindBuffer(gl.ARRAY_BUFFER, unitQuad);
         const aUnit = gl.getAttribLocation(uiProg, "a_unit");
@@ -128,14 +141,18 @@
         gl.bindTexture(gl.TEXTURE_2D, rockFBO.tex);
         gl.uniform1i(gl.getUniformLocation(uiProg, "u_rockTex"), 0);
         gl.uniform2f(gl.getUniformLocation(uiProg, "u_res"), width, height);
-        gl.uniform1f(gl.getUniformLocation(uiProg, "u_dpr"), 1.0);
+        gl.uniform1f(gl.getUniformLocation(uiProg, "u_dpr"), dpr);
         gl.uniform4f(gl.getUniformLocation(uiProg, "u_rect"), 0, 0, width, height);
-        gl.uniform4f(gl.getUniformLocation(uiProg, "u_elemRect"), 12, 12, width - 24, height - 24);
+        if (seamlessTile) {
+          gl.uniform4f(gl.getUniformLocation(uiProg, "u_elemRect"), -96, -96, width + 192, height + 192);
+        } else {
+          gl.uniform4f(gl.getUniformLocation(uiProg, "u_elemRect"), 8, 8, width - 16, height - 16);
+        }
         gl.uniform4f(gl.getUniformLocation(uiProg, "u_elemMeta"), elemType, press, isModal, 0.0);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
 
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, width, height);
+        gl.viewport(0, 0, pixW, pixH);
         gl.useProgram(lightProg);
         gl.bindBuffer(gl.ARRAY_BUFFER, fsQuad);
         const aPos3 = gl.getAttribLocation(lightProg, "a_pos");
@@ -148,7 +165,7 @@
         gl.bindTexture(gl.TEXTURE_2D, uiFBO.tex);
         gl.uniform1i(gl.getUniformLocation(lightProg, "u_uiTex"), 1);
         gl.uniform2f(gl.getUniformLocation(lightProg, "u_res"), width, height);
-        gl.uniform1f(gl.getUniformLocation(lightProg, "u_dpr"), 1.0);
+        gl.uniform1f(gl.getUniformLocation(lightProg, "u_dpr"), dpr);
         gl.uniform1f(gl.getUniformLocation(lightProg, "u_isModal"), isModal);
         gl.drawArrays(gl.TRIANGLES, 0, 6);
 
@@ -161,7 +178,7 @@
           stage.innerHTML = "";
 
           const stoneSpecs = [
-            { name: "stone_bg_tile.webp", width: 512, height: 512, elemType: 0.0, seedOffset: 0.0 },
+            { name: "stone_bg_tile.webp", width: 512, height: 512, elemType: 0.0, seedOffset: 0.0, seamlessTile: true },
             { name: "panel_9s.png", width: 256, height: 256, elemType: 2.0, seedOffset: 1.2 },
             { name: "sunken_9s.png", width: 512, height: 96, elemType: 11.0, seedOffset: 2.4 },
             { name: "recessed_9s.png", width: 256, height: 128, elemType: 3.0, seedOffset: 3.1 },
@@ -181,14 +198,16 @@
           }
 
           const svgAssets = [
-            { name: "parchment_card_9s.png", html: buildParchmentSVG({ idx: 0, isRow: false }) },
-            { name: "marble_red_tile.webp", html: buildMarbleSVG("red", { width: 512, height: 48 }) },
-            { name: "marble_blue_tile.webp", html: buildMarbleSVG("blue", { width: 512, height: 48 }) },
+            { name: "parchment_card_9s.png", width: 440, height: 260, html: buildParchmentSVG({ idx: 0, isRow: false }) },
+            { name: "marble_red_tile.webp", width: 512, height: 48, html: buildMarbleSVG("red", { width: 512, height: 48 }) },
+            { name: "marble_blue_tile.webp", width: 512, height: 48, html: buildMarbleSVG("blue", { width: 512, height: 48 }) },
           ];
 
           for (const item of svgAssets) {
             const wrap = document.createElement("div");
             wrap.className = "bake-slot";
+            wrap.style.width = `${item.width}px`;
+            wrap.style.height = `${item.height}px`;
             wrap.dataset.asset = item.name;
             wrap.innerHTML = item.html;
             stage.appendChild(wrap);

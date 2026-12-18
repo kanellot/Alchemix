@@ -198,7 +198,7 @@ input:focus-visible,
   background-image: linear-gradient(180deg, rgba(64, 78, 76, 0.24) 0%, rgba(16, 22, 22, 0.35) 100%);
   border: 14px solid transparent;
   border-image-source: url("/assets/ui/panel_9s.png");
-  border-image-slice: 24 fill;
+  border-image-slice: 48 fill;
   border-image-repeat: round;
   box-shadow:
     inset 1px 1px 0 rgba(218, 232, 230, 0.2),
@@ -212,7 +212,7 @@ input:focus-visible,
   background-color: rgba(11, 16, 16, 0.92);
   border: 8px solid transparent;
   border-image-source: url("/assets/ui/recessed_9s.png");
-  border-image-slice: 16 fill;
+  border-image-slice: 32 fill;
   border-image-repeat: round;
   box-shadow:
     inset 0 2px 7px rgba(0, 0, 0, 0.9),
@@ -225,7 +225,7 @@ input:focus-visible,
   background-color: rgba(13, 18, 18, 0.9);
   border: 10px solid transparent;
   border-image-source: url("/assets/ui/sunken_9s.png");
-  border-image-slice: 18 fill;
+  border-image-slice: 36 fill;
   border-image-repeat: round;
   box-shadow:
     inset 0 3px 10px rgba(0, 0, 0, 0.94),
@@ -243,7 +243,7 @@ input:focus-visible,
   background-color: rgba(27, 34, 34, 0.92);
   border: 8px solid transparent;
   border-image-source: url("/assets/ui/panel_9s.png");
-  border-image-slice: 24 fill;
+  border-image-slice: 48 fill;
   border-image-repeat: round;
   box-shadow:
     inset 1px 1px 0 rgba(220, 232, 230, 0.24),
@@ -311,7 +311,7 @@ input:focus-visible,
   background-image: linear-gradient(180deg, rgba(112, 128, 128, 0.26) 0%, rgba(16, 22, 22, 0.42) 100%);
   border: 8px solid transparent;
   border-image-source: url("/assets/ui/btn_normal_9s.png");
-  border-image-slice: 16 fill;
+  border-image-slice: 32 fill;
   border-image-repeat: round;
   box-shadow:
     inset 1px 1px 0 rgba(235, 246, 244, 0.28),
@@ -360,7 +360,7 @@ input:focus-visible,
     0 2px 7px rgba(0, 0, 0, 0.98);
   border: 11px solid transparent;
   border-image-source: url("/assets/ui/btn_ornate_9s.png");
-  border-image-slice: 20 fill;
+  border-image-slice: 40 fill;
   border-image-repeat: round;
   box-shadow:
     inset 1px 1px 0 rgba(255, 240, 178, 0.42),
@@ -529,16 +529,13 @@ input:focus-visible,
   cursor: pointer;
   user-select: none;
   transition: transform 0.12s ease, filter 0.12s ease;
-  background-color: var(--bg2-parchment-base);
-  background-image: linear-gradient(160deg, #e7d5b1 0%, #d4ba8b 52%, #b99a69 100%);
-  border: 16px solid transparent;
-  border-image-source: url("/assets/ui/parchment_card_9s.png");
-  border-image-slice: 32 fill;
-  border-image-repeat: round;
-  box-shadow:
-    inset 0 0 22px rgba(92, 54, 22, 0.34),
-    6px 10px 14px rgba(0, 0, 0, 0.92);
-  border-radius: 3px;
+  background-color: transparent;
+  background-image: url("/assets/ui/parchment_card_9s.png");
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  border: none;
+  padding: 16px;
+  filter: drop-shadow(6px 10px 10px rgba(0, 0, 0, 0.85));
 }
 
 .bg2-parchment-card.is-static {
@@ -551,11 +548,11 @@ input:focus-visible,
 }
 
 .bg2-parchment-card.selected {
-  box-shadow:
-    inset 0 0 20px rgba(128, 26, 14, 0.25),
-    0 0 0 2px rgba(242, 207, 116, 0.65),
-    7px 11px 16px rgba(0, 0, 0, 0.95);
-  filter: brightness(1.05) contrast(1.03);
+  filter:
+    brightness(1.06)
+    contrast(1.04)
+    drop-shadow(0 0 10px rgba(242, 207, 116, 0.52))
+    drop-shadow(6px 10px 12px rgba(0, 0, 0, 0.92));
 }
 
 .bg2-parchment-card.disabled {
@@ -887,7 +884,7 @@ input:focus-visible,
   background-image: linear-gradient(90deg, #627574 0%, #3d4b4a 55%, #232d2c 100%);
   border: 2px solid transparent;
   border-image-source: url("/assets/ui/scrollbar_9s.png");
-  border-image-slice: 8 fill;
+  border-image-slice: 16 fill;
   border-image-repeat: round;
   box-shadow:
     inset 1px 1px 0 rgba(224, 238, 236, 0.45),
@@ -1036,7 +1033,7 @@ input:focus-visible,
   background-image: linear-gradient(180deg, rgba(64, 78, 76, 0.22) 0%, rgba(12, 16, 16, 0.44) 100%);
   border: 18px solid transparent;
   border-image-source: url("/assets/ui/modal_slab_9s.png");
-  border-image-slice: 28 fill;
+  border-image-slice: 56 fill;
   border-image-repeat: round;
   box-shadow:
     inset 1px 1px 0 rgba(226, 238, 236, 0.24),
