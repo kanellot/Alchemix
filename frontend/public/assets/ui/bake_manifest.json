@@ -1,0 +1,27 @@
+{
+  "schema_version": "0.1.1",
+  "bake_mode": "manifest_and_icons",
+  "ui_graphics_sha256": "932466fc91a62309c7645f74208f3833d608cf8e3dbb8f89aecc73928009d76b",
+  "source_files": [
+    "bake_harness.html",
+    "shaders/stone_lighting_pass.glsl",
+    "shaders/stone_rock_pass.glsl",
+    "shaders/stone_sculpt_pass.glsl",
+    "svg_generators/icons.js",
+    "svg_generators/marbles.js",
+    "svg_generators/parchment.js"
+  ],
+  "baked_assets": [
+    "icons/acapella.svg",
+    "icons/cauldron.svg",
+    "icons/download.svg",
+    "icons/folder.svg",
+    "icons/instrumental.svg",
+    "icons/lock.svg",
+    "icons/ornament-corner.svg",
+    "icons/settings.svg",
+    "icons/stems.svg",
+    "icons/warning.svg",
+    "icons/wax-seal.svg"
+  ]
+}

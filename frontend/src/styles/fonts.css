@@ -1,0 +1,40 @@
+/* ==========================================================================
+   Alchemix — Local Offline Typography (SIL OFL 1.1)
+   100% offline: served from frontend/public/fonts/*.woff2 (no CDN requests).
+   ========================================================================== */
+
+@font-face {
+  font-family: "Uncial Antiqua";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local("Uncial Antiqua"),
+    url("/fonts/UncialAntiqua-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Almendra";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: local("Almendra"),
+    url("/fonts/Almendra-Regular.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Almendra";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: local("Almendra Bold"),
+    url("/fonts/Almendra-Bold.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Almendra";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: local("Almendra Italic"),
+    url("/fonts/Almendra-Italic.woff2") format("woff2");
+}

@@ -1,0 +1,221 @@
+{
+  "common": {
+    "appName": "Alchemix",
+    "versionBadge": "v{version}",
+    "modelsAndStorage": "Models i espai",
+    "settings": "Configuració",
+    "back": "← Tornar",
+    "close": "Tancar",
+    "cancel": "Cancel·lar",
+    "saveChanges": "Desar canvis",
+    "retry": "Tornar a provar",
+    "openFolder": "Obrir carpeta",
+    "loading": "Carregant...",
+    "languageLabel": "Idioma",
+    "noModeInstalledBadge": "Cap mode instal·lat",
+    "modeIncompleteBadge": "Incomplet",
+    "modeNames": {
+      "light": "Mode Lleuger",
+      "normal": "Mode Normal",
+      "studio": "Mode Estudi"
+    },
+    "modeTiers": {
+      "light": "Ultraràpid",
+      "normal": "Equilibrat",
+      "studio": "Màxima fidelitat"
+    },
+    "modeDescriptions": {
+      "light": "Processament veloç amb menor ús de memòria.",
+      "normal": "Balanç ideal entre fidelitat d'àudio i velocitat.",
+      "studio": "Màxima precisió espectral per a mescla professional."
+    }
+  },
+  "onboarding": {
+    "title": "Assistent de Primer Inici",
+    "subtitle": "Configura el teu entorn d'àudio i descarrega els components necessaris per començar",
+    "detectedHardware": "Maquinari detectat:",
+    "chooseTier": "Tria el nivell de capacitat",
+    "unavailable": "No disponible",
+    "totalDownload": "Descàrrega total:",
+    "freeSpace": "Espai lliure:",
+    "confirmInstall": "Confirmar i instal·lar",
+    "ramUnit": "{ram} GB RAM",
+    "vramUnit": "{vram} GB VRAM",
+    "cpuOnly": "CPU ({cores} nuclis)"
+  },
+  "workspace": {
+    "originalAudio": "Arxiu Original",
+    "loadFile": "+ Carregar arxiu",
+    "primaryAction": "✦ FOT-LI",
+    "dropPrompt": "Arrossega un arxiu d'àudio aquí o prem per carregar",
+    "dropFormats": "Formats admesos: WAV, FLAC, MP3, OGG, AIFF",
+    "resultsStems": "Resultats · Separació per pistes (Stems)",
+    "resultsAcapella": "Resultat · Extreure Acapella",
+    "resultsInstrumental": "Resultat · Obtenir Instrumental",
+    "outputFolderLabel": "Carpeta de desat:",
+    "wav24Badge": "WAV · 24-bit",
+    "stems": {
+      "vocals": "Veu",
+      "acapella": "Veu",
+      "drums": "Bateria",
+      "bass": "Baix",
+      "guitar": "Guitarra",
+      "piano": "Piano",
+      "other": "Altres",
+      "instrumental": "Instrumental"
+    }
+  },
+  "player": {
+    "play": "Reproduir",
+    "pause": "Pausar",
+    "seek": "Posició de reproducció",
+    "volume": "Volum",
+    "solo": "S",
+    "mute": "M",
+    "soloTitle": "Solo",
+    "muteTitle": "Silenciar"
+  },
+  "tasks": {
+    "modalKicker": "Seleccionar tasca d'extracció",
+    "modalTitle": "Extreure de {file}",
+    "startExtraction": "Iniciar extracció",
+    "cancelTask": "Cancel·lar tasca",
+    "processingTitle": "Processant: {task}",
+    "processingSubtitle": "{file} · {mode} · {backend}",
+    "progressLabel": "{stage}... ({percent}%)",
+    "cancelNotice": "Si cancel·les, s'eliminaran tots els arxius temporals sense deixar residus al disc.",
+    "acapella": {
+      "title": "Extreure Acapella",
+      "desc": "Aïlla la pista vocal · {mode} · Desat en WAV 24-bit"
+    },
+    "instrumental": {
+      "title": "Obtenir Instrumental",
+      "desc": "Elimina la veu mantenint la base instrumental · {mode}"
+    },
+    "stems": {
+      "title": "Separar per pistes (Stems)",
+      "desc": "Separa veu, bateria, baix i altres pistes independents · {mode}"
+    },
+    "stages": {
+      "queued": "Preparant tasca",
+      "preparing": "Preparant àudio (44.1 kHz)",
+      "separating": "Executant separació de pistes",
+      "saving": "Desant arxius WAV al destí",
+      "completed": "Extracció completada",
+      "cancelled": "Tasca cancel·lada",
+      "failed": "Error durant l'extracció"
+    },
+    "labels": {
+      "acapella": "Extreure Acapella",
+      "instrumental": "Obtenir Instrumental",
+      "stems": "Separar per pistes (Stems)"
+    }
+  },
+  "modes": {
+    "title": "Gestió de Modes i Models",
+    "zeroModesBanner": "No tens cap mode instal·lat. Descarrega un mode disponible per començar a processar àudio.",
+    "tableMode": "Nivell de capacitat (Mode)",
+    "tableSize": "Mida",
+    "tableStatus": "Estat",
+    "tableActions": "Accions",
+    "statusActive": "Actiu i instal·lat",
+    "statusInstalled": "Instal·lat",
+    "statusIncomplete": "Incomplet",
+    "statusNotInstalled": "● No instal·lat",
+    "downloadAction": "↓ Descarregar ({size})",
+    "repairAction": "Reparar ({count})",
+    "repairActionSimple": "Reparar",
+    "deleteAction": "Eliminar (-{size})",
+    "inferenceEngine": "Motor d'inferència:",
+    "accelerationActive": "Acceleració activa",
+    "cpuFallback": "Execució en CPU",
+    "taskCountAcapella": "Acapella:",
+    "taskCountInstrumental": "Instrumental:",
+    "taskCountStems": "Stems ({count}p):",
+    "lockedNotInstalled": "No instal·lat · {size}",
+    "lockedHw": "No disponible en aquest equip"
+  },
+  "download": {
+    "title": "Descarregant recursos: {mode}",
+    "repairTitle": "Reparant recursos: {mode}",
+    "subtitle": "{downloaded} / {total} · {speed}",
+    "statusDownloading": "Descarregant models de separació d'àudio... ({percent}%)",
+    "statusVerifying": "Comprovant integritat (SHA-256) i instal·lant... ({percent}%)",
+    "statusCompleted": "Instal·lació completada ({percent}%)",
+    "stageSpace": "Verificant espai lliure al disc",
+    "stageDownload": "Descarregant paquet {mode} ({downloaded} / {total})",
+    "stageVerify": "Comprovant integritat (SHA-256) i instal·lant",
+    "cancelNotice": "Si cancel·les, s'eliminaran els arxius parcials sense deixar models incomplets al disc.",
+    "cancelDownload": "Cancel·lar descàrrega"
+  },
+  "settings": {
+    "title": "Configuració",
+    "outputDirLabel": "Carpeta de resultats",
+    "outputDirHelp": "Els arxius generats es desen automàticament en subcarpetes dins aquesta ruta.",
+    "changeFolder": "Canviar carpeta",
+    "modelsDirLabel": "Emmagatzematge de models (gestionat)",
+    "modelsDirHelp": "Gestionat automàticament per l'aplicació a v0.1",
+    "modelsDirManagedPlaceholder": "Directori gestionat automàticament",
+    "languageLabel": "Idioma de la interfície",
+    "footerMeta": "Alchemix v{version} · 100% Open Source"
+  },
+  "errors": {
+    "kicker": "Sistema d'alertes",
+    "manageStorage": "Gestionar espai",
+    "chooseAnotherFile": "Triar un altre arxiu",
+    "repairMode": "Reparar mode",
+    "openModes": "Anar a Models",
+    "insufficient_disk_space": {
+      "title": "Espai insuficient al disc",
+      "body": "Es requereixen almenys {required} lliures per completar l'operació (disponibles: {available})."
+    },
+    "no_internet": {
+      "title": "Sense connexió a internet",
+      "body": "No s'ha pogut connectar per descarregar el model seleccionat. Els teus models locals continuen disponibles."
+    },
+    "audio_unsupported_or_corrupt": {
+      "title": "Arxiu d'àudio no vàlid",
+      "body": "No s'ha pogut llegir '{file}'. Formats admesos: WAV, FLAC, MP3, OGG i AIFF."
+    },
+    "asset_unreachable": {
+      "title": "Recurs de model inaccessible",
+      "body": "No s'ha pogut descarregar el recurs requerit des de la URL configurada. Comprova la connexió o torna-ho a provar més tard."
+    },
+    "checksum_mismatch": {
+      "title": "Error d'integritat (SHA-256)",
+      "body": "L'arxiu descarregat '{file}' no ha superat la verificació d'integritat SHA-256 i s'ha descartat per seguretat."
+    },
+    "no_mode_installed": {
+      "title": "Cap mode instal·lat",
+      "body": "Descarrega un mode a Gestió de Modes i Models abans de processar àudio."
+    },
+    "mode_incomplete": {
+      "title": "Mode incomplet",
+      "body": "Falten arxius del mode actiu o estan danyats. Utilitza Reparar a Gestió de Modes i Models."
+    },
+    "inference_oom": {
+      "title": "Memòria insuficient durant l'extracció",
+      "body": "No hi ha prou memòria GPU/RAM disponible per completar la tasca. Prova un mode més lleuger o tanca altres aplicacions."
+    },
+    "unauthorized": {
+      "title": "Sessió local no autoritzada",
+      "body": "El testimoni de sessió local no és vàlid. Reinicia Alchemix per continuar."
+    },
+    "invalid_config": {
+      "title": "Configuració no vàlida",
+      "body": "No s'ha pogut desar l'ajust sol·licitat: {message}"
+    },
+    "internal": {
+      "title": "Error inesperat",
+      "body": "S'ha produït un error intern: {message}"
+    },
+    "warn_nvidia_driver_outdated": {
+      "title": "Controlador NVIDIA desactualitzat",
+      "body": "S'ha detectat un controlador antic ({driver}). Actualitza'l a la branca 550+ per obtenir la millor acceleració CUDA."
+    },
+    "warn_linux_kfd_permissions": {
+      "title": "Permisos d'acceleració AMD ROCm",
+      "body": "Sense permisos a /dev/kfd. Executa: sudo usermod -aG render,video $USER"
+    }
+  }
+}

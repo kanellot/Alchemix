@@ -1,0 +1,221 @@
+{
+  "common": {
+    "appName": "Alchemix",
+    "versionBadge": "v{version}",
+    "modelsAndStorage": "Models & Storage",
+    "settings": "Settings",
+    "back": "← Back",
+    "close": "Close",
+    "cancel": "Cancel",
+    "saveChanges": "Save Changes",
+    "retry": "Retry",
+    "openFolder": "Open Folder",
+    "loading": "Loading...",
+    "languageLabel": "Language",
+    "noModeInstalledBadge": "No mode installed",
+    "modeIncompleteBadge": "Incomplete",
+    "modeNames": {
+      "light": "Light Mode",
+      "normal": "Normal Mode",
+      "studio": "Studio Mode"
+    },
+    "modeTiers": {
+      "light": "Ultra-fast",
+      "normal": "Balanced",
+      "studio": "Maximum fidelity"
+    },
+    "modeDescriptions": {
+      "light": "Fast processing with minimal memory footprint.",
+      "normal": "Ideal balance between audio fidelity and speed.",
+      "studio": "Maximum spectral precision for professional mixing."
+    }
+  },
+  "onboarding": {
+    "title": "First-Run Setup Wizard",
+    "subtitle": "Configure your audio environment and download the required components to get started",
+    "detectedHardware": "Detected hardware:",
+    "chooseTier": "Choose capability tier",
+    "unavailable": "Unavailable",
+    "totalDownload": "Total download:",
+    "freeSpace": "Free space:",
+    "confirmInstall": "Confirm & Install",
+    "ramUnit": "{ram} GB RAM",
+    "vramUnit": "{vram} GB VRAM",
+    "cpuOnly": "CPU ({cores} cores)"
+  },
+  "workspace": {
+    "originalAudio": "Original Audio",
+    "loadFile": "+ Load File",
+    "primaryAction": "✦ JUST DO IT",
+    "dropPrompt": "Drop an audio file here or click to load",
+    "dropFormats": "Supported formats: WAV, FLAC, MP3, OGG, AIFF",
+    "resultsStems": "Results · Stem Separation",
+    "resultsAcapella": "Result · Extract Acapella",
+    "resultsInstrumental": "Result · Get Instrumental",
+    "outputFolderLabel": "Output folder:",
+    "wav24Badge": "WAV · 24-bit",
+    "stems": {
+      "vocals": "Vocals",
+      "acapella": "Vocals",
+      "drums": "Drums",
+      "bass": "Bass",
+      "guitar": "Guitar",
+      "piano": "Piano",
+      "other": "Other",
+      "instrumental": "Instrumental"
+    }
+  },
+  "player": {
+    "play": "Play",
+    "pause": "Pause",
+    "seek": "Playback position",
+    "volume": "Volume",
+    "solo": "S",
+    "mute": "M",
+    "soloTitle": "Solo",
+    "muteTitle": "Mute"
+  },
+  "tasks": {
+    "modalKicker": "Select extraction task",
+    "modalTitle": "Extract from {file}",
+    "startExtraction": "Start Extraction",
+    "cancelTask": "Cancel Task",
+    "processingTitle": "Processing: {task}",
+    "processingSubtitle": "{file} · {mode} · {backend}",
+    "progressLabel": "{stage}... ({percent}%)",
+    "cancelNotice": "If you cancel, all temporary files will be removed leaving no leftover data on disk.",
+    "acapella": {
+      "title": "Extract Acapella",
+      "desc": "Isolates the vocal track · {mode} · Saved as 24-bit WAV"
+    },
+    "instrumental": {
+      "title": "Get Instrumental",
+      "desc": "Removes vocals while preserving the backing track · {mode}"
+    },
+    "stems": {
+      "title": "Separate Stems",
+      "desc": "Splits vocals, drums, bass, and remaining instruments into separate tracks · {mode}"
+    },
+    "stages": {
+      "queued": "Preparing task",
+      "preparing": "Preparing audio (44.1 kHz)",
+      "separating": "Running stem separation",
+      "saving": "Saving WAV files to destination",
+      "completed": "Extraction complete",
+      "cancelled": "Task cancelled",
+      "failed": "Extraction failed"
+    },
+    "labels": {
+      "acapella": "Extract Acapella",
+      "instrumental": "Get Instrumental",
+      "stems": "Separate Stems"
+    }
+  },
+  "modes": {
+    "title": "Modes & Models Management",
+    "zeroModesBanner": "No mode is installed yet. Download an available mode to start processing audio.",
+    "tableMode": "Capability Tier (Mode)",
+    "tableSize": "Size",
+    "tableStatus": "Status",
+    "tableActions": "Actions",
+    "statusActive": "Active & installed",
+    "statusInstalled": "Installed",
+    "statusIncomplete": "Incomplete",
+    "statusNotInstalled": "● Not installed",
+    "downloadAction": "↓ Download ({size})",
+    "repairAction": "Repair ({count})",
+    "repairActionSimple": "Repair",
+    "deleteAction": "Delete (-{size})",
+    "inferenceEngine": "Inference engine:",
+    "accelerationActive": "Acceleration active",
+    "cpuFallback": "CPU execution",
+    "taskCountAcapella": "Acapella:",
+    "taskCountInstrumental": "Instrumental:",
+    "taskCountStems": "Stems ({count}t):",
+    "lockedNotInstalled": "Not installed · {size}",
+    "lockedHw": "Unavailable on this hardware"
+  },
+  "download": {
+    "title": "Downloading assets: {mode}",
+    "repairTitle": "Repairing assets: {mode}",
+    "subtitle": "{downloaded} / {total} · {speed}",
+    "statusDownloading": "Downloading audio separation models... ({percent}%)",
+    "statusVerifying": "Verifying integrity (SHA-256) and installing... ({percent}%)",
+    "statusCompleted": "Installation complete ({percent}%)",
+    "stageSpace": "Checking free disk space",
+    "stageDownload": "Downloading {mode} bundle ({downloaded} / {total})",
+    "stageVerify": "Verifying integrity (SHA-256) and installing",
+    "cancelNotice": "If you cancel, partial files will be deleted leaving no incomplete models on disk.",
+    "cancelDownload": "Cancel Download"
+  },
+  "settings": {
+    "title": "Settings",
+    "outputDirLabel": "Output folder",
+    "outputDirHelp": "Generated files are automatically saved in subfolders inside this path.",
+    "changeFolder": "Change Folder",
+    "modelsDirLabel": "Model storage (managed)",
+    "modelsDirHelp": "Automatically managed by the application in v0.1",
+    "modelsDirManagedPlaceholder": "Automatically managed directory",
+    "languageLabel": "Interface language",
+    "footerMeta": "Alchemix v{version} · 100% Open Source"
+  },
+  "errors": {
+    "kicker": "Alert System",
+    "manageStorage": "Manage Storage",
+    "chooseAnotherFile": "Choose Another File",
+    "repairMode": "Repair Mode",
+    "openModes": "Go to Modes",
+    "insufficient_disk_space": {
+      "title": "Insufficient Disk Space",
+      "body": "At least {required} of free space is required to complete this operation (available: {available})."
+    },
+    "no_internet": {
+      "title": "No Internet Connection",
+      "body": "Could not connect to download the selected model. Your local models remain available."
+    },
+    "audio_unsupported_or_corrupt": {
+      "title": "Invalid Audio File",
+      "body": "Could not read '{file}'. Supported formats: WAV, FLAC, MP3, OGG, and AIFF."
+    },
+    "asset_unreachable": {
+      "title": "Model Asset Unreachable",
+      "body": "Could not download the required asset from the configured URL. Check your connection or retry later."
+    },
+    "checksum_mismatch": {
+      "title": "Integrity Check Failed (SHA-256)",
+      "body": "Downloaded file '{file}' failed SHA-256 integrity verification and was safely discarded."
+    },
+    "no_mode_installed": {
+      "title": "No Mode Installed",
+      "body": "Download a mode in Modes & Models Management before processing audio."
+    },
+    "mode_incomplete": {
+      "title": "Incomplete Mode",
+      "body": "Some files for the active mode are missing or damaged. Use Repair in Modes & Models Management."
+    },
+    "inference_oom": {
+      "title": "Out of Memory During Extraction",
+      "body": "Not enough GPU/RAM memory is available to complete the task. Try a lighter mode or close other apps."
+    },
+    "unauthorized": {
+      "title": "Unauthorized Local Session",
+      "body": "The local session token is invalid. Restart Alchemix to continue."
+    },
+    "invalid_config": {
+      "title": "Invalid Configuration",
+      "body": "Could not save the requested setting: {message}"
+    },
+    "internal": {
+      "title": "Unexpected Error",
+      "body": "An internal error occurred: {message}"
+    },
+    "warn_nvidia_driver_outdated": {
+      "title": "Outdated NVIDIA Driver",
+      "body": "An older driver ({driver}) was detected. Update to branch 550+ for optimal CUDA acceleration."
+    },
+    "warn_linux_kfd_permissions": {
+      "title": "AMD ROCm Permissions Required",
+      "body": "Missing /dev/kfd permissions. Run: sudo usermod -aG render,video $USER"
+    }
+  }
+}

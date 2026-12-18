@@ -1,0 +1,221 @@
+{
+  "common": {
+    "appName": "Alchemix",
+    "versionBadge": "v{version}",
+    "modelsAndStorage": "Modelos y espacio",
+    "settings": "Ajustes",
+    "back": "← Volver",
+    "close": "Cerrar",
+    "cancel": "Cancelar",
+    "saveChanges": "Guardar cambios",
+    "retry": "Reintentar",
+    "openFolder": "Abrir carpeta",
+    "loading": "Cargando...",
+    "languageLabel": "Idioma",
+    "noModeInstalledBadge": "Sin modo instalado",
+    "modeIncompleteBadge": "Incompleto",
+    "modeNames": {
+      "light": "Modo Ligero",
+      "normal": "Modo Normal",
+      "studio": "Modo Estudio"
+    },
+    "modeTiers": {
+      "light": "Ultrarrápido",
+      "normal": "Equilibrado",
+      "studio": "Máxima fidelidad"
+    },
+    "modeDescriptions": {
+      "light": "Procesamiento veloz con menor uso de memoria.",
+      "normal": "Balance ideal entre fidelidad de audio y velocidad.",
+      "studio": "Máxima precisión espectral para mezcla profesional."
+    }
+  },
+  "onboarding": {
+    "title": "Asistente de Primer Arranque",
+    "subtitle": "Configura tu entorno de audio y descarga los componentes necesarios para comenzar",
+    "detectedHardware": "Hardware detectado:",
+    "chooseTier": "Elige el nivel de capacidad",
+    "unavailable": "No disponible",
+    "totalDownload": "Descarga total:",
+    "freeSpace": "Espacio libre:",
+    "confirmInstall": "Confirmar e instalar",
+    "ramUnit": "{ram} GB RAM",
+    "vramUnit": "{vram} GB VRAM",
+    "cpuOnly": "CPU ({cores} núcleos)"
+  },
+  "workspace": {
+    "originalAudio": "Archivo Original",
+    "loadFile": "+ Cargar archivo",
+    "primaryAction": "✦ DALE VA",
+    "dropPrompt": "Arrastra un archivo de audio aquí o pulsa para cargar",
+    "dropFormats": "Formatos admitidos: WAV, FLAC, MP3, OGG, AIFF",
+    "resultsStems": "Resultados · Separación por pistas (Stems)",
+    "resultsAcapella": "Resultado · Extraer Acapella",
+    "resultsInstrumental": "Resultado · Conseguir Instrumental",
+    "outputFolderLabel": "Carpeta de guardado:",
+    "wav24Badge": "WAV · 24-bit",
+    "stems": {
+      "vocals": "Voz",
+      "acapella": "Voz",
+      "drums": "Batería",
+      "bass": "Bajo",
+      "guitar": "Guitarra",
+      "piano": "Piano",
+      "other": "Otros",
+      "instrumental": "Instrumental"
+    }
+  },
+  "player": {
+    "play": "Reproducir",
+    "pause": "Pausar",
+    "seek": "Posición de reproducción",
+    "volume": "Volumen",
+    "solo": "S",
+    "mute": "M",
+    "soloTitle": "Solo",
+    "muteTitle": "Silenciar"
+  },
+  "tasks": {
+    "modalKicker": "Seleccionar tarea de extracción",
+    "modalTitle": "Extraer de {file}",
+    "startExtraction": "Iniciar extracción",
+    "cancelTask": "Cancelar tarea",
+    "processingTitle": "Procesando: {task}",
+    "processingSubtitle": "{file} · {mode} · {backend}",
+    "progressLabel": "{stage}... ({percent}%)",
+    "cancelNotice": "Si cancelas, se eliminarán todos los archivos temporales sin dejar residuos en disco.",
+    "acapella": {
+      "title": "Extraer Acapella",
+      "desc": "Aísla la pista vocal · {mode} · Guardado en WAV 24-bit"
+    },
+    "instrumental": {
+      "title": "Conseguir Instrumental",
+      "desc": "Elimina la voz manteniendo la base instrumental · {mode}"
+    },
+    "stems": {
+      "title": "Separar por pistas (Stems)",
+      "desc": "Separa voz, batería, bajo y demás pistas independientes · {mode}"
+    },
+    "stages": {
+      "queued": "Preparando tarea",
+      "preparing": "Preparando audio (44.1 kHz)",
+      "separating": "Ejecutando separación de pistas",
+      "saving": "Guardando archivos WAV en destino",
+      "completed": "Extracción completada",
+      "cancelled": "Tarea cancelada",
+      "failed": "Error durante la extracción"
+    },
+    "labels": {
+      "acapella": "Extraer Acapella",
+      "instrumental": "Conseguir Instrumental",
+      "stems": "Separar por pistas (Stems)"
+    }
+  },
+  "modes": {
+    "title": "Gestión de Modos y Modelos",
+    "zeroModesBanner": "No tienes ningún modo instalado. Descarga un modo disponible para comenzar a procesar audio.",
+    "tableMode": "Nivel de capacidad (Modo)",
+    "tableSize": "Tamaño",
+    "tableStatus": "Estado",
+    "tableActions": "Acciones",
+    "statusActive": "Activo e instalado",
+    "statusInstalled": "Instalado",
+    "statusIncomplete": "Incompleto",
+    "statusNotInstalled": "● No instalado",
+    "downloadAction": "↓ Descargar ({size})",
+    "repairAction": "Reparar ({count})",
+    "repairActionSimple": "Reparar",
+    "deleteAction": "Eliminar (-{size})",
+    "inferenceEngine": "Motor de inferencia:",
+    "accelerationActive": "Aceleración activa",
+    "cpuFallback": "Ejecución en CPU",
+    "taskCountAcapella": "Acapella:",
+    "taskCountInstrumental": "Instrumental:",
+    "taskCountStems": "Stems ({count}p):",
+    "lockedNotInstalled": "No instalado · {size}",
+    "lockedHw": "No disponible en este equipo"
+  },
+  "download": {
+    "title": "Descargando assets: {mode}",
+    "repairTitle": "Reparando assets: {mode}",
+    "subtitle": "{downloaded} / {total} · {speed}",
+    "statusDownloading": "Descargando modelos de separación de audio... ({percent}%)",
+    "statusVerifying": "Comprobando integridad (SHA-256) e instalando... ({percent}%)",
+    "statusCompleted": "Instalación completada ({percent}%)",
+    "stageSpace": "Verificando espacio libre en disco",
+    "stageDownload": "Descargando paquete {mode} ({downloaded} / {total})",
+    "stageVerify": "Comprobando integridad (SHA-256) e instalando",
+    "cancelNotice": "Si cancelas, se eliminarán los archivos parciales sin dejar modelos incompletos en disco.",
+    "cancelDownload": "Cancelar descarga"
+  },
+  "settings": {
+    "title": "Ajustes",
+    "outputDirLabel": "Carpeta de resultados",
+    "outputDirHelp": "Los archivos generados se guardan automáticamente en subcarpetas dentro de esta ruta.",
+    "changeFolder": "Cambiar carpeta",
+    "modelsDirLabel": "Almacenamiento de modelos (gestionado)",
+    "modelsDirHelp": "Gestionado automáticamente por la aplicación en v0.1",
+    "modelsDirManagedPlaceholder": "Directorio gestionado automáticamente",
+    "languageLabel": "Idioma de la interfaz",
+    "footerMeta": "Alchemix v{version} · 100% Open Source"
+  },
+  "errors": {
+    "kicker": "Sistema de alertas",
+    "manageStorage": "Gestionar espacio",
+    "chooseAnotherFile": "Elegir otro archivo",
+    "repairMode": "Reparar modo",
+    "openModes": "Ir a Modelos",
+    "insufficient_disk_space": {
+      "title": "Espacio insuficiente en disco",
+      "body": "Se requieren al menos {required} libres para completar la operación (disponibles: {available})."
+    },
+    "no_internet": {
+      "title": "Sin conexión a internet",
+      "body": "No se pudo conectar para descargar el modelo seleccionado. Tus modelos locales siguen disponibles."
+    },
+    "audio_unsupported_or_corrupt": {
+      "title": "Archivo de audio no válido",
+      "body": "No se pudo leer '{file}'. Formatos admitidos: WAV, FLAC, MP3, OGG y AIFF."
+    },
+    "asset_unreachable": {
+      "title": "Recurso de modelo inaccesible",
+      "body": "No se pudo descargar el asset requerido desde la URL configurada. Comprueba tu conexión o inténtalo más tarde."
+    },
+    "checksum_mismatch": {
+      "title": "Error de integridad (SHA-256)",
+      "body": "El archivo descargado '{file}' no superó la verificación de integridad SHA-256 y fue descartado por seguridad."
+    },
+    "no_mode_installed": {
+      "title": "Sin modo instalado",
+      "body": "Descarga un modo en Gestión de Modos y Modelos antes de procesar audio."
+    },
+    "mode_incomplete": {
+      "title": "Modo incompleto",
+      "body": "Faltan archivos del modo activo o están dañados. Usa Reparar en Gestión de Modos y Modelos."
+    },
+    "inference_oom": {
+      "title": "Memoria insuficiente durante la extracción",
+      "body": "No hay suficiente memoria GPU/RAM disponible para completar la tarea. Prueba un modo más ligero o cierra otras aplicaciones."
+    },
+    "unauthorized": {
+      "title": "Sesión local no autorizada",
+      "body": "El token de sesión local no es válido. Reinicia Alchemix para continuar."
+    },
+    "invalid_config": {
+      "title": "Configuración no válida",
+      "body": "No se pudo guardar el ajuste solicitado: {message}"
+    },
+    "internal": {
+      "title": "Error inesperado",
+      "body": "Ocurrió un error interno: {message}"
+    },
+    "warn_nvidia_driver_outdated": {
+      "title": "Controlador NVIDIA desactualizado",
+      "body": "Se detectó un controlador antiguo ({driver}). Actualízalo a la rama 550+ para obtener la mejor aceleración CUDA."
+    },
+    "warn_linux_kfd_permissions": {
+      "title": "Permisos de aceleración AMD ROCm",
+      "body": "Sin permisos en /dev/kfd. Ejecuta: sudo usermod -aG render,video $USER"
+    }
+  }
+}

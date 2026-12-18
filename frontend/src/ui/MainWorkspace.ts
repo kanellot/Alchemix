@@ -1,0 +1,442 @@
+/**
+ * MainWorkspace — Views 01a (no results), 01b (1-track), and 01c (stems).
+ * Strict DOC-DEV-UI v0.1.1 compliance:
+ * - Drag & drop + load button for Original Audio
+ * - Centered ornate gold primary button (✦ DALE VA / ✦ FOT-LI / ✦ JUST DO IT)
+ *   calling coordinator.stopAll() before opening ExtractTaskModal or redirecting
+ * - BG2 vertical scroll container when 6+ stems are rendered
+ * - Always-visible sunken-stone `Carpeta de guardado` bar
+ * - Sample-accurate playback via AudioTransportCoordinator + wavesurfer.js core
+ */
+
+import type { AudioRecord, JobTrackResult, TaskType } from "../api/client";
+import type { AudioTransportCoordinator } from "../audio/coordinator";
+import { STEM_COLORS, WaveformView } from "../audio/waveform";
+import { formatDuration, t } from "../i18n";
+import { ICONS, escapeHtml } from "./icons";
+
+export interface ResultViewData {
+  task: TaskType;
+  outputDir: string;
+  tracks: JobTrackResult[];
+  durationSec: number;
+}
+
+export interface MainWorkspaceProps {
+  coordinator: AudioTransportCoordinator;
+  originalAudio: AudioRecord | null;
+  result: ResultViewData | null;
+  defaultOutputDir: string;
+  volume: number;
+  hasActiveMode: boolean;
+  onVolumeChange: (volume: number) => void;
+  onLoadFileClick: () => void;
+  onFileDropped: (file: File) => void;
+  onPrimaryAction: () => void;
+  onOpenFolder: (folderPath: string) => void;
+}
+
+export interface MainWorkspaceHandle {
+  element: HTMLElement;
+  destroy: () => void;
+}
+
+function getFormatBadge(audio: AudioRecord): string {
+  const parts = audio.filename.split(".");
+  const ext = parts.length > 1 ? (parts[parts.length - 1] ?? "AUDIO").toUpperCase() : "AUDIO";
+  const khz = audio.sample_rate > 0 ? `${(audio.sample_rate / 1000).toFixed(audio.sample_rate % 1000 === 0 ? 0 : 1)} kHz` : "";
+  return khz ? `${ext} · ${khz}` : ext;
+}
+
+function resolveStemLabel(stem: string): string {
+  const key = `workspace.stems.${stem.toLowerCase()}`;
+  const localized = t(key);
+  return localized !== key ? localized : stem;
+}
+
+export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHandle {
+  const main = document.createElement("main");
+  const hasResult = Boolean(props.result && props.result.tracks.length > 0);
+  main.className = hasResult ? "bg2-main-container" : "bg2-main-container is-empty-results";
+
+  const waveforms: WaveformView[] = [];
+  let rafId: number | null = null;
+  let disposed = false;
+
+  const originalBadge = props.originalAudio ? getFormatBadge(props.originalAudio) : "";
+  const savePath = hasResult && props.result ? props.result.outputDir : props.defaultOutputDir;
+  const volPct = Math.round(Math.max(0, Math.min(1, props.volume)) * 100);
+
+  const originalContentHtml = props.originalAudio
+    ? `
+      <div class="bg2-stone-recessed bg2-wave-well" data-orig-wave></div>
+      <div class="bg2-transport-row">
+        <button class="bg2-medallion-btn" type="button" data-play="original" aria-label="${escapeHtml(t("player.play"))}">
+          ${ICONS.play}
+        </button>
+        <div class="bg2-timecode bg2-inset-box" data-time="original">00:00 <span>/ ${escapeHtml(formatDuration(props.originalAudio.duration_sec))}</span></div>
+        <input class="bg2-slider" type="range" min="0" max="1000" value="0" style="flex:1;" data-seek="original" aria-label="${escapeHtml(t("player.seek"))}" />
+        ${ICONS.volume}
+        <input class="bg2-slider" type="range" min="0" max="100" value="${volPct}" style="width:92px;" data-volume aria-label="${escapeHtml(t("player.volume"))}" />
+      </div>
+    `
+    : `
+      <div class="bg2-stone-recessed bg2-wave-well" style="padding:10px;">
+        <button type="button" class="bg2-dropzone-empty" data-load-file style="background:transparent;">
+          <span class="bg2-engraved-label" style="font-size:13.5px;">${escapeHtml(t("workspace.dropPrompt"))}</span>
+          <span style="font-size:14.5px;color:var(--bg2-text-carved-muted);">${escapeHtml(t("workspace.dropFormats"))}</span>
+        </button>
+      </div>
+    `;
+
+  const resultPanelHtml = hasResult && props.result ? buildResultPanelHtml(props.result, volPct) : "";
+
+  main.innerHTML = `
+    <section class="bg2-stone-panel bg2-panel-pad" data-drop-panel>
+      <div class="bg2-panel-header">
+        <div class="bg2-panel-title-group">
+          <h2 class="bg2-stone-heading" style="font-size:16px;">${escapeHtml(t("workspace.originalAudio"))}</h2>
+          ${props.originalAudio ? `<span class="bg2-filename">${escapeHtml(props.originalAudio.filename)}</span>` : ""}
+          ${originalBadge ? `<span class="bg2-inset-box" style="font-size:12px;padding:3px 10px;">${escapeHtml(originalBadge)}</span>` : ""}
+        </div>
+        <button class="bg2-btn" type="button" data-load-file>
+          <span>${escapeHtml(t("workspace.loadFile"))}</span>
+        </button>
+      </div>
+      ${originalContentHtml}
+    </section>
+
+    <div class="bg2-action-strip">
+      <button class="bg2-btn-ornate" type="button" data-primary-action ${!props.originalAudio && props.hasActiveMode ? "disabled" : ""}>
+        <span>${escapeHtml(t("workspace.primaryAction"))}</span>
+      </button>
+    </div>
+
+    ${resultPanelHtml}
+
+    <div class="bg2-stone-sunken bg2-hw-bar bg2-save-bar" title="${escapeHtml(savePath)}">
+      <span style="color:var(--bg2-text-carved-bright);display:inline-flex;">${ICONS.folder}</span>
+      <span class="bg2-save-path-text">
+        <strong>${escapeHtml(t("workspace.outputFolderLabel"))}</strong>
+        &nbsp;<em>${escapeHtml(savePath)}</em>
+      </span>
+    </div>
+  `;
+
+  // Wire file loading (click + drag & drop)
+  main.querySelectorAll<HTMLButtonElement>("[data-load-file]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      props.coordinator.stopAll();
+      props.onLoadFileClick();
+    });
+  });
+
+  const dropPanel = main.querySelector<HTMLElement>("[data-drop-panel]");
+  if (dropPanel) {
+    dropPanel.addEventListener("dragover", (ev) => {
+      ev.preventDefault();
+      dropPanel.classList.add("bg2-panel-drop-active");
+    });
+    dropPanel.addEventListener("dragleave", () => {
+      dropPanel.classList.remove("bg2-panel-drop-active");
+    });
+    dropPanel.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      dropPanel.classList.remove("bg2-panel-drop-active");
+      const file = ev.dataTransfer?.files?.[0];
+      if (!file) return;
+      props.coordinator.stopAll();
+      props.onFileDropped(file);
+    });
+  }
+
+  // Primary centered button (always invokes stopAll())
+  main.querySelector<HTMLButtonElement>("[data-primary-action]")?.addEventListener("click", () => {
+    props.coordinator.stopAll();
+    props.onPrimaryAction();
+  });
+
+  main.querySelector<HTMLButtonElement>("[data-open-folder]")?.addEventListener("click", () => {
+    props.coordinator.stopAll();
+    props.onOpenFolder(savePath);
+  });
+
+  // Mount original waveform
+  let origWave: WaveformView | null = null;
+  if (props.originalAudio) {
+    const origContainer = main.querySelector<HTMLElement>("[data-orig-wave]");
+    if (origContainer) {
+      origWave = new WaveformView({
+        container: origContainer,
+        stem: "original",
+        peaks: props.originalAudio.peaks.length > 0 ? props.originalAudio.peaks : [0, 0],
+        durationSec: props.originalAudio.duration_sec,
+        height: 76,
+        progressColor: STEM_COLORS.original,
+        onSeek: (timeSec) => {
+          props.coordinator.originalPlayer.seek(timeSec);
+          syncUi();
+        },
+      });
+      waveforms.push(origWave);
+    }
+  }
+
+  // Mount result waveform(s)
+  const resultWaves: WaveformView[] = [];
+  if (hasResult && props.result) {
+    const isSingle = props.result.tracks.length === 1;
+    props.result.tracks.forEach((track, idx) => {
+      const el = main.querySelector<HTMLElement>(`[data-result-wave="${idx}"]`);
+      if (!el) return;
+      const stemColor = STEM_COLORS[track.stem.toLowerCase()] ?? STEM_COLORS.other;
+      const wv = new WaveformView({
+        container: el,
+        stem: track.stem.toLowerCase(),
+        peaks: track.peaks && track.peaks.length > 0 ? track.peaks : [0, 0],
+        durationSec: props.result?.durationSec ?? 1,
+        height: isSingle ? 76 : 44,
+        progressColor: stemColor,
+        onSeek: (timeSec) => {
+          props.coordinator.resultPlayer.seek(timeSec);
+          syncUi();
+        },
+      });
+      resultWaves.push(wv);
+      waveforms.push(wv);
+    });
+  }
+
+  // Play / Pause controls with mutual pause via AudioTransportCoordinator
+  const origPlayBtn = main.querySelector<HTMLButtonElement>('[data-play="original"]');
+  const resPlayBtn = main.querySelector<HTMLButtonElement>('[data-play="result"]');
+  const origTimeEl = main.querySelector<HTMLElement>('[data-time="original"]');
+  const resTimeEl = main.querySelector<HTMLElement>('[data-time="result"]');
+  const origSeekEl = main.querySelector<HTMLInputElement>('[data-seek="original"]');
+  const resSeekEl = main.querySelector<HTMLInputElement>('[data-seek="result"]');
+  const volSliders = main.querySelectorAll<HTMLInputElement>("[data-volume]");
+
+  const syncUi = (): void => {
+    if (disposed) return;
+
+    const origPlaying = props.coordinator.originalPlayer.isPlaying;
+    const resPlaying = props.coordinator.resultPlayer.isPlaying;
+
+    if (origPlayBtn) {
+      origPlayBtn.innerHTML = origPlaying ? ICONS.pause : ICONS.play;
+      origPlayBtn.setAttribute("aria-label", origPlaying ? t("player.pause") : t("player.play"));
+    }
+    if (resPlayBtn) {
+      resPlayBtn.innerHTML = resPlaying ? ICONS.pause : ICONS.play;
+      resPlayBtn.setAttribute("aria-label", resPlaying ? t("player.pause") : t("player.play"));
+    }
+
+    if (props.originalAudio) {
+      const dur = props.originalAudio.duration_sec;
+      const cur = props.coordinator.originalPlayer.currentTime;
+      if (origTimeEl) {
+        origTimeEl.innerHTML = `${escapeHtml(formatDuration(cur))} <span>/ ${escapeHtml(formatDuration(dur))}</span>`;
+      }
+      if (origSeekEl && dur > 0) {
+        origSeekEl.value = String(Math.round((cur / dur) * 1000));
+      }
+      if (origWave && dur > 0) {
+        origWave.setTime(cur);
+      }
+    }
+
+    if (hasResult && props.result) {
+      const dur = props.result.durationSec;
+      const cur = props.coordinator.resultPlayer.currentTime;
+      if (resTimeEl) {
+        resTimeEl.innerHTML = `${escapeHtml(formatDuration(cur))} <span>/ ${escapeHtml(formatDuration(dur))}</span>`;
+      }
+      if (resSeekEl && dur > 0) {
+        resSeekEl.value = String(Math.round((cur / dur) * 1000));
+      }
+      resultWaves.forEach((wv) => {
+        if (dur > 0) wv.setTime(cur);
+      });
+    }
+
+    if (origPlaying || resPlaying) {
+      rafId = window.requestAnimationFrame(syncUi);
+    } else {
+      rafId = null;
+    }
+  };
+
+  const ensureLoop = (): void => {
+    if (rafId === null && !disposed) {
+      rafId = window.requestAnimationFrame(syncUi);
+    }
+  };
+
+  origPlayBtn?.addEventListener("click", async () => {
+    if (props.coordinator.originalPlayer.isPlaying) {
+      props.coordinator.pause("original");
+    } else {
+      await props.coordinator.play("original");
+    }
+    syncUi();
+    ensureLoop();
+  });
+
+  resPlayBtn?.addEventListener("click", async () => {
+    if (props.coordinator.resultPlayer.isPlaying) {
+      props.coordinator.pause("result");
+    } else {
+      await props.coordinator.play("result");
+    }
+    syncUi();
+    ensureLoop();
+  });
+
+  origSeekEl?.addEventListener("input", () => {
+    if (!props.originalAudio) return;
+    const ratio = Number(origSeekEl.value) / 1000;
+    props.coordinator.originalPlayer.seek(ratio * props.originalAudio.duration_sec);
+    syncUi();
+  });
+
+  resSeekEl?.addEventListener("input", () => {
+    if (!props.result) return;
+    const ratio = Number(resSeekEl.value) / 1000;
+    props.coordinator.resultPlayer.seek(ratio * props.result.durationSec);
+    syncUi();
+  });
+
+  volSliders.forEach((slider) => {
+    slider.addEventListener("input", () => {
+      const nextVol = Math.max(0, Math.min(1, Number(slider.value) / 100));
+      props.coordinator.setVolume(nextVol);
+      volSliders.forEach((other) => {
+        if (other !== slider) other.value = slider.value;
+      });
+      props.onVolumeChange(nextVol);
+    });
+  });
+
+  // Solo / Mute wiring on stems
+  const refreshSoloMute = (): void => {
+    const states = new Map(
+      props.coordinator.resultPlayer.getTrackStates().map((s) => [s.stem, s]),
+    );
+    main.querySelectorAll<HTMLButtonElement>("[data-solo]").forEach((btn) => {
+      const stem = btn.dataset.solo ?? "";
+      const active = Boolean(states.get(stem)?.solo);
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+    main.querySelectorAll<HTMLButtonElement>("[data-mute]").forEach((btn) => {
+      const stem = btn.dataset.mute ?? "";
+      const active = Boolean(states.get(stem)?.muted);
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+  };
+
+  main.querySelectorAll<HTMLButtonElement>("[data-solo]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const stem = btn.dataset.solo ?? "";
+      const current = props.coordinator.resultPlayer.getTrackStates().find((s) => s.stem === stem);
+      props.coordinator.resultPlayer.setSolo(stem, !(current?.solo ?? false));
+      refreshSoloMute();
+    });
+  });
+
+  main.querySelectorAll<HTMLButtonElement>("[data-mute]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const stem = btn.dataset.mute ?? "";
+      const current = props.coordinator.resultPlayer.getTrackStates().find((s) => s.stem === stem);
+      props.coordinator.resultPlayer.setMute(stem, !(current?.muted ?? false));
+      refreshSoloMute();
+    });
+  });
+
+  props.coordinator.originalPlayer.setOnEnded(() => syncUi());
+  props.coordinator.resultPlayer.setOnEnded(() => syncUi());
+
+  refreshSoloMute();
+  syncUi();
+
+  const destroy = (): void => {
+    disposed = true;
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    props.coordinator.originalPlayer.setOnEnded(null);
+    props.coordinator.resultPlayer.setOnEnded(null);
+    for (const wv of waveforms) {
+      wv.destroy();
+    }
+  };
+
+  return { element: main, destroy };
+}
+
+function buildResultPanelHtml(result: ResultViewData, volPct: number): string {
+  const isSingle = result.tracks.length === 1;
+  const headingKey =
+    result.task === "acapella"
+      ? "workspace.resultsAcapella"
+      : result.task === "instrumental"
+        ? "workspace.resultsInstrumental"
+        : "workspace.resultsStems";
+
+  const firstTrack = result.tracks[0];
+  const singleFilename =
+    isSingle && firstTrack ? firstTrack.file_path.split(/[\\/]/).pop() ?? firstTrack.file_path : "";
+
+  const tracksHtml = isSingle
+    ? `<div class="bg2-stone-recessed bg2-wave-well" data-result-wave="0"></div>`
+    : `
+      <div class="bg2-stem-list ${result.tracks.length >= 6 ? "is-scrollable" : ""}">
+        ${result.tracks
+          .map((track, idx) => {
+            const label = resolveStemLabel(track.stem);
+            return `
+              <div class="bg2-stem-row">
+                <div class="bg2-stem-controls">
+                  <span class="bg2-stem-name">${escapeHtml(label)}</span>
+                  <div class="bg2-stem-btns">
+                    <button class="bg2-btn bg2-btn-mini bg2-stem-btn-solo" type="button" data-solo="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.soloTitle"))}">${escapeHtml(t("player.solo"))}</button>
+                    <button class="bg2-btn bg2-btn-mini bg2-stem-btn-mute" type="button" data-mute="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.muteTitle"))}">${escapeHtml(t("player.mute"))}</button>
+                  </div>
+                </div>
+                <div class="bg2-stone-recessed bg2-stem-wave-well" data-result-wave="${idx}"></div>
+              </div>
+            `;
+          })
+          .join("")}
+      </div>
+    `;
+
+  return `
+    <section class="bg2-stone-panel bg2-panel-pad">
+      <div class="bg2-panel-header">
+        <div class="bg2-panel-title-group">
+          <h2 class="bg2-stone-heading" style="font-size:16px;">${escapeHtml(t(headingKey))}</h2>
+          ${singleFilename ? `<span class="bg2-filename">${escapeHtml(singleFilename)}</span>` : ""}
+          <span class="bg2-inset-box" style="font-size:12px;padding:3px 10px;">${escapeHtml(t("workspace.wav24Badge"))}</span>
+        </div>
+        <button class="bg2-btn" type="button" data-open-folder>
+          <span>${escapeHtml(t("common.openFolder"))}</span>
+        </button>
+      </div>
+
+      ${tracksHtml}
+
+      <div class="bg2-transport-row">
+        <button class="bg2-medallion-btn" type="button" data-play="result" aria-label="${escapeHtml(t("player.play"))}">
+          ${ICONS.play}
+        </button>
+        <div class="bg2-timecode bg2-inset-box" data-time="result">00:00 <span>/ ${escapeHtml(formatDuration(result.durationSec))}</span></div>
+        <input class="bg2-slider" type="range" min="0" max="1000" value="0" style="flex:1;" data-seek="result" aria-label="${escapeHtml(t("player.seek"))}" />
+        ${ICONS.volume}
+        <input class="bg2-slider" type="range" min="0" max="100" value="${volPct}" style="width:92px;" data-volume aria-label="${escapeHtml(t("player.volume"))}" />
+      </div>
+    </section>
+  `;
+}

@@ -1,0 +1,1351 @@
+/* ==========================================================================
+   Alchemix — Theme: Baldur's Gate II (Production Prebaked Assets, ADR-011)
+   - Zero runtime WebGL: consumes prebaked /assets/ui/ 9-slice & tileable
+     stone/marble textures plus offline SIL OFL 1.1 fonts (fonts.css).
+   - Oro Luminoso vs. Plata Bruñida metallic hierarchy (DOC-DEV-UI v0.1.1).
+   - Reddish-sepia iron-gall quill ink on rough aged parchment.
+   - Red veined marble (04 extraction) & Blue veined marble (08 downloads).
+   - Carved BG2 vertical scrollbar for 6+ stems in MainWorkspace (01c).
+   ========================================================================== */
+
+:root {
+  /* --- Burnished Silver (Default carved stone text & secondary controls) --- */
+  --bg2-stone-void: #070b0b;
+  --bg2-stone-base: #1b2222;
+  --bg2-stone-raised: #242d2d;
+  --bg2-stone-sunken-bg: #0f1414;
+  --bg2-stone-recessed-bg: #0b1010;
+  --bg2-text-carved-bright: #edf4f6;
+  --bg2-text-carved-mid: #d3dfe2;
+  --bg2-text-carved-muted: #b0bfc4;
+  --bg2-silver-gradient: linear-gradient(180deg, #ffffff 0%, #e4eef0 52%, #b5c4c8 100%);
+
+  /* --- Bright Gold Trim ("Oro Luminoso" — Brand, primary actions, close X) --- */
+  --bg2-gold-bright: #fce8a6;
+  --bg2-gold-mid: #f2cf74;
+  --bg2-gold-gradient: linear-gradient(180deg, #fffbe2 0%, #fae08e 48%, #dfb04c 88%, #ba8726 100%);
+
+  /* --- Reddish-Sepia Iron-Gall Quill Ink on Parchment --- */
+  --bg2-parchment-base: #d8c299;
+  --bg2-parchment-edge: #a88d60;
+  --bg2-text-ink: #4b160b;
+  --bg2-text-ink-soft: #5f2011;
+  --bg2-text-ink-warn: #7a180b;
+  --bg2-text-ink-forest: #24451d;
+  --bg2-text-ink-sapphire: #1b3b6f;
+
+  /* --- Stem Waveform Palette (DOC-DEV-UI v0.1.1) --- */
+  --bg2-wave-original: #22d3ee;
+  --bg2-wave-vocals: #f59e0b;
+  --bg2-wave-drums: #8b5cf6;
+  --bg2-wave-bass: #10b981;
+  --bg2-wave-guitar: #fb7185;
+  --bg2-wave-piano: #2dd4bf;
+  --bg2-wave-other: #38bdf8;
+
+  /* --- Local Offline Medieval Font Stack --- */
+  --bg2-font-carved: "Uncial Antiqua", Georgia, serif;
+  --bg2-font-display: "Uncial Antiqua", Georgia, serif;
+  --bg2-font-body: "Almendra", "Palatino Linotype", Georgia, serif;
+  --bg2-font-mono: Consolas, "Cascadia Mono", "Courier New", monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  min-height: 100vh;
+  background-color: var(--bg2-stone-void);
+  background-image:
+    radial-gradient(ellipse at 50% 0%, rgba(44, 58, 56, 0.28) 0%, rgba(7, 11, 11, 0.94) 75%),
+    url("/assets/ui/stone_bg_tile.webp");
+  background-repeat: no-repeat, repeat;
+  background-size: cover, 512px 512px;
+  color: var(--bg2-text-carved-bright);
+  font-family: var(--bg2-font-body);
+  font-size: 16.5px;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+button:focus-visible,
+input:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid rgba(250, 224, 142, 0.8);
+  outline-offset: 2px;
+}
+
+.bg2-hidden {
+  display: none !important;
+}
+
+/* ==========================================================================
+   Main App Shell (Zero Runtime WebGL)
+   ========================================================================== */
+.bg2-app-shell {
+  position: relative;
+  width: 100%;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+.bg2-view-root {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.bg2-modal-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+}
+
+.bg2-modal-layer.is-open {
+  pointer-events: auto;
+}
+
+/* ==========================================================================
+   Chiseled Stone Typography (Gold vs. Silver)
+   ========================================================================== */
+.bg2-engraved-label {
+  font-family: var(--bg2-font-carved);
+  color: var(--bg2-text-carved-bright);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  text-shadow:
+    0 -1px 0 rgba(255, 255, 255, 0.32),
+    1.5px 2px 0 #020404,
+    -1px -1px 0 #040707,
+    0 2px 7px rgba(0, 0, 0, 0.98);
+}
+
+.bg2-chiseled-title {
+  font-family: var(--bg2-font-display);
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--bg2-gold-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(1.5px 2px 0 #020404) drop-shadow(0 0 6px rgba(0, 0, 0, 0.98));
+}
+
+.bg2-stone-heading {
+  font-family: var(--bg2-font-carved);
+  font-weight: 400;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--bg2-silver-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(1.5px 2px 0 #020404) drop-shadow(0 0 5px rgba(0, 0, 0, 0.98));
+}
+
+.bg2-chiseled-title.bg2-silver-title {
+  background: var(--bg2-silver-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(1.5px 2px 0 #020404) drop-shadow(0 0 6px rgba(0, 0, 0, 0.98));
+}
+
+.bg2-gold {
+  color: var(--bg2-gold-bright) !important;
+  text-shadow:
+    0 -1px 0 rgba(255, 250, 224, 0.42),
+    1.5px 2px 0 #020404,
+    -1px -1px 0 #040707,
+    0 0 7px rgba(0, 0, 0, 0.98) !important;
+}
+
+.bg2-gold-btn {
+  color: var(--bg2-gold-bright) !important;
+  text-shadow:
+    0 -1px 0 rgba(255, 250, 224, 0.38),
+    1.5px 2px 0 #020404,
+    -1px -1px 0 #040707,
+    0 2px 6px rgba(0, 0, 0, 0.98) !important;
+}
+
+.bg2-gold-btn:hover:not(:disabled) {
+  color: #fffbe0 !important;
+}
+
+.bg2-gold-btn:active:not(:disabled),
+.bg2-gold-btn.active {
+  color: #ebd082 !important;
+}
+
+/* ==========================================================================
+   Prebaked 9-Slice Stone Primitives (with clean layered fallbacks)
+   ========================================================================== */
+.bg2-stone-panel {
+  position: relative;
+  background-color: rgba(29, 37, 37, 0.94);
+  background-image: linear-gradient(180deg, rgba(64, 78, 76, 0.24) 0%, rgba(16, 22, 22, 0.35) 100%);
+  border: 14px solid transparent;
+  border-image-source: url("/assets/ui/panel_9s.png");
+  border-image-slice: 24 fill;
+  border-image-repeat: round;
+  box-shadow:
+    inset 1px 1px 0 rgba(218, 232, 230, 0.2),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.72),
+    0 8px 20px rgba(0, 0, 0, 0.72);
+  border-radius: 3px;
+}
+
+.bg2-stone-recessed {
+  position: relative;
+  background-color: rgba(11, 16, 16, 0.92);
+  border: 8px solid transparent;
+  border-image-source: url("/assets/ui/recessed_9s.png");
+  border-image-slice: 16 fill;
+  border-image-repeat: round;
+  box-shadow:
+    inset 0 2px 7px rgba(0, 0, 0, 0.9),
+    inset 0 -1px 0 rgba(200, 218, 216, 0.14);
+  border-radius: 2px;
+}
+
+.bg2-stone-sunken {
+  position: relative;
+  background-color: rgba(13, 18, 18, 0.9);
+  border: 10px solid transparent;
+  border-image-source: url("/assets/ui/sunken_9s.png");
+  border-image-slice: 18 fill;
+  border-image-repeat: round;
+  box-shadow:
+    inset 0 3px 10px rgba(0, 0, 0, 0.94),
+    inset 0 -1px 0 rgba(212, 224, 222, 0.18),
+    0 1px 0 rgba(255, 255, 255, 0.06);
+  border-radius: 3px;
+}
+
+.bg2-plaque-stone {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 18px;
+  background-color: rgba(27, 34, 34, 0.92);
+  border: 8px solid transparent;
+  border-image-source: url("/assets/ui/panel_9s.png");
+  border-image-slice: 24 fill;
+  border-image-repeat: round;
+  box-shadow:
+    inset 1px 1px 0 rgba(220, 232, 230, 0.24),
+    0 4px 12px rgba(0, 0, 0, 0.78);
+  border-radius: 3px;
+  cursor: default;
+}
+
+.bg2-plaque-stone.is-clickable {
+  cursor: pointer;
+}
+
+.bg2-inset-box {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  font-family: var(--bg2-font-carved);
+  font-size: 12.5px;
+  letter-spacing: 0.06em;
+  color: var(--bg2-text-carved-bright);
+  text-shadow: 1.5px 2px 1px #000, 0 0 4px #000;
+  background-color: rgba(11, 16, 16, 0.88);
+  border: 1px solid rgba(130, 148, 146, 0.34);
+  box-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.88),
+    0 1px 0 rgba(255, 255, 255, 0.08);
+  border-radius: 2px;
+  white-space: nowrap;
+}
+
+.bg2-inset-box.is-warning {
+  color: var(--bg2-gold-bright);
+  border-color: rgba(223, 176, 76, 0.55);
+  background-color: rgba(48, 22, 10, 0.86);
+}
+
+.bg2-inset-box.is-clickable {
+  cursor: pointer;
+}
+
+/* ==========================================================================
+   BG2 Carved Stone Buttons (9-slice normal / pressed / ornate)
+   ========================================================================== */
+.bg2-btn,
+.bg2-btn-ornate {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 6px 16px;
+  font-family: var(--bg2-font-carved);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bg2-text-carved-bright);
+  text-shadow:
+    0 -1px 0 rgba(255, 255, 255, 0.28),
+    1.5px 2px 0 #020404,
+    -1px -1px 0 #040707,
+    0 2px 6px rgba(0, 0, 0, 0.98);
+  background-color: rgba(42, 52, 52, 0.94);
+  background-image: linear-gradient(180deg, rgba(112, 128, 128, 0.26) 0%, rgba(16, 22, 22, 0.42) 100%);
+  border: 8px solid transparent;
+  border-image-source: url("/assets/ui/btn_normal_9s.png");
+  border-image-slice: 16 fill;
+  border-image-repeat: round;
+  box-shadow:
+    inset 1px 1px 0 rgba(235, 246, 244, 0.28),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.82),
+    0 3px 8px rgba(0, 0, 0, 0.78);
+  border-radius: 2px;
+  cursor: pointer;
+  user-select: none;
+  transition: filter 0.1s ease, transform 0.06s ease;
+  white-space: nowrap;
+}
+
+.bg2-btn:hover:not(:disabled) {
+  color: #ffffff;
+  filter: brightness(1.08);
+}
+
+.bg2-btn:active:not(:disabled),
+.bg2-btn.active {
+  color: #c8d4d8;
+  border-image-source: url("/assets/ui/btn_pressed_9s.png");
+  box-shadow:
+    inset 2px 2px 5px rgba(0, 0, 0, 0.9),
+    inset -1px -1px 0 rgba(220, 232, 232, 0.14);
+  transform: translate(1px, 1px);
+}
+
+.bg2-btn:disabled,
+.bg2-btn-ornate:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+}
+
+/* Primary Ornate Stepped-Guard Button (✦ DALE VA / ✦ FOT-LI / ✦ JUST DO IT) */
+.bg2-btn-ornate {
+  margin: 8px 12px;
+  padding: 9px 28px;
+  font-size: 14.8px;
+  letter-spacing: 0.08em;
+  color: var(--bg2-gold-bright);
+  text-shadow:
+    0 -1px 0 rgba(255, 252, 230, 0.42),
+    1.5px 2px 0 #020404,
+    -1px -1px 0 #040707,
+    0 2px 7px rgba(0, 0, 0, 0.98);
+  border: 11px solid transparent;
+  border-image-source: url("/assets/ui/btn_ornate_9s.png");
+  border-image-slice: 20 fill;
+  border-image-repeat: round;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 240, 178, 0.42),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.9),
+    0 5px 14px rgba(0, 0, 0, 0.88);
+}
+
+.bg2-btn-ornate:hover:not(:disabled) {
+  color: #fffbe0;
+  filter: brightness(1.1);
+}
+
+.bg2-btn-ornate:active:not(:disabled) {
+  color: #e6c66f;
+  border-image-source: url("/assets/ui/btn_ornate_pressed_9s.png");
+  transform: translate(1px, 1px);
+}
+
+.bg2-btn-ornate.compact {
+  margin: 4px 6px;
+  padding: 7px 20px;
+  font-size: 13.5px;
+}
+
+.bg2-btn-mini {
+  padding: 2px 7px;
+  min-width: 31px;
+  height: 27px;
+  font-size: 11.2px;
+  letter-spacing: 0.04em;
+  border-width: 5px;
+}
+
+.bg2-btn-sm {
+  font-size: 12px;
+  padding: 4px 12px;
+  border-width: 6px;
+}
+
+.bg2-btn-danger {
+  color: #f6c4bc !important;
+  border-color: rgba(160, 48, 36, 0.45);
+}
+
+.bg2-segmented {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.bg2-medallion-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(40, 49, 49, 0.95);
+  background-image: url("/assets/ui/medallion_normal.png");
+  background-size: cover;
+  background-position: center;
+  border: 2px solid rgba(190, 206, 204, 0.25);
+  color: var(--bg2-text-carved-bright);
+  box-shadow:
+    inset 1px 1px 0 rgba(240, 248, 246, 0.35),
+    inset -2px -2px 4px rgba(0, 0, 0, 0.85),
+    0 3px 8px rgba(0, 0, 0, 0.9);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.bg2-medallion-btn:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
+.bg2-medallion-btn:active:not(:disabled) {
+  background-image: url("/assets/ui/medallion_pressed.png");
+  transform: translate(1px, 1px);
+}
+
+.bg2-medallion-btn.close-sm {
+  width: 34px;
+  height: 34px;
+}
+
+.bg2-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #a8e8c8, #287d56);
+  box-shadow: 0 0 5px rgba(90, 200, 145, 0.72);
+  flex-shrink: 0;
+}
+
+.bg2-status-dot.cyan {
+  background: radial-gradient(circle at 35% 35%, #c8f3ff, #2fa2c2);
+  box-shadow: 0 0 5px rgba(94, 196, 222, 0.7);
+}
+
+.bg2-status-dot.warn {
+  background: radial-gradient(circle at 35% 35%, #ffe6a8, #c46d18);
+  box-shadow: 0 0 5px rgba(235, 168, 60, 0.7);
+}
+
+.bg2-status-dot.muted {
+  background: radial-gradient(circle at 35% 35%, #9ca9ad, #4a575b);
+  box-shadow: none;
+}
+
+/* ==========================================================================
+   Carved Stone Sliders
+   ========================================================================== */
+.bg2-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 16px;
+  background: transparent;
+  border: none;
+  outline: none;
+  cursor: pointer;
+}
+
+.bg2-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #050808 0%, #1c2424 100%);
+  border: 1px solid rgba(160, 180, 178, 0.2);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.9);
+}
+
+.bg2-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 17px;
+  margin-top: -6px;
+  border-radius: 2px;
+  background: linear-gradient(145deg, #a6b8b6 0%, #526664 48%, #212c2b 100%);
+  border: 1.5px solid #060a0a;
+  box-shadow:
+    inset 1px 1px 0 rgba(226, 240, 236, 0.75),
+    inset -1px -1px 0 rgba(8, 12, 12, 0.95),
+    2px 3px 5px rgba(0, 0, 0, 0.92);
+}
+
+.bg2-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #050808 0%, #1c2424 100%);
+  border: 1px solid rgba(160, 180, 178, 0.2);
+}
+
+.bg2-slider::-moz-range-thumb {
+  width: 13px;
+  height: 17px;
+  border-radius: 2px;
+  background: linear-gradient(145deg, #a6b8b6 0%, #526664 48%, #212c2b 100%);
+  border: 1.5px solid #060a0a;
+}
+
+/* ==========================================================================
+   Aged Rough Parchment + Reddish-Sepia Ink (Prebaked 9-Slice)
+   ========================================================================== */
+.bg2-parchment-card {
+  position: relative;
+  color: var(--bg2-text-ink);
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.12s ease, filter 0.12s ease;
+  background-color: var(--bg2-parchment-base);
+  background-image: linear-gradient(160deg, #e7d5b1 0%, #d4ba8b 52%, #b99a69 100%);
+  border: 16px solid transparent;
+  border-image-source: url("/assets/ui/parchment_card_9s.png");
+  border-image-slice: 32 fill;
+  border-image-repeat: round;
+  box-shadow:
+    inset 0 0 22px rgba(92, 54, 22, 0.34),
+    6px 10px 14px rgba(0, 0, 0, 0.92);
+  border-radius: 3px;
+}
+
+.bg2-parchment-card.is-static {
+  cursor: default;
+}
+
+.bg2-parchment-card:hover:not(.disabled):not(.is-static) {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+}
+
+.bg2-parchment-card.selected {
+  box-shadow:
+    inset 0 0 20px rgba(128, 26, 14, 0.25),
+    0 0 0 2px rgba(242, 207, 116, 0.65),
+    7px 11px 16px rgba(0, 0, 0, 0.95);
+  filter: brightness(1.05) contrast(1.03);
+}
+
+.bg2-parchment-card.disabled {
+  cursor: not-allowed;
+  filter: sepia(0.28) brightness(0.73) contrast(0.93);
+}
+
+.bg2-parchment-content {
+  position: relative;
+  z-index: 1;
+  padding: 8px 14px;
+}
+
+.bg2-parchment-title {
+  font-family: var(--bg2-font-carved);
+  font-size: 16px;
+  font-weight: 400;
+  color: var(--bg2-text-ink);
+  letter-spacing: 0.03em;
+}
+
+.bg2-parchment-desc {
+  font-family: var(--bg2-font-body);
+  font-size: 15.5px;
+  line-height: 1.38;
+  color: var(--bg2-text-ink-soft);
+}
+
+.bg2-parchment-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  font-family: var(--bg2-font-body);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--bg2-text-ink);
+  background: rgba(96, 36, 16, 0.09);
+  border-top: 1.4px solid rgba(86, 30, 14, 0.58);
+  border-bottom: 1.4px solid rgba(86, 30, 14, 0.58);
+}
+
+.bg2-parchment-pill.warn {
+  color: var(--bg2-text-ink-warn);
+  background: rgba(135, 28, 12, 0.12);
+  border-color: rgba(128, 24, 10, 0.65);
+}
+
+.bg2-parchment-pill.ok {
+  color: var(--bg2-text-ink-forest);
+  background: rgba(36, 69, 29, 0.1);
+  border-color: rgba(36, 69, 29, 0.55);
+}
+
+.bg2-seal-check {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.8px solid rgba(84, 30, 14, 0.68);
+  background: transparent;
+  color: transparent;
+  flex-shrink: 0;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.bg2-parchment-card.selected .bg2-seal-check {
+  background: radial-gradient(circle at 35% 30%, #b82918 0%, #7c180c 68%, #4b0d05 100%);
+  border-color: #3d0b04;
+  color: #f4deba;
+  font-weight: 700;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.bg2-quill-drawing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--bg2-text-ink);
+  opacity: 0.92;
+  flex-shrink: 0;
+}
+
+.bg2-quill-drawing svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.bg2-model-spec-list {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1.2px solid rgba(90, 32, 14, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--bg2-font-body);
+  font-size: 14.5px;
+  line-height: 1.3;
+  color: var(--bg2-text-ink);
+}
+
+.bg2-model-spec-list strong {
+  color: #3b1006;
+}
+
+/* ==========================================================================
+   Warning Banner (0-modes redirect & non-fatal HW warnings)
+   ========================================================================== */
+.bg2-warning-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 18px;
+  margin-bottom: 14px;
+  color: var(--bg2-gold-bright);
+  background: linear-gradient(90deg, rgba(110, 32, 12, 0.85) 0%, rgba(74, 24, 12, 0.82) 100%);
+  border: 1.5px solid rgba(242, 207, 116, 0.6);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 200, 0.25), 0 4px 12px rgba(0, 0, 0, 0.72);
+  border-radius: 3px;
+  font-size: 15.5px;
+}
+
+.bg2-hw-warnings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ==========================================================================
+   TopBar & Shared Layout
+   ========================================================================== */
+.bg2-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 24px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bg2-topbar-left,
+.bg2-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bg2-main-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  padding: 8px 26px 16px;
+  max-width: 1440px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.bg2-main-container.is-empty-results {
+  gap: 18px;
+}
+
+.bg2-panel-pad {
+  padding: 6px 12px;
+}
+
+.bg2-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bg2-panel-title-group {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bg2-filename {
+  font-family: var(--bg2-font-body);
+  font-size: 18px;
+  color: var(--bg2-text-carved-mid);
+  font-style: italic;
+  text-shadow: 1.5px 2px 3px #000, 0 0 5px #000;
+}
+
+.bg2-wave-well {
+  min-height: 92px;
+  padding: 4px 8px;
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+}
+
+.bg2-wave-well > div {
+  width: 100%;
+}
+
+.bg2-dropzone-empty {
+  width: 100%;
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: var(--bg2-text-carved-mid);
+  text-align: center;
+  font-size: 16.5px;
+  border: 1.5px dashed rgba(200, 218, 220, 0.28);
+  border-radius: 3px;
+  padding: 16px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.bg2-dropzone-empty:hover,
+.bg2-panel-drop-active .bg2-dropzone-empty,
+.bg2-panel-drop-active {
+  border-color: rgba(250, 224, 142, 0.78);
+}
+
+.bg2-panel-drop-active {
+  box-shadow:
+    0 0 0 2px rgba(250, 224, 142, 0.65),
+    0 8px 22px rgba(0, 0, 0, 0.85);
+}
+
+.bg2-transport-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.bg2-timecode {
+  font-family: var(--bg2-font-carved);
+  font-variant-numeric: lining-nums;
+  font-size: 13.5px;
+  letter-spacing: 0.05em;
+  color: var(--bg2-text-carved-bright);
+  text-shadow: 1.5px 2px 2px #000;
+  white-space: nowrap;
+  padding: 4px 10px;
+}
+
+.bg2-timecode span {
+  color: var(--bg2-text-carved-muted);
+}
+
+.bg2-action-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bg2-hw-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  font-size: 16.5px;
+  color: var(--bg2-text-carved-bright);
+  text-shadow: 1.5px 2px 3px #000, -1px -1px 0 #000, 0 0 6px rgba(0, 0, 0, 0.96);
+}
+
+.bg2-hw-bar strong {
+  font-family: var(--bg2-font-carved);
+  font-size: 13.5px;
+  letter-spacing: 0.06em;
+  color: var(--bg2-text-carved-bright);
+  text-transform: uppercase;
+}
+
+.bg2-save-bar {
+  justify-content: center;
+  padding: 6px 16px;
+}
+
+.bg2-save-path-text {
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 72vw;
+}
+
+/* ==========================================================================
+   Stems List & BG2 Vertical Scrollbar (6+ Stems, DOC-DEV-UI Rule 6)
+   ========================================================================== */
+.bg2-stem-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bg2-stem-list.is-scrollable {
+  max-height: 310px;
+  overflow-y: auto;
+  padding-right: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #6b7d7b #0c1212;
+}
+
+.bg2-stem-list.is-scrollable::-webkit-scrollbar {
+  width: 14px;
+}
+
+.bg2-stem-list.is-scrollable::-webkit-scrollbar-track {
+  background-color: #0b1010;
+  border: 1px solid rgba(130, 148, 146, 0.35);
+  box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.95);
+  border-radius: 2px;
+}
+
+.bg2-stem-list.is-scrollable::-webkit-scrollbar-thumb {
+  background-color: #465756;
+  background-image: linear-gradient(90deg, #627574 0%, #3d4b4a 55%, #232d2c 100%);
+  border: 2px solid transparent;
+  border-image-source: url("/assets/ui/scrollbar_9s.png");
+  border-image-slice: 8 fill;
+  border-image-repeat: round;
+  box-shadow:
+    inset 1px 1px 0 rgba(224, 238, 236, 0.45),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.9);
+  border-radius: 2px;
+}
+
+.bg2-stem-list.is-scrollable::-webkit-scrollbar-thumb:hover {
+  filter: brightness(1.16);
+}
+
+.bg2-stem-row {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  align-items: center;
+  gap: 12px;
+}
+
+.bg2-stem-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.bg2-stem-name {
+  font-family: var(--bg2-font-carved);
+  font-size: 13.5px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--bg2-text-carved-bright);
+  text-shadow: 1.5px 2px 2px #000, -1px -1px 0 #000;
+}
+
+.bg2-stem-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bg2-stem-btn-solo.active {
+  color: var(--bg2-gold-bright) !important;
+  border-color: rgba(250, 224, 142, 0.65);
+}
+
+.bg2-stem-btn-mute.active {
+  color: #f6b2a6 !important;
+  border-color: rgba(220, 90, 74, 0.65);
+}
+
+.bg2-stem-wave-well {
+  min-height: 50px;
+  padding: 2px 6px;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   View 02: Onboarding Wizard
+   ========================================================================== */
+.bg2-onboarding-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 14px 42px 20px;
+  max-width: 1320px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.bg2-section-label {
+  font-family: var(--bg2-font-carved);
+  font-size: 16.5px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--bg2-text-carved-bright);
+  text-shadow: 1.5px 2px 1px #000, -1px -1px 0 #000, 0 2px 6px rgba(0, 0, 0, 0.98);
+  margin-bottom: 10px;
+}
+
+.bg2-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+}
+
+.bg2-footer-bar {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 42px 18px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.bg2-disk-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+  color: var(--bg2-text-carved-mid);
+  text-shadow: 1.5px 2px 3px #000, -1px -1px 0 #000;
+}
+
+.bg2-disk-summary strong {
+  color: var(--bg2-text-carved-bright);
+}
+
+.bg2-icon {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(1px 1.5px 0 #000);
+}
+
+/* ==========================================================================
+   Floating 3D Stone Modals (Views 03, 04, 06, 07, 08)
+   ========================================================================== */
+.bg2-bg-dimmed {
+  pointer-events: none;
+  user-select: none;
+  filter: brightness(0.45) contrast(0.96);
+}
+
+.bg2-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: radial-gradient(ellipse at center, rgba(2, 5, 5, 0.54) 0%, rgba(1, 3, 3, 0.84) 100%);
+}
+
+.bg2-modal-slab {
+  position: relative;
+  padding: 14px 18px 12px;
+  background-color: rgba(27, 34, 34, 0.98);
+  background-image: linear-gradient(180deg, rgba(64, 78, 76, 0.22) 0%, rgba(12, 16, 16, 0.44) 100%);
+  border: 18px solid transparent;
+  border-image-source: url("/assets/ui/modal_slab_9s.png");
+  border-image-slice: 28 fill;
+  border-image-repeat: round;
+  box-shadow:
+    inset 1px 1px 0 rgba(226, 238, 236, 0.24),
+    inset -1px -1px 0 rgba(0, 0, 0, 0.9),
+    10px 18px 28px rgba(0, 0, 0, 0.95);
+  border-radius: 4px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+
+.bg2-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.bg2-modal-kicker {
+  font-family: var(--bg2-font-carved);
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bg2-text-carved-mid);
+  text-shadow: 1.5px 2px 2px #000, -1px -1px 0 #000;
+  margin-bottom: 4px;
+}
+
+.bg2-modal-title {
+  font-family: var(--bg2-font-display);
+  font-size: 18.5px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  background: var(--bg2-silver-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(1.5px 2px 0 #020404) drop-shadow(0 0 6px rgba(0, 0, 0, 0.98));
+}
+
+.bg2-modal-subtitle {
+  font-family: var(--bg2-font-body);
+  font-size: 16.5px;
+  color: var(--bg2-text-carved-mid);
+  text-shadow: 1.5px 2px 2px #000, -1px -1px 0 #000;
+  margin-top: 4px;
+}
+
+.bg2-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+
+.bg2-modal-footer.space-between {
+  justify-content: space-between;
+}
+
+.bg2-parchment-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.bg2-extract-option .bg2-parchment-content {
+  padding: 6px 12px;
+  display: grid;
+  grid-template-columns: 38px 1fr auto;
+  align-items: center;
+  gap: 14px;
+}
+
+/* ==========================================================================
+   Views 04 & 08: Marble Progress Bars (Red = Extraction, Blue = Download)
+   ========================================================================== */
+.bg2-progress-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.bg2-progress-trench {
+  height: 30px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.bg2-red-marble-fill {
+  height: 100%;
+  min-width: 0;
+  background-color: #8f1a1c;
+  background-image:
+    linear-gradient(180deg, rgba(255, 190, 185, 0.28) 0%, rgba(120, 14, 18, 0.1) 45%, rgba(28, 3, 4, 0.55) 100%),
+    url("/assets/ui/marble_red_tile.webp");
+  background-size: 100% 100%, 256px 64px;
+  border-right: 1px solid #1c0303;
+  box-shadow:
+    inset 1px 1px 0 rgba(255, 225, 218, 0.55),
+    inset -1px -1px 0 rgba(18, 2, 2, 0.92),
+    2px 0 6px rgba(0, 0, 0, 0.85);
+  transition: width 0.2s ease;
+}
+
+.bg2-blue-marble-fill {
+  height: 100%;
+  min-width: 0;
+  background-color: #17467e;
+  background-image:
+    linear-gradient(180deg, rgba(195, 228, 255, 0.28) 0%, rgba(18, 56, 108, 0.1) 45%, rgba(5, 16, 36, 0.58) 100%),
+    url("/assets/ui/marble_blue_tile.webp");
+  background-size: 100% 100%, 256px 64px;
+  border-right: 1px solid #061224;
+  box-shadow:
+    inset 1px 1px 0 rgba(215, 238, 255, 0.52),
+    inset -1px -1px 0 rgba(4, 12, 28, 0.92),
+    2px 0 6px rgba(0, 0, 0, 0.85);
+  transition: width 0.2s ease;
+}
+
+.bg2-phase-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.bg2-phase-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  color: var(--bg2-text-ink-soft);
+}
+
+.bg2-phase-item.done {
+  color: var(--bg2-text-ink-forest);
+  font-weight: 700;
+}
+
+.bg2-phase-item.current {
+  color: var(--bg2-text-ink);
+  font-weight: 700;
+}
+
+.bg2-phase-item.current-blue {
+  color: var(--bg2-text-ink-sapphire);
+  font-weight: 700;
+}
+
+.bg2-phase-item.pending {
+  color: rgba(95, 32, 17, 0.72);
+  font-style: italic;
+}
+
+.bg2-parchment-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-top: 1.5px solid rgba(90, 30, 14, 0.52);
+  border-bottom: 1.5px solid rgba(90, 30, 14, 0.52);
+  background: rgba(95, 35, 14, 0.06);
+  font-size: 15px;
+  line-height: 1.38;
+  color: var(--bg2-text-ink);
+}
+
+/* ==========================================================================
+   View 05: Modes & Models Management
+   (NO global disk total bar, user manages each mode individually)
+   ========================================================================== */
+.bg2-models-container {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 34px 20px;
+  max-width: 1380px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.bg2-models-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.bg2-models-thead {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.4fr 1.5fr;
+  padding: 4px 18px;
+  font-family: var(--bg2-font-carved);
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--bg2-text-carved-mid);
+  text-shadow: 1.5px 2px 2px #000, -1px -1px 0 #000;
+}
+
+.bg2-models-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1.4fr 1.5fr;
+  align-items: center;
+  padding: 2px 8px;
+  gap: 12px;
+  border-width: 8px;
+}
+
+/* ==========================================================================
+   View 06: Settings Modal
+   ========================================================================== */
+.bg2-field-group {
+  margin-bottom: 15px;
+}
+
+.bg2-field-label {
+  font-family: var(--bg2-font-display);
+  font-size: 15px;
+  font-weight: 400;
+  letter-spacing: 0.05em;
+  color: var(--bg2-text-carved-bright);
+  text-shadow: 1.5px 2px 2px #000, -1px -1px 0 #000;
+  margin-bottom: 3px;
+}
+
+.bg2-field-help {
+  font-size: 15px;
+  color: var(--bg2-text-carved-mid);
+  text-shadow: 1.5px 2px 2px #000, -1px -1px 0 #000;
+  margin-bottom: 8px;
+}
+
+.bg2-path-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.bg2-path-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px;
+  font-family: var(--bg2-font-mono);
+  font-size: 13.5px;
+  color: var(--bg2-text-carved-bright);
+  text-shadow: 1px 1.5px 1px #000;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bg2-path-box.readonly {
+  color: var(--bg2-text-carved-muted);
+}
+
+.bg2-lang-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.bg2-lang-card .bg2-parchment-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+}
+
+/* ==========================================================================
+   View 07: Unified Error / Alert Modal
+   ========================================================================== */
+.bg2-error-detail-line {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(115, 23, 11, 0.45);
+  font-family: var(--bg2-font-mono);
+  font-size: 12.5px;
+  word-break: break-all;
+  color: var(--bg2-text-ink-warn);
+}
+
+@media (max-width: 960px) {
+  .bg2-cards-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bg2-models-thead {
+    display: none;
+  }
+
+  .bg2-models-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+
+  .bg2-onboarding-body,
+  .bg2-footer-bar,
+  .bg2-models-container {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+}
