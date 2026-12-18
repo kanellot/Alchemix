@@ -340,7 +340,7 @@ class HardwareProfile:
 
 ### 2.3. Módulo 3: Interfaz de Usuario (UI), Precocinado Gráfico e Internacionalización (i18n)
 
-**Responsabilidad:** Ofrecer una experiencia de escritorio nativa con la identidad visual oficial **Alchemix** (estilo Baldur's Gate II, `DOC-DEV-UI v0.1.1`), guiada y trilingüe (**`CAT | ES | EN`**, Español por defecto), conectada de forma segura al backend local FastAPI.
+**Responsabilidad:** Ofrecer una experiencia de escritorio nativa con la identidad visual oficial **Alchemix** (estilo RPG de finales de los 90, `DOC-DEV-UI v0.1.1`), guiada y trilingüe (**`CAT | ES | EN`**, Español por defecto), conectada de forma segura al backend local FastAPI.
 
 #### Seguridad y Ciclo de Vida de Ventana (`src/alchemix/app.py`, `src/alchemix/api/server.py`)
 

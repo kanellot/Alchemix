@@ -16,6 +16,7 @@ export interface ExtractTaskModalProps {
   initialTask?: TaskType;
   onStart: (task: TaskType) => void;
   onClose: () => void;
+  onDomUpdated?: () => void;
 }
 
 const TASK_OPTIONS: Array<{ id: TaskType; icon: string }> = [
@@ -33,11 +34,11 @@ export function renderExtractTaskModal(props: ExtractTaskModalProps): HTMLElemen
   const backdrop = document.createElement("div");
   backdrop.className = "bg2-modal-backdrop";
 
-  const render = (): void => {
-    const optionsHtml = TASK_OPTIONS.map((opt) => {
+  const render = (notify = false): void => {
+    const optionsHtml = TASK_OPTIONS.map((opt, idx) => {
       const isSelected = opt.id === selectedTask;
       return `
-        <button type="button" class="bg2-parchment-card bg2-extract-option ${isSelected ? "selected" : ""}" data-task="${opt.id}" role="radio" aria-checked="${isSelected}" style="width:100%;text-align:left;">
+        <button type="button" class="bg2-parchment-card bg2-parchment-row bg2-extract-option ${isSelected ? "selected" : ""}" data-task="${opt.id}" data-parchment-idx="${idx % 3}" role="radio" aria-checked="${isSelected}" style="width:100%;text-align:left;">
           <div class="bg2-parchment-content">
             <span class="bg2-quill-drawing">${opt.icon}</span>
             <div>
@@ -82,7 +83,7 @@ export function renderExtractTaskModal(props: ExtractTaskModalProps): HTMLElemen
         const task = btn.dataset.task as TaskType | undefined;
         if (!task) return;
         selectedTask = task;
-        render();
+        render(true);
       });
     });
 
@@ -97,8 +98,12 @@ export function renderExtractTaskModal(props: ExtractTaskModalProps): HTMLElemen
       props.coordinator.stopAll();
       props.onStart(selectedTask);
     });
+
+    if (notify) {
+      props.onDomUpdated?.();
+    }
   };
 
-  render();
+  render(false);
   return backdrop;
 }

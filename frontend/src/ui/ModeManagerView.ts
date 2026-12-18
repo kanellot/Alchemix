@@ -81,7 +81,7 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
     : "";
 
   const cardsHtml = props.modes
-    .map((summary) => {
+    .map((summary, idx) => {
       const isInstalled = summary.status === "installed";
       const isIncomplete = summary.status === "incomplete";
       const isAllowed = allowedSet.has(summary.mode);
@@ -105,10 +105,11 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
           type="button"
           class="bg2-parchment-card ${isSelected ? "selected" : ""} ${!canSelect ? "disabled" : ""}"
           data-activate-mode="${summary.mode}"
+          data-parchment-idx="${idx % 3}"
           ${!canSelect ? 'disabled aria-disabled="true"' : `aria-pressed="${isSelected}"`}
           style="text-align:left;width:100%;"
         >
-          <div class="bg2-parchment-content" style="padding:8px 12px;">
+          <div class="bg2-parchment-content">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px;">
               <h3 class="bg2-parchment-title">${escapeHtml(t(`common.modeNames.${summary.mode}`))}</h3>
               ${

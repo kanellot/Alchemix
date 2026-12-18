@@ -149,7 +149,7 @@ export function renderErrorModal(props: ErrorModalProps): HTMLElement {
         </button>
       </div>
 
-      <div class="bg2-parchment-card is-static">
+      <div class="bg2-parchment-card bg2-parchment-norod is-static">
         <div class="bg2-parchment-content">
           <div style="display:flex;align-items:center;gap:10px;margin-bottom:10px;">
             <span class="bg2-quill-drawing" style="color:${iconColor};">${iconSvg}</span>

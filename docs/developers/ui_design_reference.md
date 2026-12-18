@@ -8,7 +8,7 @@ last_updated: "2026-12-18"
 
 # Referencia Oficial de Diseño UI — Alchemix (v0.1.1)
 
-> **Propósito:** Fuente de verdad visual de **Alchemix** (estilo **Baldur's Gate II** — piedra tallada, pergamino envejecido con tinta rojiza/sepia, jerarquía metálica Oro Luminoso vs. Plata Bruñida y barras de mármol veteado) para implementar el módulo de interfaz de usuario (`F1.5`: `FastAPI` + `pywebview` + Vite/TS + `wavesurfer.js` + assets precocinados vía `ADR-011`) sin ambigüedades.
+> **Propósito:** Fuente de verdad visual de **Alchemix** (estilo **RPG de finales de los 90** — piedra tallada, pergamino envejecido con tinta rojiza/sepia, jerarquía metálica Oro Luminoso vs. Plata Bruñida y barras de mármol veteado) para implementar el módulo de interfaz de usuario (`F1.5`: `FastAPI` + `pywebview` + Vite/TS + `wavesurfer.js` + assets precocinados vía `ADR-011`) sin ambigüedades.
 
 ---
 
@@ -43,9 +43,12 @@ last_updated: "2026-12-18"
    * El script **`scripts/bake_ui_assets.py`** precocina en la estación de desarrollo los ~15–20 assets (~1–2 MB totales: piedra tileable, marcos/botones `9-slice`, pergaminos, sellos de lacre, iconos y texturas de mármol rojo/azul) hacia **`frontend/public/assets/ui/`** y escribe **`frontend/public/assets/ui/bake_manifest.json`** con el hash de `ui_graphics/`, junto con las tipografías locales `.woff2` (`Uncial Antiqua` y `Almendra`, SIL OFL 1.1) en **`frontend/public/fonts/`**.
    * En producción, el frontend carga los assets precocinados en **0 ms sin requerir WebGL en tiempo de ejecución**.
 
+> **Adenda Fase 3 (`F3.1` — Evolución a SVG Vectorial Nativo + WebGL 3-Pass *Event-Driven*):**
+> En Fase 3 se sustituyen las 15 losetas raster estáticas (`stone_bg_tile.webp`, `*_9s.png`, `medallion_*.png`, `marble_*_tile.webp`) por **SVG vectorial nativo** (3 pergaminos rasgados `idx 0/1/2`, `#bg2-ink-bleed`, mármol rojo `04` y azul `08`, iconos a pluma) y un motor **WebGL 3-Pass *event-driven*** (piedra tallada 3D continua a `devicePixelRatio` nativo con **0 % GPU en reposo**, **0 mosaicos/*tiling***, **paridad 720p–4K** y fallback automático a CSS). El pipeline `scripts/bake_ui_assets.py` opera en modo `vector_svg_and_webgl` (iconos SVG + `bake_manifest.json` + `--check` `< 0.1 s` sin Playwright). Las reglas normativas funcionales 1–8 y el catálogo de 10 pantallas siguen plenamente vigentes.
+
 ---
 
-## Sistema Visual Oficial — Estilo Baldur's Gate II (Alchemix)
+## Sistema Visual Oficial — Estilo RPG de finales de los 90 (Alchemix)
 
 | Token / Elemento | Especificación de Referencia |
 | :--- | :--- |
@@ -62,7 +65,7 @@ last_updated: "2026-12-18"
 
 ## Arquitectura de Carpetas UI y Pipeline de Precocinado (*Build-Time Baking*)
 
-Para ofrecer la estética artesanal de **Baldur's Gate II** sin penalizar el arranque, sin requerir WebGL en tiempo de ejecución y sin necesitar GPU ni navegadores *headless* en CI, **Alchemix** separa estrictamente el **código fuente procedural de gráficos** de los **assets precocinados** consumidos por el frontend (`ADR-011`).
+Para ofrecer la estética artesanal estilo **RPG de finales de los 90** sin penalizar el arranque, sin requerir WebGL en tiempo de ejecución y sin necesitar GPU ni navegadores *headless* en CI, **Alchemix** separa estrictamente el **código fuente procedural de gráficos** de los **assets precocinados** consumidos por el frontend (`ADR-011`).
 
 ### 1. Árbol de Carpetas y Responsabilidades
 

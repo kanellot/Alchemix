@@ -18,6 +18,7 @@ export interface SettingsModalProps {
   onSelectFolder: () => Promise<string | null>;
   onSave: (patch: { output_dir: string; language: LanguageCode }) => Promise<void>;
   onClose: () => void;
+  onDomUpdated?: () => void;
 }
 
 export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
@@ -31,11 +32,11 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
 
   const modelsDisplay = props.config.models_dir ?? t("settings.modelsDirManagedPlaceholder");
 
-  const render = (): void => {
-    const langCardsHtml = LANGUAGE_ORDER.map((code) => {
+  const render = (notify = false): void => {
+    const langCardsHtml = LANGUAGE_ORDER.map((code, idx) => {
       const selected = code === draftLanguage ? "selected" : "";
       return `
-        <button type="button" class="bg2-parchment-card bg2-lang-card ${selected}" data-lang-card="${code}" aria-pressed="${code === draftLanguage}" style="text-align:left;">
+        <button type="button" class="bg2-parchment-card bg2-parchment-row bg2-lang-card ${selected}" data-lang-card="${code}" data-parchment-idx="${idx % 3}" aria-pressed="${code === draftLanguage}" style="text-align:left;">
           <div class="bg2-parchment-content">
             <span class="bg2-parchment-title" style="font-size:14.5px;">${escapeHtml(LANGUAGE_LABELS[code].native)}</span>
             <span class="bg2-seal-check" aria-hidden="true">✓</span>
@@ -114,7 +115,7 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
       const chosen = await props.onSelectFolder();
       if (chosen) {
         draftOutputDir = chosen;
-        render();
+        render(true);
       }
     });
 
@@ -123,7 +124,7 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
         const code = btn.dataset.langCard as LanguageCode | undefined;
         if (!code) return;
         draftLanguage = code;
-        render();
+        render(true);
       });
     });
 
@@ -133,8 +134,12 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
       if (saveBtn) saveBtn.disabled = true;
       await props.onSave({ output_dir: draftOutputDir, language: draftLanguage });
     });
+
+    if (notify) {
+      props.onDomUpdated?.();
+    }
   };
 
-  render();
+  render(false);
   return backdrop;
 }

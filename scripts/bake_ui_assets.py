@@ -1,28 +1,23 @@
-"""Build-time UI asset baker and deterministic hash checker (ADR-011, SPEC-TECH §6.4).
+"""UI vector icon exporter and deterministic hash checker (F3.1 vector SVG + WebGL).
 
 Modes:
   python scripts/bake_ui_assets.py --check
       Pure stdlib (< 0.1 s, 0 GPU/WebGL/browser). Verifies ui_graphics/ SHA-256
       matches frontend/public/assets/ui/bake_manifest.json.
-  python scripts/bake_ui_assets.py --write-manifest-only
-      Pure stdlib. Exports SVG icons from ui_graphics/svg_generators/icons.js
-      into frontend/public/assets/ui/icons/, writes fonts README, and updates
-      frontend/public/assets/ui/bake_manifest.json.
-  python scripts/bake_ui_assets.py
-      Full bake via Playwright Chromium against ui_graphics/bake_harness.html.
+  python scripts/bake_ui_assets.py [--write-manifest-only]
+      Pure stdlib (0 browser/Playwright dependency). Exports vector SVG icons from
+      ui_graphics/svg_generators/icons.js into frontend/public/assets/ui/icons/,
+      ensures the offline fonts README exists, and updates
+      frontend/public/assets/ui/bake_manifest.json with mode "vector_svg_and_webgl".
 """
 
 from __future__ import annotations
 
 import argparse
-import functools
 import hashlib
-import http.server
-import io
 import json
 import re
 import sys
-import threading
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -32,6 +27,8 @@ OUTPUT_ICONS_DIR = OUTPUT_UI_DIR / "icons"
 OUTPUT_FONTS_DIR = REPO_ROOT / "frontend" / "public" / "fonts"
 MANIFEST_PATH = OUTPUT_UI_DIR / "bake_manifest.json"
 ICONS_JS_PATH = UI_GRAPHICS_DIR / "svg_generators" / "icons.js"
+
+BAKE_MODE = "vector_svg_and_webgl"
 
 FONTS_README = """# Local Offline Fonts (SIL OFL 1.1)
 
@@ -74,7 +71,7 @@ def export_svg_icons(
     icons_js: Path = ICONS_JS_PATH,
     icons_dir: Path = OUTPUT_ICONS_DIR,
 ) -> list[str]:
-    """Extract static SVG icons from icons.js and write them into icons_dir."""
+    """Extract static vector SVG icons from icons.js and write them into icons_dir."""
     if not icons_js.is_file():
         return []
     text = icons_js.read_text(encoding="utf-8")
@@ -86,8 +83,7 @@ def export_svg_icons(
         svg_body = match.group(3).replace("${SVG_NS}", svg_ns).strip() + "\n"
         out_path = icons_dir / f"{icon_name}.svg"
         out_path.write_text(svg_body, encoding="utf-8", newline="\n")
-        base_dir = icons_dir.parent
-        exported.append(out_path.relative_to(base_dir).as_posix())
+        exported.append(out_path.relative_to(icons_dir.parent).as_posix())
     return sorted(exported)
 
 
@@ -104,7 +100,7 @@ def write_manifest(
     source_files: list[str],
     baked_assets: list[str],
     *,
-    mode: str,
+    mode: str = BAKE_MODE,
     manifest_path: Path = MANIFEST_PATH,
 ) -> Path:
     """Write deterministic bake_manifest.json."""
@@ -154,108 +150,23 @@ def run_check() -> int:
     return 0
 
 
-def run_write_manifest_only() -> int:
-    """Export SVG icons + fonts README + bake_manifest.json using stdlib only."""
+def run_export_vector_manifest() -> int:
+    """Export vector SVG icons + fonts README + bake_manifest.json (stdlib only)."""
     source_hash, source_files = compute_ui_graphics_hash()
     ensure_fonts_readme()
     icons = export_svg_icons()
-    write_manifest(source_hash, source_files, icons, mode="manifest_and_icons")
-    print(f"OK: Exported {len(icons)} icons and wrote {MANIFEST_PATH} ({source_hash[:12]}...)")
-    return 0
-
-
-def run_full_bake() -> int:
-    """Capture raster/9-slice/marble assets via Playwright Chromium."""
-    try:
-        from playwright.sync_api import sync_playwright
-    except ImportError:
-        print(
-            "ERROR: playwright is required for full WebGL baking. "
-            "Install dev dependencies or run with --write-manifest-only.",
-            file=sys.stderr,
-        )
-        return 1
-
-    source_hash, source_files = compute_ui_graphics_hash()
-    ensure_fonts_readme()
-    baked_assets = export_svg_icons()
-
-    harness_path = UI_GRAPHICS_DIR / "bake_harness.html"
-    if not harness_path.is_file():
-        print(f"ERROR: Missing bake harness: {harness_path}", file=sys.stderr)
-        return 1
-
-    OUTPUT_UI_DIR.mkdir(parents=True, exist_ok=True)
-    handler = functools.partial(
-        http.server.SimpleHTTPRequestHandler,
-        directory=str(UI_GRAPHICS_DIR),
-    )
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
-    port = httpd.server_address[1]
-    server_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
-    server_thread.start()
-    harness_url = f"http://127.0.0.1:{port}/bake_harness.html"
-
-    try:
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
-            context = browser.new_context(
-                viewport={"width": 1280, "height": 900},
-                device_scale_factor=2,
-            )
-            page = context.new_page()
-            page.goto(harness_url, wait_until="networkidle")
-            asset_names: list[str] = page.evaluate("window.__ALCHEMIX_BAKE__.renderAll()")
-            for name in asset_names:
-                locator = page.locator(f'[data-asset="{name}"]')
-                filename = name if Path(name).suffix else f"{name}.png"
-                out_path = OUTPUT_UI_DIR / filename
-                if out_path.suffix.lower() == ".webp":
-                    from PIL import Image, ImageChops, ImageDraw
-
-                    png_bytes = locator.screenshot(omit_background=True)
-                    with Image.open(io.BytesIO(png_bytes)) as img:
-                        out_img = img
-                        if filename == "stone_bg_tile.webp":
-                            rgba = img.convert("RGBA")
-                            w, h = rgba.size
-                            shifted = ImageChops.offset(rgba, w // 2, h // 2)
-                            mask = Image.new("L", (w, h), 0)
-                            draw = ImageDraw.Draw(mask)
-                            margin_x = w // 6
-                            margin_y = h // 6
-                            for i in range(margin_x):
-                                alpha = int(255 * (i / max(1, margin_x)))
-                                draw.rectangle(
-                                    [i, i, w - 1 - i, h - 1 - i],
-                                    outline=alpha,
-                                )
-                            draw.rectangle(
-                                [margin_x, margin_y, w - 1 - margin_x, h - 1 - margin_y],
-                                fill=255,
-                            )
-                            out_img = Image.composite(rgba, shifted, mask)
-                        out_img.save(out_path, format="WEBP", quality=92)
-                else:
-                    locator.screenshot(path=str(out_path), omit_background=True)
-                baked_assets.append(out_path.relative_to(OUTPUT_UI_DIR).as_posix())
-            context.close()
-            browser.close()
-    finally:
-        httpd.shutdown()
-        httpd.server_close()
-        server_thread.join(timeout=2.0)
-
-    write_manifest(source_hash, source_files, baked_assets, mode="full_playwright_bake")
+    write_manifest(source_hash, source_files, icons, mode=BAKE_MODE)
     print(
-        f"OK: Baked {len(baked_assets)} assets into {OUTPUT_UI_DIR} "
-        f"({source_hash[:12]}...)"
+        f"OK: Exported {len(icons)} SVG icons and wrote {MANIFEST_PATH} "
+        f"(mode={BAKE_MODE}, {source_hash[:12]}...)"
     )
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Alchemix build-time UI asset baker")
+    parser = argparse.ArgumentParser(
+        description="Alchemix UI vector SVG icon exporter and manifest checker"
+    )
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
         "--check",
@@ -265,15 +176,13 @@ def main() -> int:
     group.add_argument(
         "--write-manifest-only",
         action="store_true",
-        help="Export SVG icons, fonts README, and bake_manifest.json without Chromium.",
+        help="Export SVG icons, fonts README, and bake_manifest.json (default behavior).",
     )
     args = parser.parse_args()
 
     if args.check:
         return run_check()
-    if args.write_manifest_only:
-        return run_write_manifest_only()
-    return run_full_bake()
+    return run_export_vector_manifest()
 
 
 if __name__ == "__main__":

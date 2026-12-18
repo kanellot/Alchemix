@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Alchemix desktop web frontend (Vite + TypeScript + wavesurfer.js core, zero runtime WebGL).",
+  "description": "Alchemix desktop web frontend (Vite + TypeScript + wavesurfer.js core + event-driven WebGL stone & vector SVG).",
   "license": "MIT",
   "scripts": {
     "dev": "vite",

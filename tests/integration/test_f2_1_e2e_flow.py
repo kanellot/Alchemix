@@ -8,9 +8,10 @@ Covers:
    anti-collision `_1` + PCM-24 WAV verification.
 3. Deduplicated cancellation event: `job.cancelled` emitted at most once per cancelled job
    with zero `.tmp_*` residues.
-4. UI Bake & CSS parity: `python scripts/bake_ui_assets.py --check` exits 0 and every
-   raster asset URL (`/assets/ui/...`) in `frontend/src/styles/theme-bg2.css` is exported
-   in `ui_graphics/bake_harness.html`.
+4. UI Vector SVG + Event-Driven WebGL contract: `python scripts/bake_ui_assets.py --check`
+   exits 0, `bake_manifest.json` uses `vector_svg_and_webgl`, zero `.png`/`.webp` raster
+   tiles remain in `frontend/public/assets/ui/` or `frontend/src/styles/theme-bg2.css`,
+   and the Phase 3 graphics modules exist with zero `requestAnimationFrame()` loops.
 5. Build & Install security: `scripts/build_local.py` builds `< 80 MB` zip +
    `SHA256SUMS.txt`, rejects zip-slip (`../evil.txt`) in `install_local_bundle()`, and
    preserves `models/`, `config.json`, and `.venv`.
@@ -20,6 +21,7 @@ Covers:
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import re
 import subprocess
@@ -436,7 +438,7 @@ class TestF21AudioAndJobE2E(unittest.TestCase):
 class TestF21UiBakeBuildSecurityAndLicense(unittest.TestCase):
     """UI bake & CSS parity, build_local zip-slip/preservation, and MIT LICENSE."""
 
-    def test_ui_bake_check_and_css_asset_parity_with_bake_harness(self) -> None:
+    def test_ui_vector_svg_and_webgl_contract(self) -> None:
         result = subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "bake_ui_assets.py"), "--check"],
             cwd=str(ROOT),
@@ -447,28 +449,34 @@ class TestF21UiBakeBuildSecurityAndLicense(unittest.TestCase):
         self.assertEqual(result.returncode, 0, msg=result.stderr or result.stdout)
         self.assertIn("OK:", result.stdout)
 
+        ui_assets_dir = ROOT / "frontend" / "public" / "assets" / "ui"
+        raster_files = [
+            p
+            for p in ui_assets_dir.rglob("*")
+            if p.is_file() and p.suffix.lower() in {".png", ".webp"}
+        ]
+        self.assertEqual(raster_files, [], f"Unexpected raster files: {raster_files}")
+
+        manifest = json.loads((ui_assets_dir / "bake_manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("bake_mode"), "vector_svg_and_webgl")
+        self.assertGreaterEqual(len(list((ui_assets_dir / "icons").glob("*.svg"))), 10)
+
         css_text = (ROOT / "frontend" / "src" / "styles" / "theme-bg2.css").read_text(
             encoding="utf-8"
         )
-        harness_text = (ROOT / "ui_graphics" / "bake_harness.html").read_text(
-            encoding="utf-8"
+        self.assertIsNone(
+            re.search(r"\.(?:png|webp)\b", css_text, flags=re.IGNORECASE),
+            "theme-bg2.css must contain ZERO .png/.webp raster tile references",
         )
 
-        # Extract every raster asset URL referenced under /assets/ui/...
-        css_assets = set(
-            re.findall(r"/assets/ui/([A-Za-z0-9_./-]+\.(?:png|webp|jpg|jpeg))", css_text)
+        stone_webgl = (ROOT / "frontend" / "src" / "graphics" / "stoneWebGL.ts").read_text(
+            encoding="utf-8"
         )
-        # Extract every exported asset name declared in bake_harness.html
-        harness_assets = set(
-            re.findall(r'name:\s*"([A-Za-z0-9_.-]+\.(?:png|webp|jpg|jpeg))"', harness_text)
+        self.assertIsNone(
+            re.search(r"\brequestAnimationFrame\s*\(", stone_webgl),
+            "stoneWebGL.ts must have ZERO requestAnimationFrame() calls",
         )
-        self.assertGreater(len(css_assets), 0, "Expected raster asset references in theme-bg2.css")
-        missing = sorted(css_assets - harness_assets)
-        self.assertEqual(
-            missing,
-            [],
-            f"CSS references raster assets not exported in bake_harness.html: {missing}",
-        )
+        self.assertIn("bg2-webgl-fallback", stone_webgl)
 
     def test_build_local_size_sha256_zip_slip_rejection_and_preservation(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

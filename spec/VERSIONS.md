@@ -38,6 +38,7 @@
 | Doc ID | Archivo | Versión | Estado | Última actualización |
 | :--- | :--- | :---: | :--- | :---: |
 | `SPEC-ORCH` | [especificacion_de_la_orquestacion.md](../.agents/especificacion_de_la_orquestacion.md) | `0.1.2` | `active` | 2026-12-18 |
+| `DRAFT-F3` | [borrador_fase3.md](./borrador_fase3.md) | `0.1.0` | `draft` | 2026-12-18 |
 
 ---
 

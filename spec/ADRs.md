@@ -34,7 +34,7 @@ last_updated: "2026-12-18"
 | **ADR-008** | Cancelación Transaccional (0 Residuos en Disco) | Propuesto (Acordado) | `*.part` + SHA-256 en descargas; subproceso aislado + `.tmp_<job_id>/` en inferencia |
 | **ADR-009** | Frontend Web Ligero, Modo Desarrollo Local y CI/CD en GitHub Actions | Propuesto (Acordado) | Vite + TypeScript + `wavesurfer.js` core + hot-reload local + CI/CD matriz `< 80 MB` |
 | **ADR-010** | Carga Bajo Demanda y Política Zero-Idle de Modelos en VRAM/RAM | Propuesto (Acordado) | 0 modelos residentes en *idle*; carga en subproceso aislado y liberación del 100 % VRAM/RAM al terminar |
-| **ADR-011** | Diseño Visual Oficial (Estilo Baldur's Gate II) y Precocinado de Gráficos UI en Build-Time | En revisión (`v0.1.1`) | `ui_graphics/` + `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/` (0 WebGL en runtime) + fuentes OFL locales |
+| **ADR-011** | Diseño Visual Oficial (Estilo RPG de finales de los 90) y Precocinado de Gráficos UI en Build-Time | En revisión (`v0.1.1`) | `ui_graphics/` + `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/` (0 WebGL en runtime) + fuentes OFL locales |
 
 ---
 
@@ -449,14 +449,14 @@ Adoptar una política estricta de **Carga Bajo Demanda y Zero-Idle** para todos 
 
 ---
 
-## ADR-011 — Diseño Visual Oficial (Estilo Baldur's Gate II) y Pipeline de Precocinado de Gráficos UI en Build-Time
+## ADR-011 — Diseño Visual Oficial (Estilo RPG de finales de los 90) y Pipeline de Precocinado de Gráficos UI en Build-Time
 
 * **Estado:** En revisión (`v0.1.1`)
 * **Fecha:** 2026-12-18
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 3.4, 5.2, 5.3, 6; `DOC-DEV-UI`; `ADR-001`; `ADR-003`; `ADR-009`.
 
 ### Contexto
-La identidad visual aprobada para **Alchemix** adopta una estética artesanal estilo **Baldur's Gate II** (piedra caliza/pizarra fracturada en relieve 3D, piedra hundida en sombra, pergamino envejecido con bordes rasgados y tinta rojiza/sepia, sellos de lacre, iconos a pluma, jerarquía metálica Oro Luminoso / Plata Bruñida, barras de progreso en mármol rojo y azul con vetas blancas, y tipografías `Uncial Antiqua` + `Almendra`). El prototipo visual (`pruebas de diseño UI/`) genera estas superficies de forma procedural mediante un motor **WebGL de 3 pases (GLSL)** + **SVG procedural** + **CSS**. Sin embargo, calcular shaders WebGL en el equipo del usuario final al abrir o redimensionar la ventana introduce coste inicial innecesario, consumo de GPU en la UI y riesgo de incompatibilidad en drivers gráficos modestos o entornos sin aceleración WebGL en WebView.
+La identidad visual aprobada para **Alchemix** adopta una estética artesanal estilo **RPG de finales de los 90** (piedra caliza/pizarra fracturada en relieve 3D, piedra hundida en sombra, pergamino envejecido con bordes rasgados y tinta rojiza/sepia, sellos de lacre, iconos a pluma, jerarquía metálica Oro Luminoso / Plata Bruñida, barras de progreso en mármol rojo y azul con vetas blancas, y tipografías `Uncial Antiqua` + `Almendra`). El prototipo visual (`pruebas de diseño UI/`) genera estas superficies de forma procedural mediante un motor **WebGL de 3 pases (GLSL)** + **SVG procedural** + **CSS**. Sin embargo, calcular shaders WebGL en el equipo del usuario final al abrir o redimensionar la ventana introduce coste inicial innecesario, consumo de GPU en la UI y riesgo de incompatibilidad en drivers gráficos modestos o entornos sin aceleración WebGL en WebView.
 
 ### Decisión
 Adoptar un **pipeline determinista de precocinado de gráficos UI en *build-time***:
@@ -486,3 +486,9 @@ Adoptar un **pipeline determinista de precocinado de gráficos UI en *build-time
 * **Riesgos y mitigaciones:**
   * *Tamaño de los assets precocinados en el instalador:* Usar formatos comprimidos optimizados (`WebP`/`PNG` lossless compacto + `SVG` limpio para iconos vectoriales) manteniendo el bundle estático muy por debajo del presupuesto del instalador `< 80 MB` (ADR-003).
   * *Desincronización entre `ui_graphics/` y `frontend/public/assets/ui/`:* Mitigada mediante el chequeo determinista por hash en `bake_manifest.json` (`scripts/bake_ui_assets.py --check`, `< 0.1 s` en Python) ejecutado automáticamente en `ci.yml` y `scripts/build_local.py` sin requerir GPU, WebGL ni navegador *headless* en CI.
+
+> **Adenda Fase 3 (`F3.1` — Evolución desde 15 losetas raster a SVG Vectorial Nativo + WebGL 3-Pass *Event-Driven*):**
+> Para garantizar **paridad visual del 100 % con los mockups del catálogo en cualquier resolución (720p–4K) sin mosaicos (*tiling*)**, Fase 3 sustituye los 15 mapas de bits precocinados (`stone_bg_tile.webp`, `*_9s.png`, `medallion_*.png`, `marble_*_tile.webp`) por una arquitectura híbrida ligera (Opción A confirmada en [borrador_fase3.md](./borrador_fase3.md)):
+> * **SVG vectorial nativo (`frontend/src/graphics/svgRenderer.ts`):** pergaminos rasgados (`idx 0/1/2`), filtro de tinta `#bg2-ink-bleed`, barras de mármol rojo (`04`) y azul (`08`), sellos de lacre e iconos grabados a pluma (`icons/*.svg`).
+> * **WebGL 3-Pass *event-driven* (`frontend/src/graphics/stoneWebGL.ts`):** piedra tallada 3D continua renderizada a `devicePixelRatio` nativo **solo bajo demanda** (montaje, cambio de vista/modal, pulsación de botón o redimensionamiento con *debounce*; sin bucle `requestAnimationFrame`, **0 % GPU en reposo** y **0 *tiling***), con **fallback automático a CSS** si WebGL no está disponible.
+> * **`scripts/bake_ui_assets.py`:** pasa a modo `vector_svg_and_webgl` (exporta iconos SVG + `bake_manifest.json` y mantiene `--check` `< 0.1 s` sin Playwright ni navegador *headless*). Se mantiene `version: "0.1.1"` y `status: "approved"` hasta la revisión de serie de Fase 3.

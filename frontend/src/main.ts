@@ -1,6 +1,7 @@
 /**
- * Alchemix Frontend Entrypoint (F1.5).
- * Consumes ONLY real backend APIs and prebaked UI assets (zero runtime WebGL).
+ * Alchemix Frontend Entrypoint (F1.5 / F3.1).
+ * Consumes ONLY real backend APIs, live vector SVG parchments/marbles, and the
+ * event-driven 3-Pass WebGL carved stone engine (0% idle GPU).
  * Enforces AudioTransportCoordinator.stopAll() on every navigation, modal open,
  * file load, language switch, and primary action (DOC-DEV-UI v0.1.1).
  */
@@ -23,6 +24,12 @@ import {
 } from "./api/client";
 import { EventsClient, type WsEvent } from "./api/events";
 import { AudioTransportCoordinator } from "./audio/coordinator";
+import { stoneWebGL } from "./graphics/stoneWebGL";
+import {
+  hydrateMarbleBars,
+  hydrateParchmentCards,
+  injectGlobalSVGDefs,
+} from "./graphics/svgRenderer";
 import { DEFAULT_LANGUAGE, type LanguageCode, normalizeLanguage, setLanguage, t } from "./i18n";
 import {
   type DownloadProgressModalHandle,
@@ -85,6 +92,21 @@ viewContainer.className = "bg2-view-root";
 const modalContainer = document.createElement("div");
 modalContainer.className = "bg2-modal-layer";
 appRoot.append(viewContainer, modalContainer);
+
+injectGlobalSVGDefs();
+stoneWebGL.mountShell(appRoot);
+
+function syncViewGraphics(): void {
+  hydrateParchmentCards(viewContainer);
+  hydrateMarbleBars(viewContainer);
+  stoneWebGL.syncMainView();
+}
+
+function syncModalGraphics(): void {
+  hydrateParchmentCards(modalContainer);
+  hydrateMarbleBars(modalContainer);
+  stoneWebGL.syncModals(modalContainer);
+}
 
 const coordinator = new AudioTransportCoordinator();
 const eventsClient = new EventsClient();
@@ -168,13 +190,15 @@ async function refreshBackendState(): Promise<void> {
   coordinator.setVolume(config.ui_preferences.volume);
 }
 
-async function refreshOnboardingPlan(mode: ModeId): Promise<void> {
+async function refreshOnboardingPlan(mode: ModeId, shouldRender = true): Promise<void> {
   try {
     state.onboardingPlan = await api.planDownload(mode);
   } catch {
-    state.onboardingPlan = null;
+    if (!state.onboardingPlan) {
+      state.onboardingPlan = null;
+    }
   }
-  if (state.route === "onboarding") {
+  if (shouldRender && state.route === "onboarding") {
     renderView();
   }
 }
@@ -474,6 +498,7 @@ function renderView(): void {
     loading.style.cssText = "flex:1;display:flex;align-items:center;justify-content:center;";
     loading.innerHTML = `<span class="bg2-chiseled-title" style="font-size:20px;">${escapeHtmlText(t("common.loading"))}</span>`;
     viewContainer.appendChild(loading);
+    syncViewGraphics();
     return;
   }
 
@@ -521,6 +546,7 @@ function renderView(): void {
         },
       }),
     );
+    syncViewGraphics();
     return;
   }
 
@@ -549,6 +575,7 @@ function renderView(): void {
         },
       }),
     );
+    syncViewGraphics();
     return;
   }
 
@@ -595,12 +622,16 @@ function renderView(): void {
   });
   activeWorkspaceHandle = workspace;
   viewContainer.appendChild(workspace.element);
+  syncViewGraphics();
 }
 
 function renderModalLayer(): void {
   modalContainer.innerHTML = "";
   const m = state.modal;
-  if (m.kind === "none") return;
+  if (m.kind === "none") {
+    syncModalGraphics();
+    return;
+  }
 
   if (m.kind === "extract" && state.originalAudio && state.config?.active_mode) {
     modalContainer.appendChild(
@@ -612,8 +643,10 @@ function renderModalLayer(): void {
           void startExtractionJob(task);
         },
         onClose: closeModal,
+        onDomUpdated: syncModalGraphics,
       }),
     );
+    syncModalGraphics();
     return;
   }
 
@@ -638,8 +671,10 @@ function renderModalLayer(): void {
           }
         },
         onClose: closeModal,
+        onDomUpdated: syncModalGraphics,
       }),
     );
+    syncModalGraphics();
     return;
   }
 
@@ -659,6 +694,7 @@ function renderModalLayer(): void {
     });
     activeJobModal = handle;
     modalContainer.appendChild(handle.element);
+    syncModalGraphics();
     return;
   }
 
@@ -688,6 +724,7 @@ function renderModalLayer(): void {
     });
     activeDownloadModal = handle;
     modalContainer.appendChild(handle.element);
+    syncModalGraphics();
     return;
   }
 
@@ -723,6 +760,7 @@ function renderModalLayer(): void {
           : undefined,
       }),
     );
+    syncModalGraphics();
   }
 }
 
@@ -762,8 +800,8 @@ async function bootstrap(): Promise<void> {
     if (!config.onboarding_completed) {
       state.onboardingMode = hardware.recommended_mode;
       state.route = "onboarding";
+      await refreshOnboardingPlan(state.onboardingMode, false);
       renderView();
-      void refreshOnboardingPlan(state.onboardingMode);
     } else {
       state.route = "workspace";
       renderView();

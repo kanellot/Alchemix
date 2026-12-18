@@ -30,7 +30,8 @@ export function formatHardwareSummary(hw: HardwareProfile): string {
   return `${osLabel} · ${gpuLabel} · ${ramLabel}`;
 }
 
-export function renderOnboardingWizard(props: OnboardingWizardProps): HTMLElement {
+export function renderOnboardingWizard(props: OnboardingWizardProps): DocumentFragment {
+  const fragment = document.createDocumentFragment();
   const main = document.createElement("main");
   main.className = "bg2-onboarding-body";
 
@@ -59,7 +60,7 @@ export function renderOnboardingWizard(props: OnboardingWizardProps): HTMLElemen
     .join("");
 
   const cardsHtml = props.modes
-    .map((summary) => {
+    .map((summary, idx) => {
       const isAllowed = allowedSet.has(summary.mode);
       const isSelected = isAllowed && summary.mode === props.selectedMode;
       const restrictionText = props.hardware.mode_restrictions[summary.mode];
@@ -74,10 +75,11 @@ export function renderOnboardingWizard(props: OnboardingWizardProps): HTMLElemen
           type="button"
           class="bg2-parchment-card ${isSelected ? "selected" : ""} ${!isAllowed ? "disabled" : ""}"
           data-mode-card="${summary.mode}"
+          data-parchment-idx="${idx % 3}"
           ${!isAllowed ? 'disabled aria-disabled="true"' : `aria-pressed="${isSelected}"`}
           style="text-align:left;width:100%;"
         >
-          <div class="bg2-parchment-content" style="padding:10px 14px;">
+          <div class="bg2-parchment-content">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;gap:8px;">
               <h3 class="bg2-parchment-title">${escapeHtml(t(`common.modeNames.${summary.mode}`))}</h3>
               ${
@@ -86,7 +88,7 @@ export function renderOnboardingWizard(props: OnboardingWizardProps): HTMLElemen
                   : `<span class="bg2-quill-drawing" style="color:#69150a;">${ICONS.lockInk}</span>`
               }
             </div>
-            <div style="margin-bottom:10px;">
+            <div style="margin-bottom:12px;">
               <span class="bg2-parchment-pill ${!isAllowed ? "warn" : ""}">${escapeHtml(pillText)}</span>
             </div>
             <p class="bg2-parchment-desc">${escapeHtml(t(`common.modeDescriptions.${summary.mode}`))}</p>
@@ -125,26 +127,28 @@ export function renderOnboardingWizard(props: OnboardingWizardProps): HTMLElemen
 
     ${warningsHtml ? `<div class="bg2-hw-warnings">${warningsHtml}</div>` : ""}
 
-    <section style="margin-top:4px;">
+    <section style="margin-top:8px;">
       <h2 class="bg2-section-label">${escapeHtml(t("onboarding.chooseTier"))}</h2>
       <div class="bg2-cards-grid" role="radiogroup" aria-label="${escapeHtml(t("onboarding.chooseTier"))}">
         ${cardsHtml}
       </div>
     </section>
+  `;
 
-    <footer class="bg2-footer-bar" style="padding-left:0;padding-right:0;">
-      <div class="bg2-disk-summary">
-        ${ICONS.disk}
-        <span>
-          ${escapeHtml(t("onboarding.totalDownload"))} <strong>${escapeHtml(downloadSizeText)}</strong>
-          &middot; ${escapeHtml(t("onboarding.freeSpace"))} <strong>${escapeHtml(freeSpaceText)}</strong>
-        </span>
-      </div>
+  const footer = document.createElement("footer");
+  footer.className = "bg2-footer-bar";
+  footer.innerHTML = `
+    <div class="bg2-disk-summary">
+      ${ICONS.disk}
+      <span>
+        ${escapeHtml(t("onboarding.totalDownload"))} <strong>${escapeHtml(downloadSizeText)}</strong>
+        &middot; ${escapeHtml(t("onboarding.freeSpace"))} <strong>${escapeHtml(freeSpaceText)}</strong>
+      </span>
+    </div>
 
-      <button class="bg2-btn-ornate" type="button" data-confirm ${!allowedSet.has(props.selectedMode) ? "disabled" : ""}>
-        <span>${escapeHtml(t("onboarding.confirmInstall"))}</span>
-      </button>
-    </footer>
+    <button class="bg2-btn-ornate" type="button" data-confirm ${!allowedSet.has(props.selectedMode) ? "disabled" : ""}>
+      <span>${escapeHtml(t("onboarding.confirmInstall"))}</span>
+    </button>
   `;
 
   main.querySelectorAll<HTMLButtonElement>("[data-mode-card]").forEach((btn) => {
@@ -157,10 +161,11 @@ export function renderOnboardingWizard(props: OnboardingWizardProps): HTMLElemen
     });
   });
 
-  main.querySelector<HTMLButtonElement>("[data-confirm]")?.addEventListener("click", () => {
+  footer.querySelector<HTMLButtonElement>("[data-confirm]")?.addEventListener("click", () => {
     props.coordinator.stopAll();
     props.onConfirmInstall(props.selectedMode);
   });
 
-  return main;
+  fragment.append(main, footer);
+  return fragment;
 }

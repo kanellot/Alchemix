@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -144,7 +145,7 @@ class TestI18nContracts(unittest.TestCase):
 
 
 class TestFrontendArchitectureContracts(unittest.TestCase):
-    """Verify package dependencies, offline fonts, zero WebGL, and UI stopAll() guards."""
+    """Verify package dependencies, offline fonts, vector+WebGL engine, naming, and stopAll()."""
 
     def test_package_json_uses_wavesurfer_core_only(self) -> None:
         pkg = json.loads((ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
@@ -154,16 +155,61 @@ class TestFrontendArchitectureContracts(unittest.TestCase):
         self.assertNotIn("wavesurfer-multitrack", deps)
         self.assertNotIn("wavesurfer-multitrack", dev_deps)
 
-    def test_zero_runtime_webgl_and_zero_cdn_fonts(self) -> None:
+    def test_vector_svg_and_event_driven_webgl_contract(self) -> None:
+        ui_assets_dir = ROOT / "frontend" / "public" / "assets" / "ui"
+        raster_files = [
+            p
+            for p in ui_assets_dir.rglob("*")
+            if p.is_file() and p.suffix.lower() in {".png", ".webp"}
+        ]
+        self.assertEqual(
+            raster_files,
+            [],
+            f"Unexpected static raster assets in {ui_assets_dir}: {raster_files}",
+        )
+
+        manifest_path = ui_assets_dir / "bake_manifest.json"
+        self.assertTrue(manifest_path.is_file(), "Missing bake_manifest.json")
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("bake_mode"), "vector_svg_and_webgl")
+
+        svg_icons = sorted((ui_assets_dir / "icons").glob("*.svg"))
+        self.assertGreaterEqual(len(svg_icons), 10)
+        for svg_file in svg_icons:
+            text = svg_file.read_text(encoding="utf-8").strip()
+            self.assertTrue(text.startswith("<svg"), f"{svg_file.name} missing <svg opening")
+            self.assertTrue(text.endswith("</svg>"), f"{svg_file.name} missing </svg> closing")
+            self.assertNotIn("${SVG_NS}", text)
+
         src_dir = ROOT / "frontend" / "src"
-        for file_path in src_dir.rglob("*"):
-            if not file_path.is_file():
-                continue
-            text = file_path.read_text(encoding="utf-8")
-            self.assertNotIn('getContext("webgl")', text, f"WebGL call in {file_path}")
-            self.assertNotIn("getContext('webgl')", text, f"WebGL call in {file_path}")
-            self.assertNotIn('getContext("webgl2")', text, f"WebGL2 call in {file_path}")
-            self.assertNotIn("getContext('webgl2')", text, f"WebGL2 call in {file_path}")
+        stone_webgl = src_dir / "graphics" / "stoneWebGL.ts"
+        self.assertTrue(stone_webgl.is_file(), "Missing frontend/src/graphics/stoneWebGL.ts")
+        stone_text = stone_webgl.read_text(encoding="utf-8")
+        for shader in (
+            "ui_graphics/shaders/stone_rock_pass.glsl",
+            "ui_graphics/shaders/stone_sculpt_pass.glsl",
+            "ui_graphics/shaders/stone_lighting_pass.glsl",
+        ):
+            self.assertIn(shader, stone_text, f"stoneWebGL.ts missing import for {shader}")
+        self.assertIsNone(
+            re.search(r"\brequestAnimationFrame\s*\(", stone_text),
+            "stoneWebGL.ts must have ZERO requestAnimationFrame() calls (0% idle GPU)",
+        )
+        self.assertIn("bg2-webgl-fallback", stone_text)
+
+        svg_renderer = src_dir / "graphics" / "svgRenderer.ts"
+        self.assertTrue(svg_renderer.is_file(), "Missing frontend/src/graphics/svgRenderer.ts")
+        svg_text = svg_renderer.read_text(encoding="utf-8")
+        self.assertIn("export function injectGlobalSVGDefs", svg_text)
+        self.assertIn("bg2-ink-bleed", svg_text)
+        self.assertIn("export function buildParchmentSVG", svg_text)
+        self.assertIn("export function buildMarbleSVG", svg_text)
+
+        theme_css = (src_dir / "styles" / "theme-bg2.css").read_text(encoding="utf-8")
+        self.assertIsNone(
+            re.search(r"\.(?:png|webp)\b", theme_css, flags=re.IGNORECASE),
+            "theme-bg2.css must contain ZERO .png/.webp raster tile references",
+        )
 
         fonts_css = (src_dir / "styles" / "fonts.css").read_text(encoding="utf-8")
         self.assertNotIn("http://", fonts_css)
@@ -171,6 +217,35 @@ class TestFrontendArchitectureContracts(unittest.TestCase):
         self.assertNotIn("fonts.googleapis.com", fonts_css)
         self.assertIn("UncialAntiqua", fonts_css)
         self.assertIn("Almendra", fonts_css)
+
+    def test_zero_baldur_references_across_repo(self) -> None:
+        scan_dirs = (
+            ROOT / "src",
+            ROOT / "launcher",
+            ROOT / "frontend" / "src",
+            ROOT / "scripts",
+            ROOT / "spec",
+            ROOT / "docs",
+        )
+        offenders: list[str] = []
+        for base in scan_dirs:
+            if not base.exists():
+                continue
+            for file_path in base.rglob("*"):
+                if not file_path.is_file():
+                    continue
+                try:
+                    content = file_path.read_text(encoding="utf-8")
+                except UnicodeDecodeError:
+                    continue
+                if "baldur" in content.lower():
+                    rel = file_path.relative_to(ROOT)
+                    offenders.append(str(rel))
+        self.assertEqual(
+            offenders,
+            [],
+            f"Found case-insensitive 'baldur' references in: {offenders}",
+        )
 
     def test_all_nine_ui_components_exist_call_stop_all_and_mode_manager_rules(self) -> None:
         ui_dir = ROOT / "frontend" / "src" / "ui"

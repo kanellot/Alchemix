@@ -1,6 +1,6 @@
 """Cross-platform local and CI Thin Bootstrapper builder (SPEC-TECH §6.4, ADR-003/009/011).
 
-Validates the prebaked UI manifest hash (< 0.1 s, 0 GPU/WebGL/browser), optionally
+Validates the UI graphics manifest hash (< 0.1 s, 0 GPU/WebGL/browser), optionally
 builds frontend/dist/, packages the release archive excluding dev-only sources,
 enforces the < 80 MB size gate, writes SHA256SUMS.txt, and supports --install-local
 while strictly preserving user models/, config.json, and .venv.
