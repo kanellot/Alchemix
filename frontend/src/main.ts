@@ -239,8 +239,7 @@ async function loadAudioByPath(filePath: string): Promise<void> {
   }
 }
 
-function promptAudioFilePath(): void {
-  // Desktop pywebview file input exposes file.path; fallback triggers typed invalid-audio alert if unavailable.
+function openBrowserAudioPicker(): void {
   const input = document.createElement("input");
   input.type = "file";
   input.accept = ".wav,.flac,.mp3,.ogg,.aiff,.aif,audio/*";
@@ -255,17 +254,49 @@ function promptAudioFilePath(): void {
   input.click();
 }
 
+function promptAudioFilePath(): void {
+  coordinator.stopAll();
+  void api
+    .selectAudioFile()
+    .then((res) => {
+      if (res.path) {
+        void loadAudioByPath(res.path);
+        return;
+      }
+      // If running outside pywebview (plain browser), fall back to HTML file input + upload.
+      if (res.supported === false) {
+        openBrowserAudioPicker();
+      }
+    })
+    .catch(() => {
+      openBrowserAudioPicker();
+    });
+}
+
 async function handleFileSelected(file: File): Promise<void> {
+  coordinator.stopAll();
   const nativePath = (file as File & { path?: string }).path;
   if (nativePath && nativePath.trim().length > 0) {
     await loadAudioByPath(nativePath);
     return;
   }
-  showError({
-    error_code: "ERR_AUDIO_UNSUPPORTED_OR_CORRUPT",
-    i18n_key: "errors.audio_unsupported_or_corrupt",
-    details: { filename: file.name },
-  });
+  try {
+    const record = await api.uploadAudio(file);
+    state.originalAudio = record;
+    state.result = null;
+    coordinator.clearResult();
+    await coordinator.originalPlayer.loadTracks(
+      [{ stem: "original", url: api.audioStreamUrl(record.audio_id) }],
+      buildAuthHeaders(),
+    );
+    renderView();
+  } catch (err) {
+    const payload = toApiErrorPayload(err);
+    if (!payload.details.filename) {
+      payload.details.filename = file.name;
+    }
+    showError(payload);
+  }
 }
 
 function handlePrimaryAction(): void {

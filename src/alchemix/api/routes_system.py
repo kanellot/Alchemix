@@ -99,6 +99,38 @@ def build_system_router(state: AppState) -> APIRouter:
         except Exception:
             return {"path": None}
 
+    @router.post("/select-audio-file")
+    async def select_audio_file() -> dict[str, Any]:
+        window = state.window
+        if window is None:
+            return {"path": None, "supported": False}
+
+        def _pick_audio() -> str | None:
+            import webview
+
+            dialog_type = getattr(getattr(webview, "FileDialog", webview), "OPEN", None)
+            if dialog_type is None:
+                dialog_type = webview.OPEN_DIALOG
+            selected = window.create_file_dialog(
+                dialog_type,
+                allow_multiple=False,
+                file_types=(
+                    "Audio files (*.wav;*.flac;*.mp3;*.ogg;*.aiff;*.aif)",
+                    "All files (*.*)",
+                ),
+            )
+            if isinstance(selected, (list, tuple)) and selected:
+                return str(selected[0])
+            if isinstance(selected, str) and selected:
+                return selected
+            return None
+
+        try:
+            selected_path = await asyncio.to_thread(_pick_audio)
+            return {"path": selected_path, "supported": True}
+        except Exception:
+            return {"path": None, "supported": False}
+
     @router.post("/open-folder", status_code=204, response_class=Response)
     async def open_folder(body: OpenFolderRequest) -> None:
         _open_folder_in_os(Path(body.path))

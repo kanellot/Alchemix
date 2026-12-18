@@ -146,3 +146,55 @@ class TestFastApiJsonRouting(unittest.TestCase):
             self.assertEqual(ev1["data"]["download_id"], "dl-1")
             self.assertEqual(ev2["type"], "download.completed")
             self.assertEqual(ev2["data"]["bytes_downloaded"], 1024)
+
+    def test_upload_audio_and_select_audio_file_fallback(self) -> None:
+        import urllib.parse
+
+        from fastapi.testclient import TestClient
+
+        from alchemix.audio_io.audio import write_wav_pcm24
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            wav_path = tmp_path / "track.wav"
+            write_wav_pcm24(wav_path, [[0.0] * 4410, [0.0] * 4410], sample_rate=44100)
+            wav_bytes = wav_path.read_bytes()
+
+            state = AppState(
+                config_manager=ConfigManager(config_path=tmp_path / "config.json"),
+                manifest=load_manifest(),
+                models_dir=tmp_path / "models",
+            )
+            client = TestClient(create_app(state))
+            headers = {"X-Session-Token": state.session_token}
+
+            # Native dialog without window returns supported=False cleanly.
+            sel = client.post("/api/v1/system/select-audio-file", headers=headers)
+            self.assertEqual(sel.status_code, 200, sel.text)
+            self.assertEqual(sel.json(), {"path": None, "supported": False})
+
+            # Drag-and-drop upload handles spaces/parentheses in filename.
+            display_name = "12 - Test Song (feat. Artist).wav"
+            up = client.post(
+                "/api/v1/audio/upload",
+                content=wav_bytes,
+                headers={
+                    **headers,
+                    "X-Filename": urllib.parse.quote(display_name),
+                    "Content-Type": "audio/wav",
+                },
+            )
+            self.assertEqual(up.status_code, 200, up.text)
+            data = up.json()
+            self.assertEqual(data["filename"], display_name)
+            self.assertEqual(data["sample_rate"], 44100)
+            self.assertGreater(len(data["peaks"]), 0)
+
+            # Reject empty upload cleanly with domain 422.
+            bad = client.post(
+                "/api/v1/audio/upload",
+                content=b"",
+                headers={**headers, "X-Filename": "empty.wav"},
+            )
+            self.assertEqual(bad.status_code, 422, bad.text)
+            self.assertEqual(bad.json()["error_code"], "ERR_AUDIO_UNSUPPORTED_OR_CORRUPT")

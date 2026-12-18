@@ -263,6 +263,13 @@ export const api = {
     });
   },
 
+  selectAudioFile(): Promise<{ path: string | null; supported?: boolean }> {
+    return request<{ path: string | null; supported?: boolean }>(
+      "/api/v1/system/select-audio-file",
+      { method: "POST" },
+    );
+  },
+
   openFolder(path: string): Promise<void> {
     return request<void>("/api/v1/system/open-folder", {
       method: "POST",
@@ -321,6 +328,36 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ file_path: filePath }),
     });
+  },
+
+  async uploadAudio(file: File): Promise<AudioRecord> {
+    const token = getSessionToken();
+    const headers: Record<string, string> = {
+      "Content-Type": file.type || "application/octet-stream",
+      "X-Filename": encodeURIComponent(file.name),
+    };
+    if (token) {
+      headers["X-Session-Token"] = token;
+    }
+    const resp = await fetch("/api/v1/audio/upload", {
+      method: "POST",
+      headers,
+      body: file,
+    });
+    if (!resp.ok) {
+      let payload: ApiErrorPayload;
+      try {
+        payload = (await resp.json()) as ApiErrorPayload;
+      } catch {
+        payload = {
+          error_code: "ERR_AUDIO_UNSUPPORTED_OR_CORRUPT",
+          i18n_key: "errors.audio_unsupported_or_corrupt",
+          details: { filename: file.name, status: resp.status },
+        };
+      }
+      throw new ApiRequestError(resp.status, payload);
+    }
+    return (await resp.json()) as AudioRecord;
   },
 
   async getPeaks(

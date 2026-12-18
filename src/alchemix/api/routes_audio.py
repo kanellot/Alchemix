@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import tempfile
+import urllib.parse
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +14,7 @@ from pydantic import BaseModel
 
 from alchemix.api.server import AppState
 from alchemix.audio_io.audio import parse_byte_range
+from alchemix.core.errors import AudioUnsupportedOrCorruptError
 
 
 class LoadAudioRequest(BaseModel):
@@ -18,7 +22,9 @@ class LoadAudioRequest(BaseModel):
 
     file_path: str
 
+
 _STREAM_CHUNK_BYTES = 256 * 1024
+_UPLOAD_DIR = Path(tempfile.gettempdir()) / "alchemix_uploads"
 
 
 def _iter_file_slice(path: Path, start: int, length: int) -> Any:
@@ -41,6 +47,28 @@ def build_audio_router(state: AppState) -> APIRouter:
     async def load_audio(body: LoadAudioRequest) -> dict[str, Any]:
         record = state.audio_service.load_audio(body.file_path)
         return record.to_dict(include_peaks=True)
+
+    @router.post("/upload")
+    async def upload_audio(request: Request) -> dict[str, Any]:
+        raw_name = request.headers.get("x-filename", "audio.wav")
+        decoded_name = Path(urllib.parse.unquote(raw_name)).name.strip() or "audio.wav"
+        payload = await request.body()
+        if not payload:
+            raise AudioUnsupportedOrCorruptError(
+                f"Uploaded audio file '{decoded_name}' is empty.",
+                details={"filename": decoded_name},
+            )
+        _UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+        dest_path = _UPLOAD_DIR / f"{uuid.uuid4().hex[:12]}_{decoded_name}"
+        dest_path.write_bytes(payload)
+        try:
+            record = state.audio_service.load_audio(dest_path)
+        except Exception:
+            dest_path.unlink(missing_ok=True)
+            raise
+        data = record.to_dict(include_peaks=True)
+        data["filename"] = decoded_name
+        return data
 
     @router.get("/{audio_id}/peaks")
     async def get_peaks(audio_id: str) -> dict[str, Any]:
