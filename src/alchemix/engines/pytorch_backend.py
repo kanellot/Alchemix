@@ -4,10 +4,40 @@ from __future__ import annotations
 
 import gc
 import os
+import re
+import tempfile
+from pathlib import Path
 from typing import Any
 
 from alchemix.core.errors import InferenceOomError
 from alchemix.engines.base import BackendName, ModelSpec, ProgressCallback
+
+_STEM_ALIASES: dict[str, str] = {
+    "vocals": "vocals",
+    "vocal": "vocals",
+    "instrumental": "instrumental",
+    "no vocals": "instrumental",
+    "drums": "drums",
+    "drum": "drums",
+    "bass": "bass",
+    "guitar": "guitar",
+    "piano": "piano",
+    "other": "other",
+}
+_PAREN_STEM_RE = re.compile(r"\(([^)]+)\)")
+
+
+def _infer_stem_name(filename: str, fallback_stems: tuple[str, ...]) -> str:
+    matches = _PAREN_STEM_RE.findall(filename)
+    for token in reversed(matches):
+        normalized = token.strip().lower()
+        if normalized in _STEM_ALIASES:
+            return _STEM_ALIASES[normalized]
+    lowered = filename.lower()
+    for alias, canonical in _STEM_ALIASES.items():
+        if alias in lowered:
+            return canonical
+    return fallback_stems[0] if fallback_stems else "other"
 
 
 class PyTorchBackend:
@@ -18,6 +48,7 @@ class PyTorchBackend:
         self._spec: ModelSpec | None = None
         self._separator: Any = None
         self._model: Any = None
+        self._import_error: str | None = None
 
     @property
     def name(self) -> BackendName:
@@ -46,6 +77,7 @@ class PyTorchBackend:
         if not spec.local_path.exists():
             raise FileNotFoundError(f"Model checkpoint not found: {spec.local_path}")
         self._spec = spec
+        self._import_error = None
 
         try:
             import torch
@@ -62,11 +94,14 @@ class PyTorchBackend:
             separator = Separator(
                 model_file_dir=str(spec.local_path.parent),
                 sample_rate=spec.sample_rate,
+                output_format="WAV",
+                use_soundfile=True,
                 use_autocast=self._device.startswith(("cuda", "rocm", "xpu")),
             )
             separator.load_model(model_filename=spec.local_path.name)
             self._separator = separator
-        except ImportError:
+        except ImportError as exc:
+            self._import_error = str(exc)
             # Direct checkpoint reference when audio-separator is unavailable.
             self._model = spec.local_path
 
@@ -82,13 +117,16 @@ class PyTorchBackend:
         if on_progress is not None:
             on_progress(10.0, "inferring")
         try:
-            if self._separator is not None:
-                output = self._separator.separate_audio_array(audio, sample_rate)
-            else:
+            if self._separator is None:
+                detail = f" ({self._import_error})" if self._import_error else ""
                 raise RuntimeError(
                     "audio-separator is required to execute PyTorch separation for "
-                    f"{self._spec.model_id!r}."
+                    f"{self._spec.model_id!r}{detail}."
                 )
+            if hasattr(self._separator, "separate_audio_array"):
+                output = self._separator.separate_audio_array(audio, sample_rate)
+            else:
+                output = self._separate_via_tempfile(audio, sample_rate)
         except Exception as exc:
             if _is_oom_error(exc):
                 raise InferenceOomError(
@@ -102,11 +140,56 @@ class PyTorchBackend:
             return output
         return {stem: audio for stem in self._spec.stems}
 
+    def _separate_via_tempfile(self, audio: Any, sample_rate: int) -> dict[str, Any]:
+        """Invoke audio-separator's file-based separate() API via a temporary folder."""
+        import numpy as np
+        import soundfile as sf
+
+        assert self._spec is not None
+        arr = np.asarray(audio, dtype=np.float32)
+        if arr.ndim == 1:
+            arr = arr[None, :]
+        # soundfile expects shape (samples, channels).
+        wav_data = arr.T if arr.shape[0] <= 8 else arr
+
+        with tempfile.TemporaryDirectory(prefix="alchemix_sep_") as tmp:
+            tmp_dir = Path(tmp)
+            input_path = tmp_dir / "input.wav"
+            out_dir = tmp_dir / "out"
+            out_dir.mkdir(parents=True, exist_ok=True)
+            sf.write(str(input_path), wav_data, sample_rate, subtype="FLOAT")
+
+            self._separator.output_dir = str(out_dir)
+            if getattr(self._separator, "model_instance", None) is not None:
+                self._separator.model_instance.output_dir = str(out_dir)
+            generated = self._separator.separate(str(input_path))
+
+            result: dict[str, Any] = {}
+            for item in generated or []:
+                item_path = Path(item)
+                if not item_path.is_absolute():
+                    item_path = out_dir / item_path
+                if not item_path.is_file():
+                    continue
+                stem_key = _infer_stem_name(item_path.name, self._spec.stems)
+                stem_data, _stem_sr = sf.read(
+                    str(item_path),
+                    dtype="float32",
+                    always_2d=True,
+                )
+                result[stem_key] = stem_data.T
+            if not result:
+                raise RuntimeError(
+                    f"audio-separator produced no output files for {self._spec.model_id!r}."
+                )
+            return result
+
     def unload(self) -> None:
         """Release model weights and clear GPU/CPU caches."""
         self._separator = None
         self._model = None
         self._spec = None
+        self._import_error = None
         try:
             import torch
 
