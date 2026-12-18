@@ -120,7 +120,7 @@ class ModelEntry:
 
     @property
     def primary_filename(self) -> str:
-        return self.sources[0].filename
+        return Path(self.sources[0].filename).name
 
     def to_dict(self) -> dict[str, Any]:
         return {

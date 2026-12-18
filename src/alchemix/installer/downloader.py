@@ -249,36 +249,6 @@ def _default_fetch(
     if cancel_event.is_set():
         raise DownloadCancelledError()
 
-    # Optional huggingface_hub fast path for Hugging Face sources.
-    if source.type == "huggingface" and source.repo_id:
-        try:
-            from huggingface_hub import hf_hub_download
-
-            downloaded = Path(
-                hf_hub_download(
-                    repo_id=source.repo_id,
-                    filename=source.filename,
-                    revision=source.revision,
-                    token=False,
-                )
-            )
-            if cancel_event.is_set():
-                raise DownloadCancelledError()
-            shutil.copyfile(downloaded, part_path)
-            on_chunk(part_path.stat().st_size)
-            return
-        except DownloadCancelledError:
-            raise
-        except ImportError:
-            pass
-        except Exception as exc:
-            if _is_network_error(exc):
-                raise NoInternetError(
-                    f"No internet connection reaching {source.repo_id}",
-                    details={"model_id": model.id, "repo_id": source.repo_id},
-                ) from exc
-            # Fall back to direct streaming HTTP download.
-
     url = _resolve_source_url(source)
     try:
         import httpx  # noqa: F401
