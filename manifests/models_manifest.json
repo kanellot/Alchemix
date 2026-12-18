@@ -1,0 +1,198 @@
+{
+  "manifest_version": "0.1.0",
+  "spec_series": "0.1",
+  "mode_task_mapping": {
+    "light": {
+      "acapella": ["mdx23c_instvoc_hq"],
+      "instrumental": ["mdx23c_instvoc_hq"],
+      "stems": ["htdemucs_v4"]
+    },
+    "normal": {
+      "acapella": ["mel_band_roformer_vocals"],
+      "instrumental": ["mel_band_roformer_inst"],
+      "stems": ["htdemucs_6s"]
+    },
+    "studio": {
+      "acapella": ["bs_roformer_viperx_1297"],
+      "instrumental": ["bs_roformer_viperx_1297", "mel_band_roformer_inst"],
+      "stems": ["bs_roformer_sw_6s"]
+    }
+  },
+  "models": [
+    {
+      "id": "mdx23c_instvoc_hq",
+      "name": "MDX23C InstVoc HQ",
+      "license": "MIT",
+      "gated": false,
+      "format": "onnx_or_ckpt",
+      "sample_rate": 44100,
+      "stems": ["vocals", "instrumental"],
+      "engines": ["onnxruntime", "pytorch", "mlx", "openvino"],
+      "size_bytes": 314572800,
+      "sha256": "<sha256-verificado-en-fase-1>",
+      "requirements": {
+        "vram_min_gb": 0.0,
+        "vram_recommended_gb": 4.0,
+        "ram_min_gb": 8.0,
+        "unified_mem_min_gb": 8.0
+      },
+      "sources": [
+        {
+          "type": "huggingface",
+          "repo_id": "public-mirror/alchemix-mdx23c",
+          "filename": "MDX23C-8KFFT-InstVoc_HQ.ckpt"
+        }
+      ]
+    },
+    {
+      "id": "htdemucs_v4",
+      "name": "HTDemucs v4 (4-Stem)",
+      "license": "MIT",
+      "gated": false,
+      "format": "th",
+      "sample_rate": 44100,
+      "stems": ["vocals", "drums", "bass", "other"],
+      "engines": ["pytorch", "mlx", "onnxruntime", "openvino"],
+      "size_bytes": 314572800,
+      "sha256": "<sha256-verificado-en-fase-1>",
+      "requirements": {
+        "vram_min_gb": 0.0,
+        "vram_recommended_gb": 4.0,
+        "ram_min_gb": 8.0,
+        "unified_mem_min_gb": 8.0
+      },
+      "sources": [
+        {
+          "type": "huggingface",
+          "repo_id": "public-mirror/alchemix-demucs",
+          "filename": "htdemucs.th"
+        }
+      ]
+    },
+    {
+      "id": "htdemucs_6s",
+      "name": "HTDemucs 6s (6-Stem)",
+      "license": "MIT",
+      "gated": false,
+      "format": "th",
+      "sample_rate": 44100,
+      "stems": ["vocals", "drums", "bass", "guitar", "piano", "other"],
+      "engines": ["pytorch", "mlx", "onnxruntime", "openvino"],
+      "size_bytes": 314572800,
+      "sha256": "<sha256-verificado-en-fase-1>",
+      "requirements": {
+        "vram_min_gb": 4.0,
+        "vram_recommended_gb": 6.0,
+        "ram_min_gb": 8.0,
+        "unified_mem_min_gb": 8.0
+      },
+      "sources": [
+        {
+          "type": "huggingface",
+          "repo_id": "public-mirror/alchemix-demucs",
+          "filename": "htdemucs_6s.th"
+        }
+      ]
+    },
+    {
+      "id": "mel_band_roformer_vocals",
+      "name": "Mel-Band RoFormer Vocals",
+      "license": "MIT",
+      "gated": false,
+      "format": "ckpt",
+      "sample_rate": 44100,
+      "stems": ["vocals"],
+      "engines": ["pytorch", "mlx", "onnxruntime"],
+      "size_bytes": 471859200,
+      "sha256": "<sha256-verificado-en-fase-1>",
+      "requirements": {
+        "vram_min_gb": 6.0,
+        "vram_recommended_gb": 8.0,
+        "ram_min_gb": 8.0,
+        "unified_mem_min_gb": 16.0
+      },
+      "sources": [
+        {
+          "type": "huggingface",
+          "repo_id": "public-mirror/alchemix-roformer",
+          "filename": "mel_band_roformer_vocals.ckpt"
+        }
+      ]
+    },
+    {
+      "id": "mel_band_roformer_inst",
+      "name": "Mel-Band RoFormer Instrumental",
+      "license": "MIT",
+      "gated": false,
+      "format": "ckpt",
+      "sample_rate": 44100,
+      "stems": ["instrumental"],
+      "engines": ["pytorch", "mlx", "onnxruntime"],
+      "size_bytes": 471859200,
+      "sha256": "<sha256-verificado-en-fase-1>",
+      "requirements": {
+        "vram_min_gb": 6.0,
+        "vram_recommended_gb": 8.0,
+        "ram_min_gb": 8.0,
+        "unified_mem_min_gb": 16.0
+      },
+      "sources": [
+        {
+          "type": "huggingface",
+          "repo_id": "public-mirror/alchemix-roformer",
+          "filename": "mel_band_roformer_inst.ckpt"
+        }
+      ]
+    },
+    {
+      "id": "bs_roformer_viperx_1297",
+      "name": "BS-RoFormer Viperx 1297",
+      "license": "MIT",
+      "gated": false,
+      "format": "ckpt",
+      "sample_rate": 44100,
+      "stems": ["vocals", "instrumental"],
+      "engines": ["pytorch", "mlx"],
+      "size_bytes": 393216000,
+      "sha256": "<sha256-verificado-en-fase-1>",
+      "requirements": {
+        "vram_min_gb": 8.0,
+        "vram_recommended_gb": 10.0,
+        "ram_min_gb": 16.0,
+        "unified_mem_min_gb": 24.0
+      },
+      "sources": [
+        {
+          "type": "huggingface",
+          "repo_id": "public-mirror/alchemix-roformer",
+          "filename": "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+        }
+      ]
+    },
+    {
+      "id": "bs_roformer_sw_6s",
+      "name": "BS-RoFormer-SW (6-Stem)",
+      "license": "MIT",
+      "gated": false,
+      "format": "ckpt",
+      "sample_rate": 44100,
+      "stems": ["vocals", "drums", "bass", "guitar", "piano", "other"],
+      "engines": ["pytorch", "mlx"],
+      "size_bytes": 471859200,
+      "sha256": "<sha256-verificado-en-fase-1>",
+      "requirements": {
+        "vram_min_gb": 8.0,
+        "vram_recommended_gb": 12.0,
+        "ram_min_gb": 16.0,
+        "unified_mem_min_gb": 24.0
+      },
+      "sources": [
+        {
+          "type": "huggingface",
+          "repo_id": "public-mirror/alchemix-roformer",
+          "filename": "bs_roformer_sw_6s.ckpt"
+        }
+      ]
+    }
+  ]
+}
