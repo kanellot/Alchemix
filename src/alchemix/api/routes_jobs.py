@@ -4,21 +4,24 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
 from alchemix.api.server import AppState
 from alchemix.engines.base import TaskType
 
 
-def build_jobs_router(state: AppState) -> Any:
-    """Create the /api/v1/jobs APIRouter."""
-    from fastapi import APIRouter, HTTPException
-    from pydantic import BaseModel
+class CreateJobRequest(BaseModel):
+    """Request body for POST /api/v1/jobs."""
 
+    audio_id: str
+    task: Literal["acapella", "instrumental", "stems"]
+
+
+def build_jobs_router(state: AppState) -> APIRouter:
+    """Create the /api/v1/jobs APIRouter."""
     router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
     track_cache: dict[tuple[str, str], Any] = {}
-
-    class CreateJobRequest(BaseModel):
-        audio_id: str
-        task: Literal["acapella", "instrumental", "stems"]
 
     @router.post("")
     async def create_job(body: CreateJobRequest) -> dict[str, Any]:

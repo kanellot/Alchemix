@@ -9,7 +9,26 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel
+
 from alchemix.api.server import AppState
+
+
+class ConfigPatch(BaseModel):
+    """Request body for PATCH /api/v1/system/config."""
+
+    language: str | None = None
+    output_dir: str | None = None
+    onboarding_completed: bool | None = None
+    active_backend: str | None = None
+    ui_preferences: dict[str, Any] | None = None
+
+
+class OpenFolderRequest(BaseModel):
+    """Request body for POST /api/v1/system/open-folder."""
+
+    path: str
 
 
 def _open_folder_in_os(path: Path) -> None:
@@ -23,22 +42,9 @@ def _open_folder_in_os(path: Path) -> None:
         subprocess.Popen(["xdg-open", str(target)])
 
 
-def build_system_router(state: AppState) -> Any:
+def build_system_router(state: AppState) -> APIRouter:
     """Create the /api/v1/system APIRouter."""
-    from fastapi import APIRouter, HTTPException, Response
-    from pydantic import BaseModel
-
     router = APIRouter(prefix="/api/v1/system", tags=["system"])
-
-    class ConfigPatch(BaseModel):
-        language: str | None = None
-        output_dir: str | None = None
-        onboarding_completed: bool | None = None
-        active_backend: str | None = None
-        ui_preferences: dict[str, Any] | None = None
-
-    class OpenFolderRequest(BaseModel):
-        path: str
 
     @router.get("/hardware")
     async def get_hardware() -> dict[str, Any]:

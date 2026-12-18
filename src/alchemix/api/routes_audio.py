@@ -5,8 +5,18 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
 from alchemix.api.server import AppState
 from alchemix.audio_io.audio import parse_byte_range
+
+
+class LoadAudioRequest(BaseModel):
+    """Request body for POST /api/v1/audio/load."""
+
+    file_path: str
 
 _STREAM_CHUNK_BYTES = 256 * 1024
 
@@ -23,16 +33,9 @@ def _iter_file_slice(path: Path, start: int, length: int) -> Any:
             yield chunk
 
 
-def build_audio_router(state: AppState) -> Any:
+def build_audio_router(state: AppState) -> APIRouter:
     """Create the /api/v1/audio APIRouter."""
-    from fastapi import APIRouter, HTTPException, Request, Response
-    from fastapi.responses import StreamingResponse
-    from pydantic import BaseModel
-
     router = APIRouter(prefix="/api/v1/audio", tags=["audio"])
-
-    class LoadAudioRequest(BaseModel):
-        file_path: str
 
     @router.post("/load")
     async def load_audio(body: LoadAudioRequest) -> dict[str, Any]:

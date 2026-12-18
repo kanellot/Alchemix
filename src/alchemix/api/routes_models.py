@@ -6,10 +6,19 @@ import threading
 import uuid
 from typing import Any, cast
 
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
 from alchemix.api.server import AppState
 from alchemix.core.config import VALID_MODES, ModeId
 from alchemix.core.errors import AlchemixError
 from alchemix.installer.downloader import DownloadCancelledError
+
+
+class ModeRequest(BaseModel):
+    """Request body selecting a capacity mode."""
+
+    mode: str
 
 
 def _validate_mode(raw_mode: str) -> ModeId:
@@ -18,15 +27,9 @@ def _validate_mode(raw_mode: str) -> ModeId:
     return cast(ModeId, raw_mode)
 
 
-def build_models_router(state: AppState) -> Any:
+def build_models_router(state: AppState) -> APIRouter:
     """Create the /api/v1/models and /api/v1/modes APIRouter."""
-    from fastapi import APIRouter, HTTPException
-    from pydantic import BaseModel
-
     router = APIRouter(prefix="/api/v1", tags=["models"])
-
-    class ModeRequest(BaseModel):
-        mode: str
 
     def _spawn_download(mode_id: ModeId, *, repair: bool = False) -> str:
         download_id = uuid.uuid4().hex[:12]
