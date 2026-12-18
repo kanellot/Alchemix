@@ -18,6 +18,7 @@ import argparse
 import functools
 import hashlib
 import http.server
+import io
 import json
 import re
 import sys
@@ -203,9 +204,17 @@ def run_full_bake() -> int:
             asset_names: list[str] = page.evaluate("window.__ALCHEMIX_BAKE__.renderAll()")
             for name in asset_names:
                 locator = page.locator(f'[data-asset="{name}"]')
-                out_png = OUTPUT_UI_DIR / f"{name}.png"
-                locator.screenshot(path=str(out_png), omit_background=True)
-                baked_assets.append(out_png.relative_to(OUTPUT_UI_DIR).as_posix())
+                filename = name if Path(name).suffix else f"{name}.png"
+                out_path = OUTPUT_UI_DIR / filename
+                if out_path.suffix.lower() == ".webp":
+                    from PIL import Image
+
+                    png_bytes = locator.screenshot(omit_background=True)
+                    with Image.open(io.BytesIO(png_bytes)) as img:
+                        img.save(out_path, format="WEBP", quality=92)
+                else:
+                    locator.screenshot(path=str(out_path), omit_background=True)
+                baked_assets.append(out_path.relative_to(OUTPUT_UI_DIR).as_posix())
             browser.close()
     finally:
         httpd.shutdown()

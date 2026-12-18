@@ -360,6 +360,22 @@ class JobManager:
         self._processes: dict[str, Any] = {}
         self._monitors: dict[str, threading.Thread] = {}
         self._active_job_id: str | None = None
+        self._cancelled_emitted: set[str] = set()
+
+    def _emit_cancelled_once(self, record: JobRecord) -> dict[str, Any]:
+        with self._lock:
+            record.status = "cancelled"
+            record.stage = "cancelled"
+            if self._active_job_id == record.job_id:
+                self._active_job_id = None
+            self._processes.pop(record.job_id, None)
+            should_emit = record.job_id not in self._cancelled_emitted
+            if should_emit:
+                self._cancelled_emitted.add(record.job_id)
+            payload = record.to_dict()
+        if should_emit:
+            self._emit_event("job.cancelled", payload)
+        return payload
 
     def _emit_event(self, event_name: str, payload: dict[str, Any]) -> None:
         if self._event_callback is not None:
@@ -444,32 +460,46 @@ class JobManager:
             self._jobs[job_id] = record
             self._active_job_id = job_id
 
-        target_output_root.mkdir(parents=True, exist_ok=True)
-        tmp_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            target_output_root.mkdir(parents=True, exist_ok=True)
+            tmp_dir.mkdir(parents=True, exist_ok=True)
 
-        ctx = multiprocessing.get_context("spawn")
-        ipc_queue = ctx.Queue()
-        kwargs: dict[str, Any] = {
-            "job_id": job_id,
-            "task": task,
-            "mode_id": active_mode,
-            "audio_path": str(audio_path),
-            "tmp_dir": str(tmp_dir),
-            "models_dir": str(self.models_dir),
-            "manifest_path": str(self.manifest_path) if self.manifest_path is not None else None,
-            "hardware_backend": hardware_backend or config.active_backend or "cpu",
-            "chunk_size": chunk_size,
-        }
-        if worker_kwargs:
-            kwargs.update(worker_kwargs)
+            ctx = multiprocessing.get_context("spawn")
+            ipc_queue = ctx.Queue()
+            kwargs: dict[str, Any] = {
+                "job_id": job_id,
+                "task": task,
+                "mode_id": active_mode,
+                "audio_path": str(audio_path),
+                "tmp_dir": str(tmp_dir),
+                "models_dir": str(self.models_dir),
+                "manifest_path": (
+                    str(self.manifest_path) if self.manifest_path is not None else None
+                ),
+                "hardware_backend": hardware_backend or config.active_backend or "cpu",
+                "chunk_size": chunk_size,
+            }
+            if worker_kwargs:
+                kwargs.update(worker_kwargs)
 
-        process = ctx.Process(
-            target=self._worker_target,
-            args=(ipc_queue,),
-            kwargs=kwargs,
-            daemon=True,
-        )
-        process.start()
+            process = ctx.Process(
+                target=self._worker_target,
+                args=(ipc_queue,),
+                kwargs=kwargs,
+                daemon=True,
+            )
+            process.start()
+        except Exception:
+            with self._lock:
+                if self._active_job_id == job_id:
+                    self._active_job_id = None
+                self._jobs.pop(job_id, None)
+                self._processes.pop(job_id, None)
+            try:
+                _rmtree_with_retry(tmp_dir)
+            except OSError:
+                pass
+            raise
 
         monitor = threading.Thread(
             target=self._monitor_process,
@@ -516,6 +546,7 @@ class JobManager:
 
             if isinstance(msg, dict):
                 msg_type = msg.get("type")
+                progress_payload: dict[str, Any] | None = None
                 with self._lock:
                     record = self._jobs.get(job_id)
                     if record is None or record.status in {"cancelling", "cancelled"}:
@@ -523,13 +554,15 @@ class JobManager:
                     if msg_type == "progress":
                         record.progress = float(msg.get("progress", record.progress))
                         record.stage = str(msg.get("stage", record.stage))
-                        self._emit_event("job.progress", record.to_dict())
+                        progress_payload = record.to_dict()
                     elif msg_type == "completed":
                         completed_payload = msg
                         break
                     elif msg_type == "error":
                         error_payload = msg.get("error")
                         break
+                if progress_payload is not None:
+                    self._emit_event("job.progress", progress_payload)
 
             if not process.is_alive():
                 # Drain any final queued message before exiting loop.
@@ -561,10 +594,7 @@ class JobManager:
 
         if was_cancelled:
             _rmtree_with_retry(record.tmp_dir)
-            with self._lock:
-                record.status = "cancelled"
-                record.stage = "cancelled"
-            self._emit_event("job.cancelled", record.to_dict())
+            self._emit_cancelled_once(record)
             return
 
         if completed_payload is not None:
@@ -627,16 +657,7 @@ class JobManager:
 
         _rmtree_with_retry(record.tmp_dir)
 
-        with self._lock:
-            record.status = "cancelled"
-            record.stage = "cancelled"
-            if self._active_job_id == job_id:
-                self._active_job_id = None
-            self._processes.pop(job_id, None)
-
-        payload = record.to_dict()
-        self._emit_event("job.cancelled", payload)
-        return payload
+        return self._emit_cancelled_once(record)
 
     def wait_for_job(self, job_id: str, timeout: float = 30.0) -> JobRecord:
         """Wait until the specified job reaches a terminal state."""

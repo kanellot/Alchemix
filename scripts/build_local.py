@@ -186,7 +186,7 @@ def get_default_install_dir() -> Path:
 
 def install_local_bundle(archive_path: Path, install_dir: Path) -> Path:
     """Extract release archive into install_dir while preserving models/, config.json, .venv."""
-    target = Path(install_dir)
+    target = Path(install_dir).resolve()
     target.mkdir(parents=True, exist_ok=True)
 
     with zipfile.ZipFile(archive_path, mode="r") as zf:
@@ -194,12 +194,16 @@ def install_local_bundle(archive_path: Path, install_dir: Path) -> Path:
             rel = Path(member.filename)
             if not rel.parts:
                 continue
+            if rel.is_absolute() or ".." in rel.parts:
+                raise ValueError(f"Unsafe archive entry path: {member.filename!r}")
             top = rel.parts[0]
             if top in PRESERVED_DATA_ITEMS:
                 continue
             if _is_excluded_rel_path(member.filename):
                 continue
-            dest = target / rel
+            dest = (target / rel).resolve()
+            if not dest.is_relative_to(target):
+                raise ValueError(f"Archive entry escapes install directory: {member.filename!r}")
             if member.is_dir():
                 dest.mkdir(parents=True, exist_ok=True)
             else:
@@ -248,7 +252,8 @@ def main() -> int:
     _run_step([sys.executable, str(bake_script), "--check"], REPO_ROOT)
 
     if not args.skip_frontend:
-        _run_step(["npm", "--prefix", "frontend", "run", "build"], REPO_ROOT)
+        npm_exe = shutil.which("npm") or "npm"
+        _run_step([npm_exe, "--prefix", "frontend", "run", "build"], REPO_ROOT)
 
     archive_path, sums_path = build_release_archive(
         repo_root=REPO_ROOT,

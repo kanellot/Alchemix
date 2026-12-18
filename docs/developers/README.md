@@ -6,11 +6,250 @@ applies_to_app: "0.1.x"
 last_updated: "2026-12-18"
 ---
 
-# Documentación Técnica para Desarrolladores — Alchemix
+# Documentación Técnica para Desarrolladores — Alchemix (v0.1)
 
-> Documentación técnica de arquitectura, módulos (`src/alchemix/`), pipeline de precocinado UI (`ui_graphics/` + `scripts/bake_ui_assets.py`), contratos, entorno de desarrollo, testing y contribución para futuros desarrolladores de **Alchemix**. Mantenida exclusivamente por **Specs Agent**.
+Guía de contribución, arquitectura, entorno local en caliente, precocinado de gráficos UI, compilación y pruebas automatizadas de **Alchemix v0.1.x**.
 
-*(Pendiente de poblar conforme avancen la especificación técnica y los hitos de implementación de la serie `0.1.x`).*
+## Documentos de referencia
 
-## Documentos disponibles
-* [Referencia Oficial de Diseño UI (v0.1.1)](./ui_design_reference.md) (`DOC-DEV-UI`, `review`) — Catálogo visual BG2 con los mockups definitivos de las 10 vistas y diálogos de **Alchemix**, reglas normativas de implementación para `F1.5` y guía completa del pipeline de precocinado de gráficos UI (`ui_graphics/` → `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/` → `frontend/src/` → `src/alchemix/`).
+* [Referencia Oficial de Diseño UI (v0.1.1)](./ui_design_reference.md) (`DOC-DEV-UI`, `approved`) — Catálogo visual BG2 con los mockups oficiales de las 10 vistas y diálogos de **Alchemix**, reglas normativas de UI y arquitectura del pipeline de precocinado (`ui_graphics/` → `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`).
+* [Especificación Funcional](../../spec/especificacion_funcional.md) (`SPEC-FUNC`, `approved`) — Comportamiento funcional y requisitos UX de v0.1.1.
+* [Especificación Técnica](../../spec/especificacion_tecnica.md) (`SPEC-TECH`, `approved`) — Contratos de módulos, API REST/WebSocket, matriz VRAM y CI/CD.
+* [Arquitectura de Software](../../spec/arquitectura_software.md) (`SPEC-ARCH`, `approved`) — Diagramas de capas, política **Zero-Idle** e inventario completo de licencias open source.
+* [Registros de Decisiones de Arquitectura](../../spec/ADRs.md) (`SPEC-ADR`, `approved`) — `ADR-001` a `ADR-011`.
+
+---
+
+## 1. Estructura del repositorio
+
+```text
+Alchemix/
+├── .github/workflows/
+│   ├── ci.yml                 # uv lock --check, check_versions, bake --check, ruff, mypy, tests, vite build
+│   └── release.yml            # Matriz Win/Linux/macOS ejecutando scripts/build_local.py (< 80 MB) + SHA256SUMS
+├── docs/
+│   ├── usuarios/              # Guía de usuario final (DOC-USER-INDEX)
+│   └── developers/            # Documentación técnica y ui_design_reference.md
+├── frontend/
+│   ├── package.json           # Dependencias mínimas: vite, typescript, wavesurfer.js (core)
+│   ├── tsconfig.json          # Tipado estricto TypeScript
+│   ├── vite.config.ts         # HMR en 127.0.0.1:5173 con proxy /api y /ws → 127.0.0.1:8765
+│   ├── public/
+│   │   ├── fonts/             # Fuentes locales offline SIL OFL 1.1 (*.woff2)
+│   │   └── assets/ui/         # Assets precocinados (SVG/PNG) + bake_manifest.json
+│   ├── dist/                  # Salida de Vite (ignorada en Git; servida por FastAPI)
+│   └── src/
+│       ├── main.ts            # Entrada principal, rutas (workspace / modes / onboarding) y modales
+│       ├── styles/            # fonts.css (@font-face local) y theme-bg2.css
+│       ├── api/               # client.ts (REST + X-Session-Token) y events.ts (WS /ws/events)
+│       ├── audio/             # coordinator.ts (stopAll()), multitrack.ts (GainNodes), waveform.ts
+│       ├── i18n/              # cat.json, es.json (defecto), en.json (orden selector: CAT | ES | EN)
+│       └── ui/                # TopBar, MainWorkspace, OnboardingWizard, ExtractTaskModal,
+│                              # TaskProgressModal, ModeManagerView, SettingsModal,
+│                              # ErrorModal, DownloadProgressModal
+├── launcher/
+│   ├── detect_hardware.py     # Sondeo OS/GPU/VRAM/RAM/drivers 100 % stdlib (sin PyTorch)
+│   └── bootstrap.py           # Provisión Python + .venv aislado con uv sync --extra <backend>
+├── manifests/
+│   └── models_manifest.json   # Catálogo de modelos v0.1 (MIT, gated: false, requisitos, SHA-256)
+├── scripts/
+│   ├── bake_ui_assets.py      # Precocinado UI (Playwright) + exportación SVG + validador --check
+│   └── build_local.py         # Empaquetado multiplataforma local/CI (< 80 MB) + --install-local
+├── src/alchemix/
+│   ├── app.py                 # Higiene de arranque, FastAPI en 127.0.0.1:0 y ventana pywebview
+│   ├── core/                  # config.py, jobs.py (spawn + .tmp_*), errors.py (códigos e i18n_key)
+│   ├── audio_io/              # audio.py (soundfile: validación, picos, WAV PCM_24; NO reproduce)
+│   ├── installer/             # manifest.py, downloader.py (*.part + SHA-256), manager.py (modos atómicos)
+│   ├── engines/               # base.py, router.py y backends pytorch / ort / mlx / openvino
+│   ├── tasks/                 # base.py, acapella.py, instrumental.py, stems.py
+│   └── api/                   # server.py (factory create_app), routes_*.py, ws.py
+├── tests/                     # Suite de pruebas unitarias e integración sin GPU (unittest)
+├── ui_graphics/               # Solo desarrollo (excluido del release): shaders GLSL, SVG generators, bake_harness.html
+├── pyproject.toml             # Dependencias base, extras mutuamente excluyentes y config ruff/mypy/pytest
+└── uv.lock                    # Lockfile reproducible multiplataforma
+```
+
+---
+
+## 2. Requisitos y configuración del entorno local
+
+### Requisitos mínimos
+
+* **Python:** `3.11` o `3.12` (`requires-python = ">=3.11,<3.13"`).
+* **`uv`:** `>= 0.5` (Astral).
+* **Node.js:** `20 LTS` con `npm`.
+* **Git:** `>= 2.40`.
+
+### Instalación
+
+Sustituye `<backend>` por **exactamente uno** de los extras mutuamente excluyentes definidos en `pyproject.toml`: `cuda`, `rocm`, `xpu`, `directml`, `macos` o `cpu`.
+
+```bash
+# 1. Entorno Python + motor de inferencia + dependencias de desarrollo
+uv sync --extra <backend> --dev
+
+# 2. Dependencias del frontend
+npm --prefix frontend install
+```
+
+> **Nota sobre conflictos `uv`:** los 6 extras de inferencia están declarados en `[tool.uv] conflicts`, por lo que nunca deben combinarse dos extras en el mismo `.venv`.
+
+---
+
+## 3. Flujo de desarrollo en caliente (*Hot-Reload*)
+
+El backend expone una **función factoría** (`create_app`) en `src/alchemix/api/server.py` (no una variable global `app`), por lo que `uvicorn` se lanza con `--factory`:
+
+```bash
+# Terminal 1 — Backend FastAPI con recarga en caliente en 127.0.0.1:8765
+uv run uvicorn alchemix.api.server:create_app --factory --reload --host 127.0.0.1 --port 8765
+
+# Terminal 2 — Frontend Vite con HMR en 127.0.0.1:5173 (proxy automático /api y /ws → :8765)
+npm --prefix frontend run dev
+```
+
+### Abrir la ventana nativa `pywebview` apuntando a Vite HMR
+
+En Linux / macOS:
+
+```bash
+ALCHEMIX_DEV_URL=http://127.0.0.1:5173 uv run python -m alchemix.app
+```
+
+En Windows PowerShell:
+
+```powershell
+$env:ALCHEMIX_DEV_URL = "http://127.0.0.1:5173"
+uv run python -m alchemix.app
+```
+
+**Notas de implementación:**
+
+* Al definir `ALCHEMIX_DEV_URL`, `src/alchemix/app.py` abre `pywebview` con DevTools activados (`debug=True`) apuntando a `http://127.0.0.1:5173?token=<session_token>`.
+* Ten en cuenta que `python -m alchemix.app` arranca su propia instancia interna de FastAPI en un puerto efímero (`127.0.0.1:0`) y genera su propio `X-Session-Token` (verificado en tiempo constante con `hmac.compare_digest` en todas las rutas `/api/v1/*` y en `/ws/events?token=...`). Cuando iteres solo con `uvicorn` + `vite`, el proxy de `frontend/vite.config.ts` reenvía `/api` y `/ws` a `127.0.0.1:8765`.
+* Para comprobar tipos del frontend antes de hacer build:
+
+```bash
+npm --prefix frontend run typecheck
+```
+
+---
+
+## 4. Pipeline de precocinado de gráficos UI y fuentes offline (`ADR-011`)
+
+En producción, **Alchemix ejecuta 0 WebGL en tiempo de ejecución**. Todo el código fuente procedural del tema BG2 (shaders GLSL 3-pass, generadores SVG de iconos/mármoles/pergaminos y `bake_harness.html`) vive exclusivamente en `ui_graphics/` y se precocina hacia `frontend/public/assets/ui/` junto con `bake_manifest.json`.
+
+### Modos de `scripts/bake_ui_assets.py`
+
+1. **Precocinado completo (estación de desarrollo con Playwright Chromium):**
+
+   Necesario cuando se modifican shaders, texturas raster o `ui_graphics/bake_harness.html`. Exporta los iconos SVG y renderiza/captura cada asset `data-asset` desde Chromium headless en `frontend/public/assets/ui/`.
+
+   ```bash
+   # Si es la primera vez con Playwright en la máquina:
+   uv run playwright install chromium
+
+   # Ejecutar precocinado completo + actualizar bake_manifest.json:
+   uv run python scripts/bake_ui_assets.py
+   ```
+
+2. **Exportación rápida de iconos SVG y manifiesto (solo stdlib, sin navegador):**
+
+   Actualiza `frontend/public/assets/ui/icons/*.svg`, el `README.md` de fuentes y `bake_manifest.json` (`bake_mode: "manifest_and_icons"`):
+
+   ```bash
+   uv run python scripts/bake_ui_assets.py --write-manifest-only
+   ```
+
+3. **Verificación determinista en CI y build (`< 0.1 s`, 0 GPU / 0 WebGL / 0 navegador):**
+
+   Compara el hash SHA-256 determinista de `ui_graphics/` contra `ui_graphics_sha256` en `frontend/public/assets/ui/bake_manifest.json`:
+
+   ```bash
+   python scripts/bake_ui_assets.py --check
+   ```
+
+> **Estado actual:** el repositorio se entrega con `bake_manifest.json` en modo `manifest_and_icons` (11 iconos SVG exportados desde `ui_graphics/svg_generators/icons.js`). Si modificas cualquier archivo en `ui_graphics/`, regenera `bake_manifest.json` y confirma ambos directorios juntos en Git.
+
+### Fuentes locales offline (SIL OFL 1.1)
+
+Para que la aplicación funcione **100 % offline sin peticiones a CDNs externos**, `frontend/src/styles/fonts.css` declara `@font-face` locales apuntando a `frontend/public/fonts/`:
+
+* `UncialAntiqua-Regular.woff2` (Uncial Antiqua — SIL OFL 1.1)
+* `Almendra-Regular.woff2` (Almendra Regular — SIL OFL 1.1)
+* `Almendra-Bold.woff2` (Almendra Bold — SIL OFL 1.1)
+* `Almendra-Italic.woff2` (Almendra Italic — SIL OFL 1.1)
+
+Consulta también [frontend/public/fonts/README.md](../../frontend/public/fonts/README.md).
+
+---
+
+## 5. Build local y empaquetado (`scripts/build_local.py`)
+
+`scripts/build_local.py` es el único script de empaquetado tanto en desarrollo local como en `.github/workflows/release.yml` (paridad local ↔ CI):
+
+```bash
+# Build completo: valida hash UI + npm run build + zip en dist/ + SHA256SUMS.txt
+uv run python scripts/build_local.py
+
+# Build y despliegue directo en el directorio local del usuario preservando datos
+uv run python scripts/build_local.py --install-local
+```
+
+### Flags disponibles
+
+| Flag | Efecto |
+| :--- | :--- |
+| `--bake` | Ejecuta `scripts/bake_ui_assets.py` antes de validar el hash del manifiesto. |
+| `--skip-frontend` | Omite `npm --prefix frontend run build` si no hubo cambios en `frontend/`. |
+| `--install-local` | Extrae el artefacto en el directorio estándar de instalación del usuario (ver abajo). |
+| `--output-dir <ruta>` | Cambia el directorio de salida del `.zip` y `SHA256SUMS.txt` (por defecto: `dist/`). |
+
+### Qué incluye, qué excluye y qué preserva
+
+* **Incluye:** `pyproject.toml`, `uv.lock`, `README.md`, `src/`, `launcher/`, `manifests/`, `scripts/` y `frontend/dist/`.
+* **Excluye automáticamente:** `ui_graphics/`, `scripts/bake_ui_assets.py`, `tests/`, `.agents/`, `Research/`, `.github/`, `.git/`, `pruebas de diseño UI/`, `dist/` y `__pycache__/*.pyc`.
+* **Puerta de tamaño y hash:** falla si el archivo resultante iguala o supera **80 MiB** (`80 MB` gate) y genera `dist/SHA256SUMS.txt`.
+* **Preservación garantizada en `--install-local`:** nunca sobrescribe ni elimina **`models/`**, **`config.json`** ni **`.venv`** en el directorio de datos gestionado:
+  * **Windows:** `%LOCALAPPDATA%\Alchemix`
+  * **Linux:** `$XDG_DATA_HOME/alchemix` (por defecto `~/.local/share/alchemix`)
+  * **macOS:** `~/Library/Application Support/Alchemix`
+
+---
+
+## 6. Pruebas automatizadas y checks de CI
+
+La suite de pruebas está diseñada para ejecutarse **sin GPU** usando mocks de hardware, backends simulados y validación determinista de contratos:
+
+```bash
+# Ejecutar toda la suite de pruebas (mismo comando que ci.yml)
+python -m unittest discover -s tests -v
+```
+
+### Comprobaciones completas de `.github/workflows/ci.yml`
+
+Antes de abrir un PR o cerrar un hito, asegúrate de que pasan todos los pasos del pipeline de CI:
+
+```bash
+uv lock --check
+python .agents/hooks/check_versions.py
+python scripts/bake_ui_assets.py --check
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy src/ launcher/
+python -m unittest discover -s tests -v
+npm --prefix frontend ci
+npm --prefix frontend run build
+```
+
+> **Release automático (`release.yml`):** al publicar un tag `v*.*.*`, GitHub Actions compila en paralelo `windows-latest` (`x64-windows`), `ubuntu-latest` (`x64-linux`) y `macos-15` (`arm64-macos`) invocando `uv run python scripts/build_local.py --output-dir dist`, consolida `SHA256SUMS.txt` y publica la release.
+
+---
+
+## 7. Convenciones arquitectónicas clave para contribuir
+
+* **Python NO reproduce audio:** `src/alchemix/audio_io/audio.py` solo hace E/S en disco (`soundfile`: validación, metadatos, picos y `WAV` PCM_24). Toda reproducción sincronizada, *Solo/Mute*, pausa mutua y detención global (`AudioTransportCoordinator.stopAll()`) vive en `frontend/src/audio/`.
+* **Política Zero-Idle (ADR-010):** la inferencia corre siempre en un subproceso hijo aislado (`spawn`); en estado *idle* el proceso padre mantiene **0 modelos en VRAM/RAM**.
+* **Modos atómicos e i18n:** los modos viven aislados en `<models_dir>/<mode_id>/` sin compartir archivos entre modos distintos. Todos los textos de usuario se añaden simultáneamente en `frontend/src/i18n/{cat,es,en}.json` manteniendo el orden de selector **`CAT | ES | EN`** y Español (`es`) por defecto.
+* **Licencias y modelos:** solo dependencias open source permisivas/OSI (`SIL OFL 1.1` para fuentes) y modelos públicos sin token (`gated: false`).
+* **Versionado y trazabilidad:** cualquier cambio en `spec/`, `docs/` o `Research/` debe mantener cabecera YAML Frontmatter válida y pasar `python .agents/hooks/check_versions.py`. Nunca modifiques `status` a `approved` ni incrementes `MAJOR`/`MINOR` sin aprobación explícita del usuario.

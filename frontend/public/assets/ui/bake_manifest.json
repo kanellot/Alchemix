@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1.1",
   "bake_mode": "manifest_and_icons",
-  "ui_graphics_sha256": "932466fc91a62309c7645f74208f3833d608cf8e3dbb8f89aecc73928009d76b",
+  "ui_graphics_sha256": "4dd042c8ba62cb4594012b86a9e88193d959302f953b843d1c68d6285fd770f7",
   "source_files": [
     "bake_harness.html",
     "shaders/stone_lighting_pass.glsl",

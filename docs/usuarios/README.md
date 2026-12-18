@@ -6,8 +6,188 @@ applies_to_app: "0.1.x"
 last_updated: "2026-12-18"
 ---
 
-# Guía de Usuario — Alchemix
+# Guía de Usuario — Alchemix (v0.1)
 
-> Documentación orientada a usuarios finales de **Alchemix** (instalación, asistente inicial, uso de tareas, gestión de modos/modelos, idiomas `CAT | ES | EN` y solución de problemas). Mantenida exclusivamente por **Specs Agent**.
+**Alchemix** es una aplicación de escritorio **100 % local y de código abierto** para separar pistas de audio con inteligencia artificial directamente en tu ordenador, sin cuentas, sin tokens y sin subir tus canciones a la nube.
 
-*(Pendiente de poblar conforme avancen los hitos de implementación de la serie `0.1.x`).*
+---
+
+## 1. Qué puedes hacer en Alchemix v0.1
+
+En esta primera versión puedes trabajar con **un archivo de audio original a la vez** y ejecutar cualquiera de estas tres tareas:
+
+* **Extraer Acapella:** aísla la voz principal de la canción.
+* **Conseguir Instrumental:** elimina la voz y conserva la base instrumental limpia (en **Modo Estudio** combina dos modelos de forma secuencial para máxima calidad).
+* **Separar por pistas (Stems):** divide la canción en pistas independientes sincronizadas (**4 pistas** en Modo Ligero; **6 pistas** en Modo Normal y Modo Estudio).
+
+> **Privacidad y recursos:** Alchemix solo descarga los modelos de IA que tú eliges y los mantiene en tu equipo. Mientras no estás procesando audio, **no queda ningún modelo cargado en memoria (VRAM/RAM)**.
+
+---
+
+## 2. Instalación y asistente de primer arranque (`02`)
+
+La aplicación inicial ocupa poco espacio (`< 80 MB`) y prepara el entorno automáticamente en tu equipo. Al abrir Alchemix por primera vez aparece el **Asistente de Primer Arranque**:
+
+1. **Idioma accesible desde el principio:** el idioma por defecto es **Español (`ES`)**. En la cabecera tienes siempre el selector en orden **`CAT | ES | EN`** (*Català*, *Español*, *English*).
+2. **Detección automática de tu equipo:** Alchemix identifica tu sistema operativo (Windows, Linux o macOS), procesador, memoria RAM, tarjeta gráfica (GPU) y VRAM o memoria unificada, asignando automáticamente el mejor motor de inferencia disponible (y mostrando avisos si detecta controladores antiguos o falta de permisos).
+3. **Elección de modo (`Ligero`, `Normal` o `Estudio`):**
+   * Al elegir un modo, Alchemix prepara automáticamente **todos los archivos necesarios para las 3 tareas** (*Acapella*, *Instrumental* y *Stems*), sin necesidad de marcar opciones individuales.
+   * Si un modo supera la capacidad detectada de tu equipo, aparece **deshabilitado (`No disponible`)** con una explicación clara del motivo.
+4. **Confirmación y descarga segura:**
+   * Antes de descargar nada, verás la lista de componentes, la **Descarga total** y el **Espacio libre** disponible en disco.
+   * Al pulsar **`Confirmar e instalar`**, se abre el diálogo de descarga con **barra de progreso de mármol azul** y verificación de integridad **SHA-256**.
+   * Puedes pulsar **`Cancelar descarga`** en cualquier momento: Alchemix borra los archivos parciales sin dejar residuos.
+
+> **Código de colores de las barras de progreso:** la **barra azul** indica siempre **descargas o reparaciones de modelos**; la **barra roja** indica siempre **tareas de extracción de audio**.
+
+---
+
+## 3. Modos disponibles y requisitos de hardware
+
+Cada modo almacena sus propios modelos de forma **atómica e independiente**. Los modos no comparten archivos entre sí: si instalas dos modos, cada uno ocupa su propia carpeta para que puedas borrar cualquier modo de forma limpia y exacta. Por este motivo, Alchemix muestra el tamaño de cada modo por separado y **no muestra un total global de espacio ocupado en disco**.
+
+| Modo | Acapella (1 pista) | Instrumental (1 pista) | Stems (multipista) | Win/Linux VRAM (Mín. / Rec.) | Win/Linux RAM (Mín. / Rec.) | macOS Apple Silicon (Mín. / Rec.) | Tamaño aprox. |
+| :--- | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
+| **Modo Ligero** *(Ultrarrápido)* | `MDX23C InstVoc HQ` | `MDX23C InstVoc HQ` *(compartido dentro del modo)* | `HTDemucs v4` (4 pistas: Voz, Batería, Bajo, Otros) | 0 GB (CPU/iGPU) / ≥ 4 GB | 8 GB / 16 GB | 8 GB / 16 GB | ~600 MB |
+| **Modo Normal** *(Equilibrado)* | `Mel-Band RoFormer Vocals` | `Mel-Band RoFormer Inst` | `HTDemucs 6s` (6 pistas: Voz, Batería, Bajo, Guitarra, Piano, Otros) | 6 GB (GPU dedicada) / 8–10 GB | 8 GB / 16 GB | 16 GB / 16–24 GB | ~1.200 MB |
+| **Modo Estudio** *(Máxima fidelidad)* | `BS-RoFormer Viperx 1297` | Ensemble secuencial (`BS-RoFormer Viperx 1297` + `Mel-Band RoFormer Inst`) | `BS-RoFormer-SW` (6 pistas: Voz, Batería, Bajo, Guitarra, Piano, Otros) | 8 GB (*chunking* en 6s) / ≥ 12 GB | 16 GB / 32 GB | 24 GB / ≥ 32 GB | ~1.275 MB |
+
+**Reglas según tu equipo:**
+
+* **Solo CPU, GPU con < 6 GB VRAM, Mac Intel o macOS < 14:** solo está disponible **Modo Ligero**.
+* **Windows con GPU AMD / DirectX 12 (`directml`):** **Modo Ligero** está siempre disponible y **Modo Normal** se habilita con ≥ 6 GB de VRAM. **Modo Estudio** permanece deshabilitado en `directml` (requiere aceleración nativa CUDA, XPU o ROCm ≥ 8 GB).
+* **GPU dedicada (CUDA / XPU / ROCm) de 6–7,9 GB:** **Modo Ligero** y **Modo Normal** disponibles (**Normal** recomendado).
+* **GPU dedicada (CUDA / XPU / ROCm) de 8–11,9 GB:** los 3 modos disponibles (**Normal** recomendado; **Estudio** activa *chunking* automático en Stems 6s).
+* **GPU dedicada ≥ 12 GB o Apple Silicon ≥ 32 GB:** los 3 modos disponibles (**Estudio** recomendado).
+
+---
+
+## 4. Cargar una canción
+
+En la vista principal (**`Archivo Original`**):
+
+1. **Arrastra y suelta** un archivo de audio sobre la zona de carga o pulsa **`+ Cargar archivo`** para abrir el selector del sistema.
+2. **Formatos obligatorios:** **`WAV`**, **`FLAC`** y **`MP3`**. También se admiten los formatos nativos adicionales **`OGG`** y **`AIFF` / `AIF`**.
+3. Una vez cargado, verás la **forma de onda** completa y los controles del reproductor:
+   * **Reproducir / Pausar** con contador de tiempo (`actual / total`).
+   * **Clic en cualquier punto de la onda** para saltar al instante exacto.
+   * **Control de volumen** general.
+
+Si intentas cargar un archivo dañado o de un formato no admitido, aparecerá un aviso sin afectar a la canción que tuvieras cargada antes.
+
+---
+
+## 5. Extraer Acapella, Instrumental o Stems
+
+Con una canción cargada, pulsa el botón principal centrado (su etiqueta cambia según el idioma activo):
+
+* Español (`ES`): **`✦ DALE VA`**
+* Catalán (`CAT`): **`✦ FOT-LI`**
+* Inglés (`EN`): **`✦ JUST DO IT`**
+
+Qué ocurre al pulsarlo:
+
+* **Si no tienes ningún modo instalado:** Alchemix te lleva directamente a **Gestión de Modos y Modelos** con un aviso indicando que debes descargar al menos un modo para procesar audio.
+* **Si al modo activo le falta algún archivo o está dañado:** se muestra un aviso para ir a Gestión de Modos y pulsar **`Reparar`**.
+* **Si el modo activo está listo:** se abre el diálogo de extracción con las 3 opciones siempre habilitadas (**Extraer Acapella**, **Conseguir Instrumental** y **Separar por pistas (Stems)**). Elige una y pulsa **`Iniciar extracción`**.
+
+Durante el proceso verás el diálogo con la **barra de progreso de mármol rojo** y la fase actual (*Preparando audio*, *Ejecutando separación de pistas*, *Guardando archivos WAV en destino*). Si pulsas **`Cancelar tarea`**, el subproceso se detiene al instante y **se eliminan todos los archivos temporales sin dejar residuos**.
+
+---
+
+## 6. Reproductor multipista y comportamiento del audio
+
+Cuando la tarea termina, el resultado aparece en la zona inferior de la vista principal (siempre muestra **únicamente el resultado de la última tarea ejecutada**; al cargar otra canción o lanzar una nueva tarea, el resultado anterior desaparece de la pantalla):
+
+* **Acapella o Instrumental (1 pista):** forma de onda completa con reproducción, salto por clic y volumen.
+* **Stems (4 o 6 pistas sincronizadas):** todas las pistas se reproducen en perfecta sincronía con el mismo punto de inicio. Cuando hay **6 o más pistas** y no caben verticalmente, se activa un **desplazamiento (*scroll*) vertical interno** con el mismo estilo de piedra tallada de la interfaz.
+* **Controles por pista:**
+  * **`S` (Solo):** escucha únicamente la pista (o pistas) marcada(s) en Solo.
+  * **`M` (Silenciar / Mute):** silencia esa pista mientras siguen sonando las demás.
+  * Los cambios de Solo/Mute aplican una transición suave para evitar chasquidos.
+* **Pausa mutua entre reproductores:** el reproductor del **Archivo Original** y el de **Resultados** nunca suenan a la vez. Al pulsar *Reproducir* en uno, el otro se pausa automáticamente.
+* **Detención automática global (`stopAll()`):** el audio solo suena mientras estás en la vista principal usando los controles de reproducción. Cualquier otra acción o cambio de vista (pulsar el botón principal, abrir un diálogo, ir a **Modelos y espacio** o **Ajustes**, cambiar el idioma, cargar otra canción o iniciar una tarea) **detiene inmediatamente toda reproducción activa**.
+
+---
+
+## 7. Guardado automático y organización de archivos
+
+Alchemix guarda automáticamente los resultados en tu disco en formato **`WAV` PCM 24-bit (44.1 kHz)** sin pasos extra.
+
+Debajo del panel de resultados tienes siempre visible la barra **`Carpeta de guardado:`** junto al botón **`Abrir carpeta`**:
+
+* Antes de procesar una canción (o sin resultado activo), muestra tu **carpeta de salida configurada** (o la ruta por defecto).
+* Tras completar una tarea, muestra la **subcarpeta concreta generada** para ese resultado.
+
+**Rutas por defecto según el sistema operativo:**
+
+* **Windows:** `%USERPROFILE%\Music\Alchemix`
+* **Linux:** `~/Music/Alchemix`
+* **macOS:** `~/Music/Alchemix`
+
+**Estructura de carpetas y nombres (sin sobrescritura):**
+
+* `<nombre_cancion>_acapella/<nombre_cancion>_acapella.wav`
+* `<nombre_cancion>_instrumental/<nombre_cancion>_instrumental.wav`
+* `<nombre_cancion>_stems/<nombre_cancion>_stems_<pista>.wav` (p. ej. `vocals`, `drums`, `bass`, `guitar`, `piano`, `other`)
+
+Si repites la misma tarea sobre una canción con el mismo nombre, Alchemix **nunca sobrescribe** archivos anteriores: añade un sufijo numérico automático (`_1`, `_2`, `_3`…).
+
+---
+
+## 8. Gestión de Modos y Modelos (`05`)
+
+Pulsa **`Modelos y espacio`** en la cabecera para administrar tus modos instalados:
+
+* **Tarjetas (pergaminos) de modo:** muestran los modelos asignados a *Acapella*, *Instrumental* y *Stems* en cada nivel. **Los modos que no están descargados muestran un candado** y no se pueden activar hasta descargarlos desde la tabla inferior.
+* **Tabla de acciones por modo:** muestra el tamaño individual de cada modo, su estado (`Activo e instalado`, `Instalado`, `Incompleto`, `No instalado`) y sus acciones directas:
+  * **`↓ Descargar`:** descarga de forma atómica ese modo (con la barra de progreso azul) **sin tocar ni borrar otros modos ya instalados**. No existe ninguna pregunta automática de «conservar vs. eliminar modo anterior».
+  * **`Reparar`:** aparece cuando falta algún archivo o no supera la verificación SHA-256; redescarga solo los archivos dañados o ausentes de ese modo.
+  * **`Eliminar`:** borra por completo la carpeta de ese modo y libera exactamente el espacio que ocupaba. Puedes eliminar **cualquier modo instalado, incluido el modo activo o el último modo instalado**:
+    * Si borras el modo activo y quedan otros, Alchemix activa automáticamente otro modo instalado disponible.
+    * Si borras todos los modos, podrás volver a descargar uno en cualquier momento antes de tu próxima extracción.
+* **Barra inferior:** indica el **Motor de inferencia** activo en tu equipo y si cuenta con aceleración por hardware o está ejecutándose en CPU.
+
+---
+
+## 9. Ajustes (`06`)
+
+Pulsa **`Ajustes`** en la cabecera para cambiar:
+
+* **Carpeta de resultados:** pulsa **`Cambiar carpeta`** para elegir dónde se guardarán automáticamente tus nuevas extracciones.
+* **Almacenamiento de modelos (gestionado):** en v0.1 los modelos se guardan automáticamente en la carpeta estándar gestionada por la aplicación según tu sistema operativo (no es configurable manualmente):
+  * **Windows:** `%LOCALAPPDATA%\Alchemix\`
+  * **Linux:** `~/.local/share/alchemix/`
+  * **macOS:** `~/Library/Application Support/Alchemix/`
+* **Idioma de la interfaz:** selector **`CAT | ES | EN`**. El cambio se aplica al instante sin reiniciar y se guarda para futuros arranques.
+
+---
+
+## 10. Solución de problemas y alertas (`07`)
+
+### Avisos y errores frecuentes
+
+| Alerta en pantalla | Qué significa | Cómo solucionarlo |
+| :--- | :--- | :--- |
+| **Sin conexión a internet** | No hay acceso para descargar modelos desde internet. | Comprueba tu conexión y pulsa **`Reintentar`**. Tus modelos ya descargados siguen funcionando con normalidad en local. |
+| **Recurso de modelo inaccesible** | El servidor remoto devolvió un error (404/403/5xx) al descargar un asset. | Espera unos minutos y reintenta, o revisa si un firewall o proxy bloquea la descarga. |
+| **Error de integridad (SHA-256)** | Un archivo descargado no coincidía con su firma SHA-256 y se descartó automáticamente. | Reintenta la descarga desde **Modelos y espacio** (`↓ Descargar` o **`Reparar`**). |
+| **Espacio insuficiente en disco** | No hay espacio libre suficiente para completar la descarga (`≥ 1,5×` el tamaño pendiente) o la extracción (`≥ 2,0×` el tamaño estimado de salida). | Libera espacio, elimina un modo que no uses en **`Gestionar espacio`** o cambia la carpeta de resultados en **Ajustes**. |
+| **Archivo de audio no válido** | El archivo está dañado, truncado o en un formato no soportado. | Pulsa **`Elegir otro archivo`** y usa `WAV`, `FLAC`, `MP3`, `OGG` o `AIFF`. |
+| **Sin modo instalado** | Intentaste extraer audio sin ningún modo descargado. | Ve a **`Ir a Modelos`** y descarga un modo compatible con tu equipo. |
+| **Modo incompleto** | Falta algún archivo del modo activo o está corrupto. | Pulsa **`Reparar modo`** en **Modelos y espacio**. |
+| **Memoria insuficiente durante la extracción** | La GPU o la RAM se quedaron sin memoria durante el procesamiento. | Cierra otras aplicaciones pesadas (navegadores, juegos, editores) o cambia a un modo más ligero (**Normal** o **Ligero**). |
+
+### Problemas específicos de controladores y aceleración GPU
+
+* **Controlador NVIDIA desactualizado (`< 550`)** (`WARN_NVIDIA_DRIVER_OUTDATED`):
+  * Alchemix requiere controladores NVIDIA de la rama **550 o superior** para la aceleración `CUDA` óptima.
+  * **Solución:** actualiza tus drivers desde la web oficial de NVIDIA (o el gestor de paquetes de tu distribución en Linux). Mientras tanto, en Windows puedes usar `directml` o `cpu`, y en Linux `cpu`.
+* **Linux AMD sin permisos en `/dev/kfd`** (`WARN_LINUX_KFD_PERMISSIONS`):
+  * Tu usuario no tiene permisos de lectura/escritura sobre `/dev/kfd`, por lo que Alchemix degrada automáticamente a **CPU** (solo **Modo Ligero**).
+  * **Solución:** añade tu usuario a los grupos `render` y `video`, cierra sesión y vuelve a entrar (o reinicia):
+    ```bash
+    sudo usermod -aG render,video $USER
+    ```
+
+> **Cierres inesperados:** si el ordenador se apaga o la aplicación se cierra de forma abrupta durante una tarea o descarga, Alchemix limpia automáticamente los restos temporales (`.tmp_*` en la carpeta de resultados y `*.part` en la carpeta de modelos) en el siguiente arranque.

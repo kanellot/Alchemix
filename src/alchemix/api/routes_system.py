@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import subprocess
 import sys
@@ -66,24 +67,31 @@ def build_system_router(state: AppState) -> Any:
                     "details": {"message": str(exc)},
                 },
             ) from exc
-        return updated.to_dict()
+        payload = updated.to_dict()
+        payload["models_dir"] = str(state.models_dir)
+        return payload
 
     @router.post("/select-folder")
     async def select_folder() -> dict[str, str | None]:
         window = state.window
         if window is None:
             return {"path": None}
-        try:
+
+        def _pick_folder() -> str | None:
             import webview
 
             selected = window.create_file_dialog(webview.FOLDER_DIALOG)
             if isinstance(selected, (list, tuple)) and selected:
-                return {"path": str(selected[0])}
+                return str(selected[0])
             if isinstance(selected, str) and selected:
-                return {"path": selected}
+                return selected
+            return None
+
+        try:
+            selected_path = await asyncio.to_thread(_pick_folder)
+            return {"path": selected_path}
         except Exception:
             return {"path": None}
-        return {"path": None}
 
     @router.post("/open-folder", status_code=204)
     async def open_folder(body: OpenFolderRequest) -> Response:

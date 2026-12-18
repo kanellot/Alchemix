@@ -14,6 +14,7 @@ def build_jobs_router(state: AppState) -> Any:
     from pydantic import BaseModel
 
     router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"])
+    track_cache: dict[tuple[str, str], Any] = {}
 
     class CreateJobRequest(BaseModel):
         audio_id: str
@@ -41,7 +42,11 @@ def build_jobs_router(state: AppState) -> Any:
         if record.status == "completed" and record.output_files:
             enriched_tracks: list[dict[str, Any]] = []
             for stem, file_path in record.output_files.items():
-                track_rec = state.audio_service.register_result_track(file_path)
+                cache_key = (job_id, file_path)
+                track_rec = track_cache.get(cache_key)
+                if track_rec is None:
+                    track_rec = state.audio_service.register_result_track(file_path)
+                    track_cache[cache_key] = track_rec
                 enriched_tracks.append(
                     {
                         "stem": stem,

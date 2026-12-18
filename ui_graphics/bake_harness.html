@@ -161,15 +161,18 @@
           stage.innerHTML = "";
 
           const stoneSpecs = [
-            { name: "stone_bg_tile", width: 512, height: 512, elemType: 0.0, seedOffset: 0.0 },
-            { name: "stone_panel_frame", width: 256, height: 256, elemType: 2.0, seedOffset: 1.2 },
-            { name: "stone_sunken_bar", width: 512, height: 96, elemType: 11.0, seedOffset: 2.4 },
-            { name: "stone_recessed_well", width: 256, height: 128, elemType: 3.0, seedOffset: 3.1 },
-            { name: "stone_btn_normal", width: 220, height: 64, elemType: 4.0, seedOffset: 4.0 },
-            { name: "stone_btn_pressed", width: 220, height: 64, elemType: 4.0, seedOffset: 4.0, press: 1.0 },
-            { name: "stone_btn_ornate", width: 280, height: 84, elemType: 5.0, seedOffset: 5.3 },
-            { name: "stone_plaque", width: 240, height: 72, elemType: 6.0, seedOffset: 6.1 },
-            { name: "stone_medallion", width: 88, height: 88, elemType: 7.0, seedOffset: 7.0 },
+            { name: "stone_bg_tile.webp", width: 512, height: 512, elemType: 0.0, seedOffset: 0.0 },
+            { name: "panel_9s.png", width: 256, height: 256, elemType: 2.0, seedOffset: 1.2 },
+            { name: "sunken_9s.png", width: 512, height: 96, elemType: 11.0, seedOffset: 2.4 },
+            { name: "recessed_9s.png", width: 256, height: 128, elemType: 3.0, seedOffset: 3.1 },
+            { name: "modal_slab_9s.png", width: 320, height: 240, elemType: 0.0, seedOffset: 3.7, isModal: 1.0 },
+            { name: "btn_normal_9s.png", width: 220, height: 64, elemType: 4.0, seedOffset: 4.0 },
+            { name: "btn_pressed_9s.png", width: 220, height: 64, elemType: 4.0, seedOffset: 4.0, press: 1.0 },
+            { name: "btn_ornate_9s.png", width: 280, height: 84, elemType: 5.0, seedOffset: 5.3 },
+            { name: "btn_ornate_pressed_9s.png", width: 280, height: 84, elemType: 5.0, seedOffset: 5.3, press: 1.0 },
+            { name: "scrollbar_9s.png", width: 48, height: 128, elemType: 6.0, seedOffset: 6.1 },
+            { name: "medallion_normal.png", width: 88, height: 88, elemType: 7.0, seedOffset: 7.0 },
+            { name: "medallion_pressed.png", width: 88, height: 88, elemType: 7.0, seedOffset: 7.0, press: 1.0 },
           ];
 
           for (const spec of stoneSpecs) {
@@ -178,11 +181,9 @@
           }
 
           const svgAssets = [
-            { name: "parchment_card", html: buildParchmentSVG({ idx: 0, isRow: false }) },
-            { name: "parchment_card_selected", html: buildParchmentSVG({ idx: 1, isRow: false, selected: true }) },
-            { name: "parchment_row", html: buildParchmentSVG({ idx: 2, isRow: true }) },
-            { name: "marble_red", html: buildMarbleSVG("red", { width: 512, height: 48 }) },
-            { name: "marble_blue", html: buildMarbleSVG("blue", { width: 512, height: 48 }) },
+            { name: "parchment_card_9s.png", html: buildParchmentSVG({ idx: 0, isRow: false }) },
+            { name: "marble_red_tile.webp", html: buildMarbleSVG("red", { width: 512, height: 48 }) },
+            { name: "marble_blue_tile.webp", html: buildMarbleSVG("blue", { width: 512, height: 48 }) },
           ];
 
           for (const item of svgAssets) {
