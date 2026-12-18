@@ -1,0 +1,102 @@
+"""Desktop launcher: startup hygiene, FastAPI on 127.0.0.1:0, and pywebview window."""
+
+from __future__ import annotations
+
+import os
+import socket
+import threading
+import time
+from pathlib import Path
+
+from alchemix.api.server import AppState, create_app
+from alchemix.core.config import ConfigManager, get_models_dir
+from alchemix.core.jobs import cleanup_tmp_jobs
+from alchemix.installer.downloader import cleanup_part_files
+
+HOST = "127.0.0.1"
+WINDOW_TITLE = "Alchemix"
+
+
+def run_startup_hygiene(output_dir: Path, models_dir: Path) -> tuple[int, int]:
+    """Remove orphaned .tmp_* job folders and *.part model downloads on startup."""
+    removed_tmp = cleanup_tmp_jobs(output_dir)
+    removed_part = cleanup_part_files(models_dir)
+    return removed_tmp, removed_part
+
+
+def _allocate_ephemeral_port(host: str = HOST) -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind((host, 0))
+        return int(sock.getsockname()[1])
+
+
+def _wait_for_server(host: str, port: int, timeout: float = 5.0) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            with socket.create_connection((host, port), timeout=0.2):
+                return
+        except OSError:
+            time.sleep(0.05)
+
+
+def main() -> None:
+    """Launch the local FastAPI backend and wrap it in a native pywebview window."""
+    import uvicorn
+    import webview
+
+    config_manager = ConfigManager()
+    config = config_manager.load()
+    models_dir = get_models_dir()
+
+    run_startup_hygiene(Path(config.output_dir), models_dir)
+
+    state = AppState(config_manager=config_manager, models_dir=models_dir)
+    app = create_app(state)
+    port = _allocate_ephemeral_port(HOST)
+
+    uv_config = uvicorn.Config(
+        app,
+        host=HOST,
+        port=port,
+        log_level="warning",
+    )
+    server = uvicorn.Server(uv_config)
+    server_thread = threading.Thread(target=server.run, daemon=True)
+    server_thread.start()
+    _wait_for_server(HOST, port)
+
+    dev_url = os.environ.get("ALCHEMIX_DEV_URL")
+    base_url = dev_url.rstrip("/") if dev_url else f"http://{HOST}:{port}"
+    target_url = f"{base_url}?token={state.session_token}"
+
+    window = webview.create_window(
+        WINDOW_TITLE,
+        url=target_url,
+        width=config.ui_preferences.window_width,
+        height=config.ui_preferences.window_height,
+    )
+    state.window = window
+
+    def _on_closed() -> None:
+        state.cancel_all_operations()
+        server.should_exit = True
+
+    window.events.closed += _on_closed
+    webview.start(debug=bool(dev_url))
+
+    state.cancel_all_operations()
+    server.should_exit = True
+    server_thread.join(timeout=2.0)
+
+
+if __name__ == "__main__":
+    main()
+
+
+__all__ = [
+    "HOST",
+    "WINDOW_TITLE",
+    "main",
+    "run_startup_hygiene",
+]

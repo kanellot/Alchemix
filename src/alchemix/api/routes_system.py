@@ -1,0 +1,94 @@
+"""System endpoints: hardware detection, config CRUD, and OS folder dialogs."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+from alchemix.api.server import AppState
+
+
+def _open_folder_in_os(path: Path) -> None:
+    target = Path(path)
+    target.mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32":
+        os.startfile(str(target))  # type: ignore[attr-defined]
+    elif sys.platform == "darwin":
+        subprocess.Popen(["open", str(target)])
+    else:
+        subprocess.Popen(["xdg-open", str(target)])
+
+
+def build_system_router(state: AppState) -> Any:
+    """Create the /api/v1/system APIRouter."""
+    from fastapi import APIRouter, HTTPException, Response
+    from pydantic import BaseModel
+
+    router = APIRouter(prefix="/api/v1/system", tags=["system"])
+
+    class ConfigPatch(BaseModel):
+        language: str | None = None
+        output_dir: str | None = None
+        onboarding_completed: bool | None = None
+        active_backend: str | None = None
+        ui_preferences: dict[str, Any] | None = None
+
+    class OpenFolderRequest(BaseModel):
+        path: str
+
+    @router.get("/hardware")
+    async def get_hardware() -> dict[str, Any]:
+        from launcher.detect_hardware import detect_hardware
+
+        profile = detect_hardware()
+        return profile.to_dict()
+
+    @router.get("/config")
+    async def get_config() -> dict[str, Any]:
+        return state.config_manager.load().to_dict()
+
+    @router.patch("/config")
+    async def patch_config(body: ConfigPatch) -> dict[str, Any]:
+        changes = body.model_dump(exclude_none=True)
+        try:
+            updated = state.config_manager.update(**changes)
+        except (KeyError, ValueError, TypeError) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error_code": "ERR_INVALID_CONFIG",
+                    "i18n_key": "errors.invalid_config",
+                    "details": {"message": str(exc)},
+                },
+            ) from exc
+        return updated.to_dict()
+
+    @router.post("/select-folder")
+    async def select_folder() -> dict[str, str | None]:
+        window = state.window
+        if window is None:
+            return {"path": None}
+        try:
+            import webview
+
+            selected = window.create_file_dialog(webview.FOLDER_DIALOG)
+            if isinstance(selected, (list, tuple)) and selected:
+                return {"path": str(selected[0])}
+            if isinstance(selected, str) and selected:
+                return {"path": selected}
+        except Exception:
+            return {"path": None}
+        return {"path": None}
+
+    @router.post("/open-folder", status_code=204)
+    async def open_folder(body: OpenFolderRequest) -> Response:
+        _open_folder_in_os(Path(body.path))
+        return Response(status_code=204)
+
+    return router
+
+
+__all__ = ["build_system_router"]
