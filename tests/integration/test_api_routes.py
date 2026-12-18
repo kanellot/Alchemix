@@ -92,3 +92,57 @@ class TestFastApiJsonRouting(unittest.TestCase):
             ):
                 op = openapi["paths"][path][method]
                 self.assertIn("requestBody", op, f"Missing requestBody on {method.upper()} {path}")
+
+    def test_websocket_delivers_download_progress_and_completed(self) -> None:
+        import threading
+        import time
+
+        from fastapi.testclient import TestClient
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            state = AppState(
+                config_manager=ConfigManager(config_path=tmp_path / "config.json"),
+                manifest=load_manifest(),
+                models_dir=tmp_path / "models",
+            )
+            client = TestClient(create_app(state))
+
+            with client.websocket_connect(f"/ws/events?token={state.session_token}") as ws:
+                def _publish() -> None:
+                    time.sleep(0.05)
+                    state.event_hub.publish(
+                        "download.progress",
+                        {
+                            "download_id": "dl-1",
+                            "mode": "studio",
+                            "stage": "downloading",
+                            "bytes_downloaded": 512,
+                            "total_bytes": 1024,
+                            "speed_bps": 256,
+                            "eta_sec": 2,
+                        },
+                    )
+                    state.event_hub.publish(
+                        "download.completed",
+                        {
+                            "download_id": "dl-1",
+                            "mode": "studio",
+                            "stage": "completed",
+                            "bytes_downloaded": 1024,
+                            "total_bytes": 1024,
+                            "speed_bps": 512,
+                            "eta_sec": 0,
+                        },
+                    )
+
+                worker = threading.Thread(target=_publish)
+                worker.start()
+                ev1 = ws.receive_json()
+                ev2 = ws.receive_json()
+                worker.join(timeout=2.0)
+
+            self.assertEqual(ev1["type"], "download.progress")
+            self.assertEqual(ev1["data"]["download_id"], "dl-1")
+            self.assertEqual(ev2["type"], "download.completed")
+            self.assertEqual(ev2["data"]["bytes_downloaded"], 1024)

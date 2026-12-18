@@ -115,6 +115,8 @@ let activeWorkspaceHandle: MainWorkspaceHandle | null = null;
 let activeJobModal: TaskProgressModalHandle | null = null;
 let activeDownloadModal: DownloadProgressModalHandle | null = null;
 let volumePersistTimer: number | null = null;
+const pendingWsEvents: WsEvent[] = [];
+const MAX_PENDING_WS_EVENTS = 64;
 
 function toApiErrorPayload(err: unknown): ApiErrorPayload {
   if (err instanceof ApiRequestError) {
@@ -302,6 +304,7 @@ async function startExtractionJob(task: TaskType): Promise<void> {
   try {
     const { job_id } = await api.createJob(state.originalAudio.audio_id, task);
     setModal({ kind: "job-progress", jobId: job_id, task, mode: activeMode });
+    replayPendingWsEvents();
   } catch (err) {
     const payload = toApiErrorPayload(err);
     if (payload.error_code === "ERR_NO_MODE_INSTALLED") {
@@ -335,6 +338,27 @@ async function startModeDownload(
       });
       return;
     }
+    if (plan.assets_to_download.length === 0) {
+      if (opts.fromOnboarding) {
+        try {
+          await api.patchConfig({
+            onboarding_completed: true,
+            active_backend: state.hardware?.recommended_backend,
+          });
+        } catch {
+          // Proceed after activating/refreshing the already-installed mode.
+        }
+      }
+      try {
+        await api.activateMode(mode);
+      } catch {
+        // Ignore if already active.
+      }
+      await refreshBackendState();
+      state.zeroModesBanner = false;
+      navigate(opts.fromOnboarding ? "workspace" : state.route);
+      return;
+    }
     const resp = opts.isRepair ? await api.repairMode(mode) : await api.startDownload(mode);
     setModal({
       kind: "download-progress",
@@ -343,6 +367,7 @@ async function startModeDownload(
       isRepair: opts.isRepair,
       fromOnboarding: opts.fromOnboarding,
     });
+    replayPendingWsEvents();
   } catch (err) {
     showError(toApiErrorPayload(err), {
       retryAction: () => {
@@ -483,6 +508,33 @@ async function handleWsEvent(event: WsEvent): Promise<void> {
       } else {
         renderView();
       }
+      return;
+    }
+  }
+
+  // Buffer early events so fast downloads/jobs finishing before setModal() are not lost.
+  pendingWsEvents.push(event);
+  if (pendingWsEvents.length > MAX_PENDING_WS_EVENTS) {
+    pendingWsEvents.shift();
+  }
+}
+
+function replayPendingWsEvents(): void {
+  if (pendingWsEvents.length === 0) return;
+  const snapshot = pendingWsEvents.splice(0, pendingWsEvents.length);
+  for (const ev of snapshot) {
+    const matchesJob =
+      state.modal.kind === "job-progress" &&
+      ev.type.startsWith("job.") &&
+      "job_id" in ev.data &&
+      ev.data.job_id === state.modal.jobId;
+    const matchesDownload =
+      state.modal.kind === "download-progress" &&
+      ev.type.startsWith("download.") &&
+      "download_id" in ev.data &&
+      ev.data.download_id === state.modal.downloadId;
+    if (matchesJob || matchesDownload) {
+      void handleWsEvent(ev);
     }
   }
 }
@@ -797,7 +849,33 @@ async function bootstrap(): Promise<void> {
     setLanguage(normalizeLanguage(config.language ?? DEFAULT_LANGUAGE));
     coordinator.setVolume(config.ui_preferences.volume);
 
-    if (!config.onboarding_completed) {
+    const installedMode = catalog.modes.find((m) => m.status === "installed");
+    if (installedMode) {
+      const needsConfigSync =
+        !config.onboarding_completed ||
+        !config.active_backend ||
+        config.active_mode === null;
+      if (needsConfigSync) {
+        try {
+          if (
+            config.active_mode === null ||
+            !catalog.modes.some((m) => m.mode === config.active_mode && m.status === "installed")
+          ) {
+            await api.activateMode(installedMode.mode);
+          }
+          await api.patchConfig({
+            onboarding_completed: true,
+            active_backend: config.active_backend ?? hardware.recommended_backend,
+          });
+          await refreshBackendState();
+        } catch {
+          // Still proceed straight to workspace when a mode is installed on disk.
+        }
+      }
+      state.zeroModesBanner = false;
+      state.route = "workspace";
+      renderView();
+    } else if (!config.onboarding_completed) {
       state.onboardingMode = hardware.recommended_mode;
       state.route = "onboarding";
       await refreshOnboardingPlan(state.onboardingMode, false);

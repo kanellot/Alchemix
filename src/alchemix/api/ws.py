@@ -8,6 +8,12 @@ import threading
 from collections.abc import Callable
 from typing import Any
 
+try:
+    from fastapi import WebSocket, WebSocketDisconnect
+except ImportError:  # pragma: no cover - optional for bare-stdlib unit tests
+    WebSocket = Any  # type: ignore[assignment,misc]
+    WebSocketDisconnect = Exception  # type: ignore[assignment,misc]
+
 WS_EVENT_TYPES: frozenset[str] = frozenset(
     {
         "download.progress",
@@ -93,7 +99,6 @@ class EventHub:
 
 def register_ws_routes(app: Any, state: Any) -> None:
     """Attach the /ws/events WebSocket endpoint onto a FastAPI app."""
-    from fastapi import WebSocket, WebSocketDisconnect
 
     @app.websocket("/ws/events")
     async def ws_events(websocket: WebSocket) -> None:
