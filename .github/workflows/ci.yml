@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Lint, Typecheck, Traceability, UI Hash, Tests & Frontend Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Validate uv.lock
+        run: uv lock --check
+
+      - name: Validate versioning and YAML frontmatter
+        run: python .agents/hooks/check_versions.py
+
+      - name: Validate prebaked UI assets hash (no GPU/WebGL)
+        run: python scripts/bake_ui_assets.py --check
+
+      - name: Install Python dev dependencies
+        run: uv sync --extra cpu --dev --frozen
+
+      - name: Ruff lint
+        run: uv run ruff check .
+
+      - name: Ruff format check
+        run: uv run ruff format --check .
+
+      - name: Mypy strict typecheck
+        run: uv run mypy src/ launcher/
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Build frontend bundle
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build

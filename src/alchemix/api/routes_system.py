@@ -48,7 +48,9 @@ def build_system_router(state: AppState) -> Any:
 
     @router.get("/config")
     async def get_config() -> dict[str, Any]:
-        return state.config_manager.load().to_dict()
+        payload = state.config_manager.load().to_dict()
+        payload["models_dir"] = str(state.models_dir)
+        return payload
 
     @router.patch("/config")
     async def patch_config(body: ConfigPatch) -> dict[str, Any]:

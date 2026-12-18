@@ -323,10 +323,20 @@ export const api = {
     });
   },
 
-  getPeaks(audioId: string): Promise<{ audio_id: string; peaks: number[]; duration_sec: number }> {
-    return request<{ audio_id: string; peaks: number[]; duration_sec: number }>(
-      `/api/v1/audio/${encodeURIComponent(audioId)}/peaks`,
-    );
+  async getPeaks(
+    audioId: string,
+  ): Promise<{ audio_id: string; peaks: number[]; duration_sec: number }> {
+    const raw = await request<{
+      audio_id?: string;
+      peaks?: number[];
+      points?: number[];
+      duration_sec: number;
+    }>(`/api/v1/audio/${encodeURIComponent(audioId)}/peaks`);
+    return {
+      audio_id: raw.audio_id ?? audioId,
+      peaks: raw.points ?? raw.peaks ?? [],
+      duration_sec: raw.duration_sec,
+    };
   },
 
   audioStreamUrl(audioId: string): string {

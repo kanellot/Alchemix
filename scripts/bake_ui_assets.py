@@ -15,10 +15,13 @@ Modes:
 from __future__ import annotations
 
 import argparse
+import functools
 import hashlib
+import http.server
 import json
 import re
 import sys
+import threading
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -82,7 +85,8 @@ def export_svg_icons(
         svg_body = match.group(3).replace("${SVG_NS}", svg_ns).strip() + "\n"
         out_path = icons_dir / f"{icon_name}.svg"
         out_path.write_text(svg_body, encoding="utf-8", newline="\n")
-        exported.append(out_path.relative_to(OUTPUT_UI_DIR).as_posix())
+        base_dir = icons_dir.parent
+        exported.append(out_path.relative_to(base_dir).as_posix())
     return sorted(exported)
 
 
@@ -181,17 +185,32 @@ def run_full_bake() -> int:
         return 1
 
     OUTPUT_UI_DIR.mkdir(parents=True, exist_ok=True)
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        page = browser.new_page(viewport={"width": 1280, "height": 900})
-        page.goto(harness_path.as_uri(), wait_until="networkidle")
-        asset_names: list[str] = page.evaluate("window.__ALCHEMIX_BAKE__.renderAll()")
-        for name in asset_names:
-            locator = page.locator(f'[data-asset="{name}"]')
-            out_png = OUTPUT_UI_DIR / f"{name}.png"
-            locator.screenshot(path=str(out_png), omit_background=True)
-            baked_assets.append(out_png.relative_to(OUTPUT_UI_DIR).as_posix())
-        browser.close()
+    handler = functools.partial(
+        http.server.SimpleHTTPRequestHandler,
+        directory=str(UI_GRAPHICS_DIR),
+    )
+    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = httpd.server_address[1]
+    server_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    server_thread.start()
+    harness_url = f"http://127.0.0.1:{port}/bake_harness.html"
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.goto(harness_url, wait_until="networkidle")
+            asset_names: list[str] = page.evaluate("window.__ALCHEMIX_BAKE__.renderAll()")
+            for name in asset_names:
+                locator = page.locator(f'[data-asset="{name}"]')
+                out_png = OUTPUT_UI_DIR / f"{name}.png"
+                locator.screenshot(path=str(out_png), omit_background=True)
+                baked_assets.append(out_png.relative_to(OUTPUT_UI_DIR).as_posix())
+            browser.close()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        server_thread.join(timeout=2.0)
 
     write_manifest(source_hash, source_files, baked_assets, mode="full_playwright_bake")
     print(
