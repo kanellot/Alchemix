@@ -91,7 +91,13 @@ class PyTorchBackend:
         try:
             from audio_separator.separator import Separator
 
-            separator = Separator(
+            class _SoundfileSeparator(Separator):  # type: ignore[misc]
+                """Skip external ffmpeg probe; Alchemix decodes and writes WAV via soundfile."""
+
+                def check_ffmpeg_installed(self) -> None:
+                    return None
+
+            separator = _SoundfileSeparator(
                 model_file_dir=str(spec.local_path.parent),
                 sample_rate=spec.sample_rate,
                 output_format="WAV",
