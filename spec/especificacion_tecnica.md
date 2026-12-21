@@ -10,7 +10,7 @@ last_updated: "2026-12-18"
 
 # Especificación Técnica — Alchemix (v0.1.1)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`), [arquitectura_software.md](file:///c:/Users/kanel/kAduio_Studio/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/kAduio_Studio/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.1`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/kAduio_Studio/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.1`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
 
 ---
 
@@ -25,7 +25,7 @@ last_updated: "2026-12-18"
 3. **Plano de Control y Servicios (`src/alchemix/`):** Servidor local **FastAPI** enlazado exclusivamente a `127.0.0.1` en puerto efímero con autenticación por token de sesión por arranque. Orquesta configuración (`config.json`), catálogo (`models_manifest.json`), descargas transaccionales, decodificación/picos de audio (`soundfile`) y ciclo de vida de trabajos.
 4. **Plano de Cómputo Aislado (Subproceso de Inferencia — Política Zero-Idle):** Cada tarea de separación de audio (**Acapella**, **Instrumental**, **Stems**) se ejecuta en un **subproceso hijo aislado** (`spawn`) que carga el modelo bajo demanda desde caché local, invoca el `InferenceRouter` (`PyTorch`, `ONNX Runtime`, `Apple MLX`, `OpenVINO`, ADR-004), escribe en `.tmp_<job_id>/` y garantiza cancelación instantánea con 0 residuos (ADR-008) y liberación del 100 % de VRAM/RAM al terminar (ADR-010).
 
-> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](file:///c:/Users/kanel/kAduio_Studio/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`).
+> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`).
 
 ```mermaid
 flowchart TD
@@ -172,7 +172,7 @@ Alchemix/
 
 ### 2.1. Módulo 1: Gestión de Motores de Inferencia y Ejecución de Tareas
 
-**Responsabilidad:** Abstraer los 4 motores de inferencia open source (ADR-004), ejecutar los pipelines de **Acapella**, **Instrumental** y **Stems** en subproceso aislado bajo política **Zero-Idle** (ADR-010, [arquitectura_software.md](file:///c:/Users/kanel/kAduio_Studio/spec/arquitectura_software.md)), garantizar salida `WAV` PCM lineal (ADR-006) y cancelación transaccional con 0 residuos (ADR-008).
+**Responsabilidad:** Abstraer los 4 motores de inferencia open source (ADR-004), ejecutar los pipelines de **Acapella**, **Instrumental** y **Stems** en subproceso aislado bajo política **Zero-Idle** (ADR-010, [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md)), garantizar salida `WAV` PCM lineal (ADR-006) y cancelación transaccional con 0 residuos (ADR-008).
 
 #### Interfaz `InferenceBackend` (`src/alchemix/engines/base.py`)
 
@@ -787,7 +787,7 @@ ALCHEMIX_DEV_URL=http://127.0.0.1:5173 uv run python -m alchemix.app
 
 ### 6.4. Pipeline de Precocinado UI y Script de Build Local (`scripts/bake_ui_assets.py` y `scripts/build_local.py`)
 
-El pipeline de gráficos UI sigue un flujo determinista en dos tiempos (ver arquitectura detallada de carpetas en [ui_design_reference.md](file:///c:/Users/kanel/kAduio_Studio/docs/developers/ui_design_reference.md) y `ADR-011`):
+El pipeline de gráficos UI sigue un flujo determinista en dos tiempos (ver arquitectura detallada de carpetas en [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) y `ADR-011`):
 
 1. **Precocinado local en la estación de desarrollo (`scripts/bake_ui_assets.py`):**
    * Solo es necesario ejecutarlo cuando se modifica algún shader o generador dentro de `ui_graphics/`.

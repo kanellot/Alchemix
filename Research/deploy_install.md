@@ -7,7 +7,7 @@ last_updated: "2026-12-17"
 
 # Estudio de Despliegue, CI/CD, Instalación Multiplataforma y Gestión de Modelos
 
-> **Objetivo del documento:** Definir las estrategias técnicas más óptimas para estructurar el repositorio, automatizar el *building* de *releases* mediante CI/CD, detectar automáticamente el hardware del usuario final antes de instalar los motores de inferencia ([inference_engines.md](file:///c:/Users/kanel/kAduio_Studio/Research/inference_engines.md)) y gestionar de forma robusta la descarga y verificación de los modelos de IA ([models.md](file:///c:/Users/kanel/kAduio_Studio/Research/models.md)).
+> **Objetivo del documento:** Definir las estrategias técnicas más óptimas para estructurar el repositorio, automatizar el *building* de *releases* mediante CI/CD, detectar automáticamente el hardware del usuario final antes de instalar los motores de inferencia ([inference_engines.md](file:///c:/Users/kanel/Alchemix/Research/inference_engines.md)) y gestionar de forma robusta la descarga y verificación de los modelos de IA ([models.md](file:///c:/Users/kanel/Alchemix/Research/models.md)).
 
 ---
 
@@ -16,7 +16,7 @@ last_updated: "2026-12-17"
 Empaquetar una aplicación de IA en Python con soporte para **Windows (CUDA / GPU sin CUDA / CPU)**, **Linux** y **macOS** presenta tres restricciones físicas críticas:
 1. **Tamaño de los *wheels* de GPU:** Solo `torch` con CUDA + cuDNN supera los **2.5 GB**; empaquetar múltiples backends juntos es inviable.
 2. **Límite de GitHub Releases:** GitHub impone un límite estricto de **2 GiB (2,147,483,648 bytes) por archivo adjunto (*asset*)** en un *release*.
-3. **Tamaño de los pesos de modelos:** La colección completa de [models.md](file:///c:/Users/kanel/kAduio_Studio/Research/models.md) suma entre **10 y 25+ GB** e incluye modelos con acceso *gated* (Meta SAM Audio).
+3. **Tamaño de los pesos de modelos:** La colección completa de [models.md](file:///c:/Users/kanel/Alchemix/Research/models.md) suma entre **10 y 25+ GB** e incluye modelos con acceso *gated* (Meta SAM Audio).
 
 ### Comparativa de Estrategias de Distribución
 
@@ -35,7 +35,7 @@ Empaquetar una aplicación de IA en Python con soporte para **Windows (CUDA / GP
 ### 2.1. Estructura de Carpetas Recomendada
 
 ```text
-kAudio_Studio/
+Alchemix/
 ├── .github/
 │   └── workflows/
 │       ├── ci.yml                 # Linting, tests unitarios y validación de lockfiles
@@ -46,7 +46,7 @@ kAudio_Studio/
 │   ├── detect_hardware.py         # Detección OS/GPU/VRAM/RAM con stdlib + ctypes (cero deps pesadas)
 │   └── bootstrap.py               # Crea .venv aislado con uv e instala el extra exacto
 ├── src/
-│   └── kaudio/
+│   └── alchemix/
 │       ├── core/                  # Lógica de negocio, pipelines encadenados, gestión de archivos audio/MIDI
 │       ├── engines/               # Abstracción InferenceBackend (pytorch_backend, ort_backend, mlx_backend, ov_backend)
 │       ├── models/                # Descargador (huggingface_hub/HTTP), verificador SHA-256, gestor de caché
@@ -71,7 +71,7 @@ La herramienta open source más óptima en 2026 para resolver esto es **`uv`** (
 
 ```toml
 [project]
-name = "kaudio-studio"
+name = "alchemix"
 version = "0.1.0"
 requires-python = ">=3.11,<3.13"
 dependencies = [
@@ -182,11 +182,11 @@ Al usar el patrón **Thin Installer (Bootstrapper)**, el pipeline de CI/CD **no 
 
 | Plataforma | Runner GitHub Actions | Artefacto de Release | Contenido del Artefacto |
 | :--- | :--- | :--- | :--- |
-| **Windows (x64)** | `windows-latest` | `kAudioStudio-Setup-x64.exe` *(Inno Setup / NSIS)* + `.zip` portable | Lanzador ligero (PyInstaller/Tauri/Rust) + binario `uv.exe` + código fuente `kaudio` + `pyproject.toml` + `uv.lock` + `models_manifest.json` |
-| **macOS (Apple Silicon)** | `macos-14` / `macos-15` | `kAudioStudio-arm64.dmg` | App bundle `.app` + binario `uv` (arm64) + código + lockfile + manifiesto |
-| **macOS (Intel, opcional)** | `macos-13` *(o cross-build)* | `kAudioStudio-x64.dmg` | App bundle `.app` + binario `uv` (x64) + código + lockfile |
-| **Linux (x64)** | `ubuntu-latest` | `kAudioStudio-x86_64.AppImage` + `.tar.gz` | AppImage autocontenida con `uv` + código + lockfile + manifiesto |
-| **Universal (Python)** | `ubuntu-latest` | `kaudio_studio-x.y.z-py3-none-any.whl` | Paquete wheel puro en PyPI / GitHub Releases |
+| **Windows (x64)** | `windows-latest` | `Alchemix-Setup-x64.exe` *(Inno Setup / NSIS)* + `.zip` portable | Lanzador ligero (PyInstaller/Tauri/Rust) + binario `uv.exe` + código fuente `alchemix` + `pyproject.toml` + `uv.lock` + `models_manifest.json` |
+| **macOS (Apple Silicon)** | `macos-14` / `macos-15` | `Alchemix-arm64.dmg` | App bundle `.app` + binario `uv` (arm64) + código + lockfile + manifiesto |
+| **macOS (Intel, opcional)** | `macos-13` *(o cross-build)* | `Alchemix-x64.dmg` | App bundle `.app` + binario `uv` (x64) + código + lockfile |
+| **Linux (x64)** | `ubuntu-latest` | `Alchemix-x86_64.AppImage` + `.tar.gz` | AppImage autocontenida con `uv` + código + lockfile + manifiesto |
+| **Universal (Python)** | `ubuntu-latest` | `alchemix-x.y.z-py3-none-any.whl` | Paquete wheel puro en PyPI / GitHub Releases |
 
 ### 3.2. Estrategia de Testing en CI
 1. **En cada Pull Request (`ci.yml`):**
@@ -345,9 +345,9 @@ Dado que **Meta SAM Audio** requiere aceptar la *SAM License* en Hugging Face:
 
 ### 5.5. Rutas de Almacenamiento, Disco Secundario y Caché Compartida
 Usar **`platformdirs`** para respetar las convenciones de cada sistema operativo:
-* **Windows:** `%LOCALAPPDATA%\kAudioStudio\models`
-* **Linux:** `~/.local/share/kaudio-studio/models` (`$XDG_DATA_HOME`)
-* **macOS:** `~/Library/Application Support/kAudioStudio/models`
+* **Windows:** `%LOCALAPPDATA%\Alchemix\models`
+* **Linux:** `~/.local/share/alchemix/models` (`$XDG_DATA_HOME`)
+* **macOS:** `~/Library/Application Support/Alchemix/models`
 
 **Funcionalidades clave de almacenamiento:**
 * **Directorio configurable por el usuario:** Fundamental en Windows, donde el disco `C:\` suele tener poco espacio y el usuario prefiere guardar 15–25 GB de modelos en `D:\AudioModels`.

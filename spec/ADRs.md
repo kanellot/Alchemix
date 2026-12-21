@@ -12,11 +12,11 @@ last_updated: "2026-12-18"
 > **Propósito del documento:** Registrar de forma estructurada y auditable el *porqué* de las 11 decisiones arquitectónicas fundamentales de **Alchemix v0.1**, contrastando las alternativas evaluadas y sus consecuencias técnicas, legales y operativas como evidencia de ingeniería de software.
 >
 > **Fuentes de verdad de referencia:**
-> * [especificacion_funcional.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`)
-> * [models.md](file:///c:/Users/kanel/kAduio_Studio/Research/models.md) (`RES-MODELS v0.1.0`)
-> * [inference_engines.md](file:///c:/Users/kanel/kAduio_Studio/Research/inference_engines.md) (`RES-ENGINES v0.1.0`)
-> * [audio_engine.md](file:///c:/Users/kanel/kAduio_Studio/Research/audio_engine.md) (`RES-AUDIO v0.1.0`)
-> * [deploy_install.md](file:///c:/Users/kanel/kAduio_Studio/Research/deploy_install.md) (`RES-DEPLOY v0.1.0`)
+> * [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`)
+> * [models.md](file:///c:/Users/kanel/Alchemix/Research/models.md) (`RES-MODELS v0.1.0`)
+> * [inference_engines.md](file:///c:/Users/kanel/Alchemix/Research/inference_engines.md) (`RES-ENGINES v0.1.0`)
+> * [audio_engine.md](file:///c:/Users/kanel/Alchemix/Research/audio_engine.md) (`RES-AUDIO v0.1.0`)
+> * [deploy_install.md](file:///c:/Users/kanel/Alchemix/Research/deploy_install.md) (`RES-DEPLOY v0.1.0`)
 
 ---
 

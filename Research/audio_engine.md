@@ -7,13 +7,13 @@ last_updated: "2026-12-17"
 
 # Estudio de Motores de Reproducción de Audio Open Source
 
-> **Objetivo del documento:** Evaluar las mejores opciones *open source* para reproducir audio en múltiples formatos (`WAV`, `FLAC`, `MP3`, `OGG`, `M4A`) con visualización de forma de onda, reproducción selectiva (*seeking* desde cualquier punto y selección de regiones) y soporte para audios originales y resultantes (incluyendo reproducción sincronizada multipista), analizando si conviene usar un motor existente o construir uno nativo, así como su impacto en **CI/CD** y en la **instalación del usuario final** ([deploy_install.md](file:///c:/Users/kanel/kAduio_Studio/Research/deploy_install.md)).
+> **Objetivo del documento:** Evaluar las mejores opciones *open source* para reproducir audio en múltiples formatos (`WAV`, `FLAC`, `MP3`, `OGG`, `M4A`) con visualización de forma de onda, reproducción selectiva (*seeking* desde cualquier punto y selección de regiones) y soporte para audios originales y resultantes (incluyendo reproducción sincronizada multipista), analizando si conviene usar un motor existente o construir uno nativo, así como su impacto en **CI/CD** y en la **instalación del usuario final** ([deploy_install.md](file:///c:/Users/kanel/Alchemix/Research/deploy_install.md)).
 
 ---
 
 ## 1. Requisitos Funcionales y Técnicos del Motor de Audio
 
-Para una plataforma de manipulación de audio como la planteada en [models.md](file:///c:/Users/kanel/kAduio_Studio/Research/models.md), el motor de reproducción debe cubrir:
+Para una plataforma de manipulación de audio como la planteada en [models.md](file:///c:/Users/kanel/Alchemix/Research/models.md), el motor de reproducción debe cubrir:
 1. **Formatos:** `WAV`, `FLAC`, `MP3` como base obligatoria (y deseable `OGG`, `M4A/AAC`, `OPUS`).
 2. **Reproducción selectiva (*Seeking* / *Scrubbing*):** Iniciar la reproducción de forma instantánea desde cualquier punto clicado sobre la forma de onda, y permitir seleccionar fragmentos (ej. para transcribir un solo fragmento a MIDI o aislar una sección por texto).
 3. **Comparación A/B y Reproducción Multipista Sincronizada:** Poder reproducir simultáneamente el resultado de una separación por pistas (Voz, Batería, Bajo, Guitarra, Piano, Otros) con controles de **Solo / Mute / Volumen** perfectamente sincronizados a nivel de muestra, o alternar al instante entre *Original* y *Acapella / Instrumental*.
@@ -129,7 +129,7 @@ flowchart LR
 
 ## 6. Impacto en CI/CD y en la Instalación del Usuario Final
 
-Alineando estas opciones con la arquitectura **Thin Installer + `uv`** definida en [deploy_install.md](file:///c:/Users/kanel/kAduio_Studio/Research/deploy_install.md):
+Alineando estas opciones con la arquitectura **Thin Installer + `uv`** definida en [deploy_install.md](file:///c:/Users/kanel/Alchemix/Research/deploy_install.md):
 
 | Motor Elegido | Cambios en CI/CD (GitHub Actions) | Peso añadido al instalador | Riesgo de fallo en equipo del usuario |
 | :--- | :--- | :---: | :--- |

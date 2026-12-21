@@ -13,11 +13,11 @@ last_updated: "2026-12-18"
 > **Propósito del documento:** Ofrecer una vista arquitectónica consolidada, visual y de extremo a extremo de **Alchemix v0.1.x**: capas del sistema, responsabilidad única de cada paquete del backend Python (`src/alchemix/`), pipeline build-time de precocinado de gráficos UI (`ui_graphics/` + `scripts/bake_ui_assets.py`), ciclo de vida de memoria **Zero-Idle** en VRAM/RAM e inventario completo del stack tecnológico open source.
 >
 > **Documentos normativos relacionados:**
-> * [especificacion_funcional.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`)
-> * [especificacion_tecnica.md](file:///c:/Users/kanel/kAduio_Studio/spec/especificacion_tecnica.md) (`SPEC-TECH v0.1.1`)
-> * [ADRs.md](file:///c:/Users/kanel/kAduio_Studio/spec/ADRs.md) (`SPEC-ADR v0.1.1`, ADR-001 a ADR-011)
-> * [FASES_DEL_PROYECTO.md](file:///c:/Users/kanel/kAduio_Studio/spec/FASES_DEL_PROYECTO.md) (`SPEC-PHASES v0.1.1`)
-> * [ui_design_reference.md](file:///c:/Users/kanel/kAduio_Studio/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.1`)
+> * [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`)
+> * [especificacion_tecnica.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_tecnica.md) (`SPEC-TECH v0.1.1`)
+> * [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`, ADR-001 a ADR-011)
+> * [FASES_DEL_PROYECTO.md](file:///c:/Users/kanel/Alchemix/spec/FASES_DEL_PROYECTO.md) (`SPEC-PHASES v0.1.1`)
+> * [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.1`)
 
 ---
 

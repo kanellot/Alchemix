@@ -7,7 +7,7 @@ last_updated: "2026-12-17"
 
 # Estudio de Motores de Inferencia Open Source (Multiplataforma en Python)
 
-> **Objetivo del documento:** Evaluar los motores de inferencia *open source* más óptimos para ejecutar en local los modelos seleccionados en [models.md](file:///c:/Users/kanel/kAduio_Studio/Research/models.md), garantizando compatibilidad con **Windows (NVIDIA CUDA RTX, GPU sin CUDA, CPU)**, **Linux** y **macOS**, implementación preferente en **Python**, cumplimiento estricto de **licencias Open Source (OSI)** y soporte para múltiples modos de rendimiento (ligero vs. máxima calidad).
+> **Objetivo del documento:** Evaluar los motores de inferencia *open source* más óptimos para ejecutar en local los modelos seleccionados en [models.md](file:///c:/Users/kanel/Alchemix/Research/models.md), garantizando compatibilidad con **Windows (NVIDIA CUDA RTX, GPU sin CUDA, CPU)**, **Linux** y **macOS**, implementación preferente en **Python**, cumplimiento estricto de **licencias Open Source (OSI)** y soporte para múltiples modos de rendimiento (ligero vs. máxima calidad).
 
 ---
 
@@ -189,12 +189,12 @@ flowchart TD
 ### Estrategia de Empaquetado en Python (`pyproject.toml` / Extras)
 Dado que los *wheels* de GPU son incompatibles entre sí (por ejemplo, `onnxruntime-gpu` y `onnxruntime-directml` no deben coexistir en el mismo entorno virtual), se recomienda definir **extras de instalación por plataforma**, siguiendo el patrón probado de `python-audio-separator`:
 
-* `pip install kaudio[cuda]` → `torch` (CUDA) + `onnxruntime-gpu`
-* `pip install kaudio[directml]` → `torch` (CPU) + `onnxruntime-directml`
-* `pip install kaudio[xpu]` → `torch` (XPU) + `onnxruntime-openvino` + `openvino`
-* `pip install kaudio[rocm]` → `torch` (ROCm Linux/Win) + `onnxruntime-rocm` *(en Linux)*
-* `pip install kaudio[macos]` → `mlx` + `mlx-audio-separator` + `demucs-mlx` + `torch` (MPS) + `onnxruntime` (CoreML EP)
-* `pip install kaudio[cpu]` → `torch` (CPU) + `onnxruntime` + `openvino`
+* `pip install alchemix[cuda]` → `torch` (CUDA) + `onnxruntime-gpu`
+* `pip install alchemix[directml]` → `torch` (CPU) + `onnxruntime-directml`
+* `pip install alchemix[xpu]` → `torch` (XPU) + `onnxruntime-openvino` + `openvino`
+* `pip install alchemix[rocm]` → `torch` (ROCm Linux/Win) + `onnxruntime-rocm` *(en Linux)*
+* `pip install alchemix[macos]` → `mlx` + `mlx-audio-separator` + `demucs-mlx` + `torch` (MPS) + `onnxruntime` (CoreML EP)
+* `pip install alchemix[cpu]` → `torch` (CPU) + `onnxruntime` + `openvino`
 
 ---
 
