@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import gc
+import json
 import os
 import re
 import tempfile
-from pathlib import Path
+from importlib import resources
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from alchemix.core.errors import InferenceOomError
@@ -38,6 +41,72 @@ def _infer_stem_name(filename: str, fallback_stems: tuple[str, ...]) -> str:
         if alias in lowered:
             return canonical
     return fallback_stems[0] if fallback_stems else "other"
+
+
+_MDXC_CATALOG_SECTIONS: tuple[str, ...] = (
+    "mdx23c_download_list",
+    "mdx23c_download_vip_list",
+    "roformer_download_list",
+)
+
+
+def _is_safe_yaml_filename(value: Any) -> bool:
+    if not isinstance(value, str) or not value.endswith(".yaml"):
+        return False
+    if "/" in value or "\\" in value:
+        return False
+    if ".." in Path(value).parts or PureWindowsPath(value).drive:
+        return False
+    return Path(value).name == value and PureWindowsPath(value).name == value
+
+
+def _lookup_yaml_in_catalog(catalog: Any, model_filename: str) -> str | None:
+    if not isinstance(catalog, dict):
+        return None
+    for section in _MDXC_CATALOG_SECTIONS:
+        entries = catalog.get(section)
+        if not isinstance(entries, dict):
+            continue
+        for mapping in entries.values():
+            if isinstance(mapping, dict) and model_filename in mapping:
+                yaml_name = mapping[model_filename]
+                if _is_safe_yaml_filename(yaml_name):
+                    return str(yaml_name)
+    return None
+
+
+def _resolve_local_mdxc_yaml(model_dir: Path, model_filename: str) -> str | None:
+    """Resolve an already-downloaded companion YAML inside model_dir."""
+    candidates: list[str] = []
+
+    with contextlib.suppress(Exception):
+        raw_models = (
+            resources.files("audio_separator")
+            .joinpath("models.json")
+            .read_text(encoding="utf-8")
+        )
+        yaml_from_pkg = _lookup_yaml_in_catalog(json.loads(raw_models), model_filename)
+        if yaml_from_pkg is not None:
+            candidates.append(yaml_from_pkg)
+
+    download_checks_path = model_dir / "download_checks.json"
+    if download_checks_path.is_file():
+        with contextlib.suppress(Exception):
+            dc_data = json.loads(download_checks_path.read_text(encoding="utf-8"))
+            yaml_from_dc = _lookup_yaml_in_catalog(dc_data, model_filename)
+            if yaml_from_dc is not None:
+                candidates.append(yaml_from_dc)
+
+    candidates.append(f"{Path(model_filename).stem}.yaml")
+
+    resolved_dir = model_dir.resolve()
+    for candidate in candidates:
+        if not _is_safe_yaml_filename(candidate):
+            continue
+        candidate_path = (model_dir / candidate).resolve()
+        if candidate_path.is_relative_to(resolved_dir) and candidate_path.is_file():
+            return str(candidate_path)
+    return None
 
 
 class PyTorchBackend:
@@ -92,10 +161,47 @@ class PyTorchBackend:
             from audio_separator.separator import Separator
 
             class _SoundfileSeparator(Separator):  # type: ignore[misc]
-                """Skip external ffmpeg probe; Alchemix decodes and writes WAV via soundfile."""
+                """Skip external ffmpeg probe and resolve local checkpoints offline-first."""
 
                 def check_ffmpeg_installed(self) -> None:
                     return None
+
+                def download_model_files(
+                    self, model_filename: str
+                ) -> tuple[str, str, str, str, str | None]:
+                    model_dir = Path(self.model_file_dir)
+                    local_path = model_dir / model_filename
+                    if local_path.is_file():
+                        suffix = local_path.suffix.lower()
+                        if suffix == ".th":
+                            return (
+                                model_filename,
+                                "Demucs",
+                                f"Demucs (local): {local_path.stem}",
+                                str(local_path),
+                                None,
+                            )
+                        if suffix == ".ckpt":
+                            yaml_name = _resolve_local_mdxc_yaml(model_dir, model_filename)
+                            if yaml_name is not None:
+                                return (
+                                    model_filename,
+                                    "MDXC",
+                                    f"MDXC (local): {local_path.stem}",
+                                    str(local_path),
+                                    yaml_name,
+                                )
+                    res: tuple[str, str, str, str, str | None] = super().download_model_files(
+                        model_filename
+                    )
+                    return res
+
+                def load_model_data_using_hash(self, model_path: str) -> dict[str, Any]:
+                    path = Path(model_path)
+                    if path.suffix.lower() == ".th" and path.is_file():
+                        return {"models": [path.stem]}
+                    data: dict[str, Any] = super().load_model_data_using_hash(model_path)
+                    return data
 
             separator = _SoundfileSeparator(
                 model_file_dir=str(spec.local_path.parent),
