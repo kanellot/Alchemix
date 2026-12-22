@@ -18,10 +18,24 @@ from alchemix.core.errors import AudioUnsupportedOrCorruptError
 
 TARGET_SAMPLE_RATE = 44100
 SUPPORTED_EXTENSIONS: frozenset[str] = frozenset({".wav", ".flac", ".mp3", ".ogg", ".aiff", ".aif"})
+_LOSSLESS_EXTENSIONS: frozenset[str] = frozenset({".wav", ".flac", ".aiff", ".aif"})
+_LOSSY_EXTENSIONS: frozenset[str] = frozenset({".mp3", ".ogg"})
 DEFAULT_PEAK_PAIRS = 2000
 MIN_PEAK_PAIRS = 1
 MAX_PEAK_PAIRS = 4000
 _BYTE_RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+_PCM_SUBTYPE_RE = re.compile(r"^PCM_[SU]?(\d+)$")
+
+_BIT_DEPTH_BY_SUBTYPE: dict[str, int] = {
+    "PCM_S8": 8,
+    "PCM_U8": 8,
+    "PCM_8": 8,
+    "PCM_16": 16,
+    "PCM_24": 24,
+    "PCM_32": 32,
+    "FLOAT": 32,
+    "DOUBLE": 64,
+}
 
 _MIME_BY_EXT: dict[str, str] = {
     ".wav": "audio/wav",
@@ -42,6 +56,8 @@ class AudioMetadata:
     sample_rate: int
     channels: int
     mime_type: str
+    bit_depth: int | None = None
+    bitrate_kbps: int | None = None
 
 
 @dataclass(frozen=True)
@@ -61,10 +77,32 @@ class AudioRecord:
             "sample_rate": self.metadata.sample_rate,
             "channels": self.metadata.channels,
             "mime_type": self.metadata.mime_type,
+            "bit_depth": self.metadata.bit_depth,
+            "bitrate_kbps": self.metadata.bitrate_kbps,
         }
         if include_peaks:
             payload["peaks"] = list(self.peaks)
         return payload
+
+
+def _extract_bit_depth_from_subtype(subtype: str | None) -> int | None:
+    """Extract bit depth in bits per sample from a soundfile subtype string."""
+    if not subtype:
+        return None
+    normalized = subtype.strip().upper()
+    if normalized in _BIT_DEPTH_BY_SUBTYPE:
+        return _BIT_DEPTH_BY_SUBTYPE[normalized]
+    match = _PCM_SUBTYPE_RE.match(normalized)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def _estimate_bitrate_kbps(file_size_bytes: int, duration_sec: float) -> int | None:
+    """Estimate average bitrate in kbps from file size in bytes and duration in seconds."""
+    if file_size_bytes <= 0 or duration_sec <= 0:
+        return None
+    return round((file_size_bytes * 8) / duration_sec / 1000)
 
 
 def detect_mime_type(path: Path) -> str:
@@ -139,7 +177,7 @@ def compute_peaks_from_mono(
     return tuple(peaks)
 
 
-def _decode_wav_stdlib(path: Path) -> tuple[list[list[float]], int, int, float]:
+def _decode_wav_stdlib(path: Path) -> tuple[list[list[float]], int, int, float, int]:
     try:
         with wave.open(str(path), "rb") as wf:
             channels = wf.getnchannels()
@@ -203,7 +241,8 @@ def _decode_wav_stdlib(path: Path) -> tuple[list[list[float]], int, int, float]:
         )
 
     duration_sec = actual_frames / float(sample_rate)
-    return channel_data, sample_rate, channels, duration_sec
+    bit_depth = sample_width * 8
+    return channel_data, sample_rate, channels, duration_sec, bit_depth
 
 
 def _read_audio_with_metadata(
@@ -235,16 +274,30 @@ def _read_audio_with_metadata(
                     f"Audio file has invalid metadata or zero duration: {path.name}",
                     details={"file_path": str(path)},
                 )
+            raw_subtype = getattr(snd, "subtype", None)
+            subtype = raw_subtype if isinstance(raw_subtype, str) else None
             data = snd.read(dtype="float32", always_2d=True)
             mono = np.mean(data, axis=1).tolist()
             duration_sec = frames / float(sr)
             peaks = compute_peaks_from_mono(mono, num_pairs=num_peak_pairs)
+            bit_depth: int | None = None
+            bitrate_kbps: int | None = None
+            if ext in _LOSSLESS_EXTENSIONS:
+                if not subtype and hasattr(sf, "info"):
+                    info = sf.info(str(path))
+                    info_subtype = getattr(info, "subtype", None)
+                    subtype = info_subtype if isinstance(info_subtype, str) else None
+                bit_depth = _extract_bit_depth_from_subtype(subtype)
+            elif ext in _LOSSY_EXTENSIONS:
+                bitrate_kbps = _estimate_bitrate_kbps(path.stat().st_size, duration_sec)
             metadata = AudioMetadata(
                 filename=path.name,
                 duration_sec=duration_sec,
                 sample_rate=sr,
                 channels=channels,
                 mime_type=detect_mime_type(path),
+                bit_depth=bit_depth,
+                bitrate_kbps=bitrate_kbps,
             )
             return metadata, peaks
     except AudioUnsupportedOrCorruptError:
@@ -255,7 +308,7 @@ def _read_audio_with_metadata(
                 f"Decoding {ext} requires soundfile/libsndfile.",
                 details={"file_path": str(path), "extension": ext},
             ) from None
-        channels_data, sr, channels, duration_sec = _decode_wav_stdlib(path)
+        channels_data, sr, channels, duration_sec, bit_depth = _decode_wav_stdlib(path)
         num_frames = len(channels_data[0])
         mono = [
             sum(channels_data[ch][i] for ch in range(channels)) / float(channels)
@@ -268,6 +321,8 @@ def _read_audio_with_metadata(
             sample_rate=sr,
             channels=channels,
             mime_type=detect_mime_type(path),
+            bit_depth=bit_depth,
+            bitrate_kbps=None,
         )
         return metadata, peaks
     except Exception as exc:

@@ -50,14 +50,10 @@ def build_jobs_router(state: AppState) -> APIRouter:
                 if track_rec is None:
                     track_rec = state.audio_service.register_result_track(file_path)
                     track_cache[cache_key] = track_rec
-                enriched_tracks.append(
-                    {
-                        "stem": stem,
-                        "audio_id": track_rec.audio_id,
-                        "file_path": file_path,
-                        "peaks": list(track_rec.peaks),
-                    }
-                )
+                track_payload = track_rec.to_dict(include_peaks=True)
+                track_payload["stem"] = stem
+                track_payload["file_path"] = file_path
+                enriched_tracks.append(track_payload)
             payload["tracks"] = enriched_tracks
         return payload
 
