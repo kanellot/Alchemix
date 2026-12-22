@@ -129,13 +129,22 @@ export interface AudioRecord {
   sample_rate: number;
   channels: number;
   mime_type: string;
+  bit_depth?: number | null;
+  bitrate_kbps?: number | null;
   peaks: number[];
 }
 
 export interface JobTrackResult {
   stem: string;
   audio_id?: string;
+  filename?: string;
   file_path: string;
+  duration_sec?: number;
+  sample_rate?: number;
+  channels?: number;
+  mime_type?: string;
+  bit_depth?: number | null;
+  bitrate_kbps?: number | null;
   peaks?: number[];
 }
 

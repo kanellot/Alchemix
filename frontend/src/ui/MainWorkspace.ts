@@ -41,11 +41,59 @@ export interface MainWorkspaceHandle {
   destroy: () => void;
 }
 
-function getFormatBadge(audio: AudioRecord): string {
-  const parts = audio.filename.split(".");
-  const ext = parts.length > 1 ? (parts[parts.length - 1] ?? "AUDIO").toUpperCase() : "AUDIO";
-  const khz = audio.sample_rate > 0 ? `${(audio.sample_rate / 1000).toFixed(audio.sample_rate % 1000 === 0 ? 0 : 1)} kHz` : "";
-  return khz ? `${ext} · ${khz}` : ext;
+interface AudioBadgeSource {
+  filename?: string;
+  mime_type?: string;
+  file_path?: string;
+  sample_rate?: number;
+  bit_depth?: number | null;
+  bitrate_kbps?: number | null;
+}
+
+const LOSSLESS_FORMATS = new Set(["WAV", "FLAC", "AIFF", "AIF"]);
+const LOSSY_FORMATS = new Set(["MP3", "OGG"]);
+const MIME_TO_EXT: Record<string, string> = {
+  "audio/wav": "WAV",
+  "audio/x-wav": "WAV",
+  "audio/vnd.wave": "WAV",
+  "audio/flac": "FLAC",
+  "audio/x-flac": "FLAC",
+  "audio/aiff": "AIFF",
+  "audio/x-aiff": "AIFF",
+  "audio/mpeg": "MP3",
+  "audio/mp3": "MP3",
+  "audio/ogg": "OGG",
+  "application/ogg": "OGG",
+};
+
+function resolveAudioExtension(audio: AudioBadgeSource): string {
+  const sourceName = audio.filename?.trim() || audio.file_path?.trim() || "";
+  const baseName = sourceName.split(/[\\/]/).pop() ?? "";
+  const dotIdx = baseName.lastIndexOf(".");
+  if (dotIdx > 0 && dotIdx < baseName.length - 1) {
+    const rawExt = baseName.slice(dotIdx + 1).toUpperCase();
+    return rawExt === "AIF" ? "AIFF" : rawExt;
+  }
+  const mime = (audio.mime_type ?? "").trim().toLowerCase();
+  return MIME_TO_EXT[mime] ?? "";
+}
+
+function getFormatBadge(audio: AudioBadgeSource): string {
+  const parts: string[] = [];
+  const ext = resolveAudioExtension(audio);
+  if (ext) {
+    parts.push(ext);
+  }
+  if (typeof audio.sample_rate === "number" && audio.sample_rate > 0) {
+    const khz = (audio.sample_rate / 1000).toFixed(audio.sample_rate % 1000 === 0 ? 0 : 1);
+    parts.push(`${khz} kHz`);
+  }
+  if (LOSSLESS_FORMATS.has(ext) && audio.bit_depth != null && audio.bit_depth > 0) {
+    parts.push(`${audio.bit_depth}-bit`);
+  } else if (LOSSY_FORMATS.has(ext) && audio.bitrate_kbps != null && audio.bitrate_kbps > 0) {
+    parts.push(`${audio.bitrate_kbps} kbps`);
+  }
+  return parts.join(" · ");
 }
 
 function resolveStemLabel(stem: string): string {
@@ -63,7 +111,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
   let rafId: number | null = null;
   let disposed = false;
 
-  const originalBadge = props.originalAudio ? getFormatBadge(props.originalAudio) : "";
+  const originalBadge = props.originalAudio ? (getFormatBadge(props.originalAudio) || "AUDIO") : "";
   const savePath = hasResult && props.result ? props.result.outputDir : props.defaultOutputDir;
   const volPct = Math.round(Math.max(0, Math.min(1, props.volume)) * 100);
 
@@ -388,6 +436,7 @@ function buildResultPanelHtml(result: ResultViewData, volPct: number): string {
   const firstTrack = result.tracks[0];
   const singleFilename =
     isSingle && firstTrack ? firstTrack.file_path.split(/[\\/]/).pop() ?? firstTrack.file_path : "";
+  const resultBadge = (firstTrack ? getFormatBadge(firstTrack) : "") || t("workspace.wav24Badge");
 
   const tracksHtml = isSingle
     ? `<div class="bg2-stone-recessed bg2-wave-well" data-result-wave="0"></div>`
@@ -419,7 +468,7 @@ function buildResultPanelHtml(result: ResultViewData, volPct: number): string {
         <div class="bg2-panel-title-group">
           <h2 class="bg2-stone-heading" style="font-size:16px;">${escapeHtml(t(headingKey))}</h2>
           ${singleFilename ? `<span class="bg2-filename">${escapeHtml(singleFilename)}</span>` : ""}
-          <span class="bg2-inset-box" style="font-size:12px;padding:3px 10px;">${escapeHtml(t("workspace.wav24Badge"))}</span>
+          <span class="bg2-inset-box" style="font-size:12px;padding:3px 10px;">${escapeHtml(resultBadge)}</span>
         </div>
         <button class="bg2-btn" type="button" data-open-folder>
           <span>${escapeHtml(t("common.openFolder"))}</span>
