@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import os
 import sys
+import threading
+import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -233,6 +235,40 @@ class AppConfig:
         )
 
 
+_REPLACE_MAX_ATTEMPTS = 10
+_REPLACE_BASE_DELAY_S = 0.02
+_REPLACE_MAX_DELAY_S = 0.2
+
+_CONFIG_LOCKS_GUARD = threading.Lock()
+_CONFIG_LOCKS: dict[Path, threading.RLock] = {}
+
+
+def _get_config_lock(path: Path) -> threading.RLock:
+    """Return the process-wide reentrant lock for a resolved config path."""
+    resolved = path.resolve()
+    with _CONFIG_LOCKS_GUARD:
+        lock = _CONFIG_LOCKS.get(resolved)
+        if lock is None:
+            lock = threading.RLock()
+            _CONFIG_LOCKS[resolved] = lock
+        return lock
+
+
+def _atomic_replace(tmp_path: Path, target_path: Path) -> None:
+    """Replace target_path with tmp_path, retrying transient Windows file locks."""
+    for attempt in range(_REPLACE_MAX_ATTEMPTS):
+        try:
+            os.replace(tmp_path, target_path)
+            return
+        except OSError as exc:
+            winerror = getattr(exc, "winerror", None)
+            is_retryable = isinstance(exc, PermissionError) or winerror == 32
+            if not is_retryable or attempt + 1 >= _REPLACE_MAX_ATTEMPTS:
+                raise
+            delay = min(_REPLACE_BASE_DELAY_S * (attempt + 1), _REPLACE_MAX_DELAY_S)
+            time.sleep(delay)
+
+
 class ConfigManager:
     """Loads and atomically persists config.json using *.tmp + os.replace."""
 
@@ -241,52 +277,55 @@ class ConfigManager:
 
     def load(self) -> AppConfig:
         """Read config.json if present; otherwise return normalized default AppConfig."""
-        if not self.config_path.exists():
-            return AppConfig()
+        with _get_config_lock(self.config_path):
+            if not self.config_path.exists():
+                return AppConfig()
 
-        raw_text = self.config_path.read_text(encoding="utf-8")
-        parsed = json.loads(raw_text)
-        if not isinstance(parsed, Mapping):
-            raise ValueError(f"Invalid config root in {self.config_path}: expected JSON object")
-        return AppConfig.from_dict(parsed)
+            raw_text = self.config_path.read_text(encoding="utf-8")
+            parsed = json.loads(raw_text)
+            if not isinstance(parsed, Mapping):
+                raise ValueError(f"Invalid config root in {self.config_path}: expected JSON object")
+            return AppConfig.from_dict(parsed)
 
     def save(self, config: AppConfig) -> Path:
         """Normalize invariants and atomically persist config.json."""
-        config.normalize_invariants()
-        self.config_path.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(config.to_dict(), indent=2, ensure_ascii=False) + "\n"
+        with _get_config_lock(self.config_path):
+            config.normalize_invariants()
+            self.config_path.parent.mkdir(parents=True, exist_ok=True)
+            payload = json.dumps(config.to_dict(), indent=2, ensure_ascii=False) + "\n"
 
-        tmp_name = f"{self.config_path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
-        tmp_path = self.config_path.with_name(tmp_name)
-        try:
-            with tmp_path.open("w", encoding="utf-8", newline="\n") as handle:
-                handle.write(payload)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp_path, self.config_path)
-        except BaseException:
-            tmp_path.unlink(missing_ok=True)
-            raise
-        return self.config_path
+            tmp_name = f"{self.config_path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+            tmp_path = self.config_path.with_name(tmp_name)
+            try:
+                with tmp_path.open("w", encoding="utf-8", newline="\n") as handle:
+                    handle.write(payload)
+                    handle.flush()
+                    os.fsync(handle.fileno())
+                _atomic_replace(tmp_path, self.config_path)
+            except BaseException:
+                tmp_path.unlink(missing_ok=True)
+                raise
+            return self.config_path
 
     def update(self, **changes: Any) -> AppConfig:
         """Load current config, apply partial updates, validate, and save atomically."""
-        current = self.load().to_dict()
-        for key, value in changes.items():
-            if key not in current:
-                raise KeyError(f"Unknown configuration field: {key!r}")
-            if key == "ui_preferences" and isinstance(value, Mapping):
-                merged_prefs = dict(current["ui_preferences"])
-                merged_prefs.update(value)
-                current["ui_preferences"] = merged_prefs
-            elif key == "ui_preferences" and isinstance(value, UiPreferences):
-                current["ui_preferences"] = value.to_dict()
-            else:
-                current[key] = value
+        with _get_config_lock(self.config_path):
+            current = self.load().to_dict()
+            for key, value in changes.items():
+                if key not in current:
+                    raise KeyError(f"Unknown configuration field: {key!r}")
+                if key == "ui_preferences" and isinstance(value, Mapping):
+                    merged_prefs = dict(current["ui_preferences"])
+                    merged_prefs.update(value)
+                    current["ui_preferences"] = merged_prefs
+                elif key == "ui_preferences" and isinstance(value, UiPreferences):
+                    current["ui_preferences"] = value.to_dict()
+                else:
+                    current[key] = value
 
-        updated = AppConfig.from_dict(current)
-        self.save(updated)
-        return updated
+            updated = AppConfig.from_dict(current)
+            self.save(updated)
+            return updated
 
 
 __all__ = [
