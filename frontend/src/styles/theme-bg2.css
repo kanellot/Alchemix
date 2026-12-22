@@ -570,6 +570,11 @@ input:focus-visible,
   color: var(--bg2-text-ink-soft);
 }
 
+.bg2-parchment-norod .bg2-parchment-desc {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
 .bg2-parchment-pill {
   display: inline-flex;
   align-items: center;
