@@ -1116,10 +1116,17 @@ input:focus-visible,
    ========================================================================== */
 .bg2-progress-row {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr 80px;
   align-items: center;
   gap: 12px;
   margin-bottom: 6px;
+}
+
+.bg2-progress-row [data-pct] {
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+  font-variant-numeric: lining-nums tabular-nums;
 }
 
 .bg2-progress-trench {
