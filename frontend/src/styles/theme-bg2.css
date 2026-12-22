@@ -855,9 +855,15 @@ input:focus-visible,
 .bg2-stem-list.is-scrollable {
   max-height: 310px;
   overflow-y: auto;
-  padding-right: 10px;
+  padding: 4px 10px 6px 4px;
+  border-bottom: 1px solid rgba(6, 10, 10, 0.72);
+  box-shadow: 0 1px 0 rgba(210, 228, 228, 0.14);
   scrollbar-width: thin;
   scrollbar-color: #6b7d7b #0c1212;
+}
+
+.bg2-stem-list.is-scrollable + .bg2-transport-row {
+  margin-top: 20px;
 }
 
 .bg2-stem-list.is-scrollable::-webkit-scrollbar {
