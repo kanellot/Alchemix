@@ -37,7 +37,7 @@
 
 | Doc ID | Archivo | Versión | Estado | Última actualización |
 | :--- | :--- | :---: | :--- | :---: |
-| `SPEC-ORCH` | [especificacion_de_la_orquestacion.md](../.agents/especificacion_de_la_orquestacion.md) | `0.1.3` | `active` | 2026-12-21 |
+| `SPEC-ORCH` | [especificacion_de_la_orquestacion.md](../.agents/especificacion_de_la_orquestacion.md) | `0.1.4` | `active` | 2026-12-22 |
 | `DRAFT-F3` | [borrador_fase3.md](./borrador_fase3.md) | `0.1.0` | `draft` | 2026-12-18 |
 
 ---
@@ -47,3 +47,4 @@
 * **2026-12-17:** Aprobada y cerrada la documentación base de **Fase 0** en serie `0.1.0` (`SPEC-FUNC`, `SPEC-TECH`, `SPEC-ARCH`, `SPEC-ADR`, `SPEC-PHASES` en `approved`; `SPEC-ORCH` `active`; índices `docs/` y `Research/` en `0.1.0`). Repositorio Git inicializado con commit base y tag **`spec-v0.1.0`**.
 * **2026-12-18:** Aprobada y etiquetada como **`spec_v0.1.1`** la actualización completa `0.1.1` (`approved`) de `SPEC-FUNC`, `SPEC-TECH`, `SPEC-ARCH`, `SPEC-ADR` (`ADR-001`–`ADR-011`), `SPEC-PHASES` y `DOC-DEV-UI` (más índices `docs/*/README.md` en `0.1.1`): renombrado oficial a **Alchemix** (`src/alchemix/`), i18n trilingüe (`CAT | ES | EN`, Español por defecto), modos atómicos sin `keep_previous_modes` ni espacio total en `05`, detención global de audio (`stopAll()`), diseño oficial BG2 con 10 capturas actualizadas y pipeline de precocinado build-time (`ui_graphics/` + `scripts/bake_ui_assets.py` + `bake_manifest.json`).
 * **2026-12-21:** Actualizado `SPEC-ORCH` a **`0.1.3`** (`active`): consolidada como único método válido la arquitectura binaria de **2 capas** con backlog por épicas (`.agents/memory/backlog/INDEX.md` + `Exx_<modulo>.md` + `ARCHIVE.md` *append-only*), disparadores literales **`ejecutar swarm <ID>`** (secuencial) y **`ejecutar epic <ID>`**, política de reciclaje por épica/caché, `[ROLE_GUARD:<role-id>]` obligatorio en briefs de swarm y actualización de nombre a **Alchemix**.
+* **2026-12-22:** Actualizado `SPEC-ORCH` a **`0.1.4`** (`active`): diferenciación explícita entre **épicas operativas (`Exx`)** y **fases de cierre/hito (`Fxx`)** en `backlog/INDEX.md` (contadores `next_epic_id` y `next_phase_id`), incorporación del disparador literal **`ejecutar fase <Fxx>`** y migración de la antigua épica `E05` a **`F03`**.
