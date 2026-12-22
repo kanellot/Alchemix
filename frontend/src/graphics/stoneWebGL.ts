@@ -6,7 +6,8 @@
  * Performance & GPU discipline:
  * - ZERO `requestAnimationFrame` idle loop — 0% GPU in idle.
  * - Renders 1 single frame on: mount, view/modal refresh, pointer down/up/leave/cancel
- *   on carved stone buttons, debounced window/ResizeObserver resize, and font load.
+ *   on carved stone buttons, internal container scroll (coalesced rAF + scissor clip),
+ *   debounced window/ResizeObserver resize, and font load.
  * - Renders at `window.devicePixelRatio` (clamped to [1, 2] and GPU max texture size)
  *   so 720p, 1080p, 1440p, and 4K TV displays look razor-sharp with zero tiling.
  * - Automatic CSS fallback (`bg2-webgl-fallback`) when WebGL is unavailable.
@@ -172,6 +173,32 @@ function buildProgram(
   return prog;
 }
 
+function isScrollContainer(el: HTMLElement): boolean {
+  const style = window.getComputedStyle(el);
+  const oy = style.overflowY;
+  const ox = style.overflowX;
+  return (
+    oy === "auto" ||
+    oy === "scroll" ||
+    oy === "overlay" ||
+    ox === "auto" ||
+    ox === "scroll" ||
+    ox === "overlay"
+  );
+}
+
+function getScrollableAncestors(el: HTMLElement, boundary: HTMLElement): HTMLElement[] {
+  const result: HTMLElement[] = [];
+  let cur = el.parentElement;
+  while (cur && cur !== boundary && cur !== document.body && cur !== document.documentElement) {
+    if (isScrollContainer(cur)) {
+      result.push(cur);
+    }
+    cur = cur.parentElement;
+  }
+  return result;
+}
+
 function createStoneSurface(
   rootEl: HTMLElement,
   isModal: boolean,
@@ -250,6 +277,8 @@ function createStoneSurface(
 
   let trackedElements: HTMLElement[] = [];
   const elemState = new WeakMap<HTMLElement, ElemState>();
+  const elemClipAncestors = new WeakMap<HTMLElement, HTMLElement[]>();
+  const scrollContainers = new Set<HTMLElement>();
   const boundCleanups: Array<() => void> = [];
 
   let rockFbo: FboTarget | null = null;
@@ -258,6 +287,7 @@ function createStoneSurface(
   let lastH = 0;
   let lastDpr = 0;
   let microtaskQueued = false;
+  let scrollRafId: number | null = null;
   let resizeTimer: number | null = null;
   let destroyed = false;
 
@@ -333,6 +363,8 @@ function createStoneSurface(
     gl.uniform1f(uiUDpr, dpr);
 
     // Base slab.
+    gl.disable(gl.SCISSOR_TEST);
+    let scissorEnabled = false;
     gl.uniform4f(uiURect, 0, 0, effCssW, effCssH);
     gl.uniform4f(uiUElemRect, 0, 0, effCssW, effCssH);
     gl.uniform4f(uiUElemMeta, 0.0, 0.0, isModal ? 1.0 : 0.0, 0.0);
@@ -362,10 +394,60 @@ function createStoneSurface(
       const pressVal = Math.max(st.press, activeToggle);
 
       const pad = elemType === TYPE_BTN_ORNATE ? 26 : 12;
+      const ancestors = elemClipAncestors.get(el);
+      if (ancestors && ancestors.length > 0) {
+        let clipLeft = 0;
+        let clipTop = 0;
+        let clipRight = effCssW;
+        let clipBottom = effCssH;
+        for (const anc of ancestors) {
+          if (!anc.isConnected) continue;
+          const ar = anc.getBoundingClientRect();
+          const aLeft = ar.left + anc.clientLeft - surfRect.left;
+          const aTop = ar.top + anc.clientTop - surfRect.top;
+          const aRight = aLeft + anc.clientWidth;
+          const aBottom = aTop + anc.clientHeight;
+          clipLeft = Math.max(clipLeft, aLeft);
+          clipTop = Math.max(clipTop, aTop);
+          clipRight = Math.min(clipRight, aRight);
+          clipBottom = Math.min(clipBottom, aBottom);
+        }
+        if (
+          clipRight <= clipLeft ||
+          clipBottom <= clipTop ||
+          x + w + pad <= clipLeft ||
+          x - pad >= clipRight ||
+          y + h + pad <= clipTop ||
+          y - pad >= clipBottom
+        ) {
+          continue;
+        }
+        const sx = Math.max(0, Math.floor(clipLeft * dpr));
+        const sxEnd = Math.min(pxW, Math.ceil(clipRight * dpr));
+        const syTop = Math.max(0, Math.floor(clipTop * dpr));
+        const syBot = Math.min(pxH, Math.ceil(clipBottom * dpr));
+        const sw = sxEnd - sx;
+        const sh = syBot - syTop;
+        if (sw <= 0 || sh <= 0) continue;
+        if (!scissorEnabled) {
+          gl.enable(gl.SCISSOR_TEST);
+          scissorEnabled = true;
+        }
+        // WebGL scissor origin is bottom-left.
+        gl.scissor(sx, pxH - syBot, sw, sh);
+      } else if (scissorEnabled) {
+        gl.disable(gl.SCISSOR_TEST);
+        scissorEnabled = false;
+      }
+
       gl.uniform4f(uiURect, x - pad, y - pad, w + pad * 2, h + pad * 2);
       gl.uniform4f(uiUElemRect, x, y, w, h);
       gl.uniform4f(uiUElemMeta, elemType, pressVal, isModal ? 1.0 : 0.0, st.seed);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    if (scissorEnabled) {
+      gl.disable(gl.SCISSOR_TEST);
     }
 
     // Pass 3: Directional lighting, self-shadowing, cavity AO & slate albedo composite.
@@ -414,8 +496,17 @@ function createStoneSurface(
     }, RESIZE_DEBOUNCE_MS);
   };
 
+  const scheduleScrollRender = (): void => {
+    if (destroyed || scrollRafId !== null) return;
+    scrollRafId = window.requestAnimationFrame(() => {
+      scrollRafId = null;
+      renderNow();
+    });
+  };
+
   const syncElements = (): void => {
     clearBindings();
+    scrollContainers.clear();
     trackedElements = Array.from(rootEl.querySelectorAll<HTMLElement>(TRACKED_SELECTOR)).filter(
       (el) => {
         if (el.closest(".bg2-modal-layer") && !isModal) return false;
@@ -428,6 +519,11 @@ function createStoneSurface(
       const existing = elemState.get(el);
       if (!existing) {
         elemState.set(el, { press: 0, seed: idx * 7.13 });
+      }
+      const ancestors = getScrollableAncestors(el, rootEl);
+      elemClipAncestors.set(el, ancestors);
+      for (const anc of ancestors) {
+        scrollContainers.add(anc);
       }
       const elemType = getElemType(el);
       if (elemType === TYPE_BTN || elemType === TYPE_BTN_ORNATE || elemType === TYPE_MEDALLION) {
@@ -481,10 +577,23 @@ function createStoneSurface(
   };
   window.addEventListener("resize", onWindowResize);
 
+  const onScroll = (ev: Event): void => {
+    if (destroyed || scrollContainers.size === 0) return;
+    const target = ev.target;
+    if (!(target instanceof HTMLElement) || !scrollContainers.has(target)) return;
+    scheduleScrollRender();
+  };
+  rootEl.addEventListener("scroll", onScroll, { capture: true, passive: true });
+
   const destroy = (): void => {
     destroyed = true;
     clearBindings();
     window.removeEventListener("resize", onWindowResize);
+    rootEl.removeEventListener("scroll", onScroll, { capture: true });
+    if (scrollRafId !== null) {
+      window.cancelAnimationFrame(scrollRafId);
+      scrollRafId = null;
+    }
     if (resizeTimer !== null) {
       window.clearTimeout(resizeTimer);
       resizeTimer = null;
