@@ -44,7 +44,7 @@ export function createDownloadProgressModal(
     : t("download.title", { mode: modeLabel });
 
   backdrop.innerHTML = `
-    <section class="bg2-modal-slab" role="dialog" aria-modal="true" aria-labelledby="bg2-dl-title" style="width:640px;max-width:95vw;">
+    <section class="bg2-modal-slab" role="dialog" aria-modal="true" aria-labelledby="bg2-dl-title" style="width:min(740px, 94vw);">
       <div class="bg2-modal-header">
         <div>
           <h1 id="bg2-dl-title" class="bg2-modal-title" style="font-size:17.5px;">${escapeHtml(titleText)}</h1>

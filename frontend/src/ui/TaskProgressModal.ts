@@ -50,7 +50,7 @@ export function createTaskProgressModal(props: TaskProgressModalProps): TaskProg
   const modeLabel = t(`common.modeNames.${props.mode}`);
 
   backdrop.innerHTML = `
-    <section class="bg2-modal-slab" role="dialog" aria-modal="true" aria-labelledby="bg2-job-title" style="width:640px;max-width:95vw;">
+    <section class="bg2-modal-slab" role="dialog" aria-modal="true" aria-labelledby="bg2-job-title" style="width:min(740px, 94vw);">
       <div class="bg2-modal-header">
         <div>
           <h1 id="bg2-job-title" class="bg2-modal-title" style="font-size:17.5px;">${escapeHtml(t("tasks.processingTitle", { task: taskLabel }))}</h1>

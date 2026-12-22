@@ -515,6 +515,10 @@ input:focus-visible,
   filter: url(#bg2-ink-bleed);
 }
 
+.bg2-parchment-card.is-static:not(.bg2-parchment-norod) .bg2-parchment-content {
+  padding: 24px 68px 24px 48px;
+}
+
 .bg2-parchment-row .bg2-parchment-content {
   padding: 16px 24px;
   display: flex;
