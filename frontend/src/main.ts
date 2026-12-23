@@ -30,7 +30,14 @@ import {
   hydrateParchmentCards,
   injectGlobalSVGDefs,
 } from "./graphics/svgRenderer";
-import { DEFAULT_LANGUAGE, type LanguageCode, normalizeLanguage, setLanguage, t } from "./i18n";
+import {
+  DEFAULT_LANGUAGE,
+  type LanguageCode,
+  formatBytes,
+  normalizeLanguage,
+  setLanguage,
+  t,
+} from "./i18n";
 import {
   type DownloadProgressModalHandle,
   createDownloadProgressModal,
@@ -39,7 +46,11 @@ import { renderErrorModal } from "./ui/ErrorModal";
 import { renderExtractTaskModal } from "./ui/ExtractTaskModal";
 import { type MainWorkspaceHandle, type ResultViewData, createMainWorkspace } from "./ui/MainWorkspace";
 import { renderModeManagerView, updateModeSwitchingState } from "./ui/ModeManagerView";
-import { renderOnboardingWizard } from "./ui/OnboardingWizard";
+import {
+  renderOnboardingWizard,
+  updateOnboardingPlanSummary,
+  updateOnboardingSelection,
+} from "./ui/OnboardingWizard";
 import { renderSettingsModal } from "./ui/SettingsModal";
 import { type TaskProgressModalHandle, createTaskProgressModal } from "./ui/TaskProgressModal";
 import { renderTopBar, updateTopBarMaximizeButton } from "./ui/TopBar";
@@ -197,16 +208,27 @@ async function refreshBackendState(): Promise<void> {
   coordinator.setVolume(config.ui_preferences.volume);
 }
 
-async function refreshOnboardingPlan(mode: ModeId, shouldRender = true): Promise<void> {
+async function refreshOnboardingPlan(mode: ModeId, shouldRender = false): Promise<void> {
   try {
-    state.onboardingPlan = await api.planDownload(mode);
+    const plan = await api.planDownload(mode);
+    if (state.onboardingMode !== mode) return;
+    state.onboardingPlan = plan;
   } catch {
+    if (state.onboardingMode !== mode) return;
     if (!state.onboardingPlan) {
       state.onboardingPlan = null;
     }
   }
-  if (shouldRender && state.route === "onboarding") {
-    renderView();
+  if (state.route === "onboarding" && state.onboardingMode === mode) {
+    if (shouldRender) {
+      renderView();
+    } else if (state.onboardingPlan) {
+      updateOnboardingPlanSummary(
+        viewContainer,
+        formatBytes(state.onboardingPlan.total_bytes),
+        formatBytes(state.onboardingPlan.disk_free_bytes),
+      );
+    }
   }
 }
 
@@ -440,7 +462,8 @@ async function handleActivateMode(mode: ModeId): Promise<void> {
       is_active: m.mode === nextActive && m.status === "installed",
     }));
     state.switchingMode = null;
-    renderView();
+    updateModeSwitchingState(viewContainer, null, state.modes);
+    stoneWebGL.requestRender();
   } catch (err) {
     state.switchingMode = null;
     updateModeSwitchingState(viewContainer, null, state.modes);
@@ -685,12 +708,14 @@ function renderView(): void {
         selectedMode: state.onboardingMode,
         activePlan: state.onboardingPlan,
         onSelectMode: (mode) => {
+          if (state.onboardingMode === mode) return;
           state.onboardingMode = mode;
-          renderView();
-          void refreshOnboardingPlan(mode);
+          state.onboardingPlan = null;
+          updateOnboardingSelection(viewContainer, mode, hardware.allowed_modes, state.modes);
+          void refreshOnboardingPlan(mode, false);
         },
-        onConfirmInstall: (mode) => {
-          void startModeDownload(mode, { isRepair: false, fromOnboarding: true });
+        onConfirmInstall: () => {
+          void startModeDownload(state.onboardingMode, { isRepair: false, fromOnboarding: true });
         },
       }),
     );
@@ -792,7 +817,6 @@ function renderModalLayer(): void {
           void startExtractionJob(task);
         },
         onClose: closeModal,
-        onDomUpdated: syncModalGraphics,
       }),
     );
     syncModalGraphics();
@@ -820,7 +844,6 @@ function renderModalLayer(): void {
           }
         },
         onClose: closeModal,
-        onDomUpdated: syncModalGraphics,
       }),
     );
     syncModalGraphics();

@@ -21,6 +21,51 @@ export interface OnboardingWizardProps {
   onConfirmInstall: (mode: ModeId) => void;
 }
 
+export function updateOnboardingSelection(
+  root: ParentNode,
+  selectedMode: ModeId,
+  allowedModes: ModeId[],
+  modes: ModeSummary[],
+): void {
+  const allowedSet = new Set<ModeId>(allowedModes);
+  root.querySelectorAll<HTMLButtonElement>("[data-mode-card]").forEach((btn) => {
+    const mode = btn.dataset.modeCard as ModeId | undefined;
+    if (!mode) return;
+    const isAllowed = allowedSet.has(mode);
+    const isSelected = isAllowed && mode === selectedMode;
+    btn.classList.toggle("selected", isSelected);
+    if (isAllowed) {
+      btn.setAttribute("aria-pressed", String(isSelected));
+    }
+  });
+
+  const confirmBtn = root.querySelector<HTMLButtonElement>("[data-confirm]");
+  if (confirmBtn) {
+    confirmBtn.disabled = !allowedSet.has(selectedMode);
+  }
+
+  const downloadSizeEl = root.querySelector<HTMLElement>("[data-download-size]");
+  if (downloadSizeEl) {
+    const expected = modes.find((m) => m.mode === selectedMode)?.expected_bytes ?? 0;
+    downloadSizeEl.textContent = formatBytes(expected);
+  }
+}
+
+export function updateOnboardingPlanSummary(
+  root: ParentNode,
+  downloadSizeText: string,
+  freeSpaceText: string,
+): void {
+  const downloadSizeEl = root.querySelector<HTMLElement>("[data-download-size]");
+  if (downloadSizeEl && downloadSizeEl.textContent !== downloadSizeText) {
+    downloadSizeEl.textContent = downloadSizeText;
+  }
+  const freeSpaceEl = root.querySelector<HTMLElement>("[data-free-space]");
+  if (freeSpaceEl && freeSpaceEl.textContent !== freeSpaceText) {
+    freeSpaceEl.textContent = freeSpaceText;
+  }
+}
+
 export function formatHardwareSummary(hw: HardwareProfile): string {
   const osLabel = `${hw.os_name} ${hw.os_version}`.trim();
   const gpuLabel = hw.selected_gpu
@@ -141,8 +186,8 @@ export function renderOnboardingWizard(props: OnboardingWizardProps): DocumentFr
     <div class="bg2-disk-summary">
       ${ICONS.disk}
       <span>
-        ${escapeHtml(t("onboarding.totalDownload"))} <strong>${escapeHtml(downloadSizeText)}</strong>
-        &middot; ${escapeHtml(t("onboarding.freeSpace"))} <strong>${escapeHtml(freeSpaceText)}</strong>
+        ${escapeHtml(t("onboarding.totalDownload"))} <strong data-download-size>${escapeHtml(downloadSizeText)}</strong>
+        &middot; ${escapeHtml(t("onboarding.freeSpace"))} <strong data-free-space>${escapeHtml(freeSpaceText)}</strong>
       </span>
     </div>
 

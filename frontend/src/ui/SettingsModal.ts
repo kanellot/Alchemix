@@ -32,114 +32,116 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
 
   const modelsDisplay = props.config.models_dir ?? t("settings.modelsDirManagedPlaceholder");
 
-  const render = (notify = false): void => {
-    const langCardsHtml = LANGUAGE_ORDER.map((code, idx) => {
-      const selected = code === draftLanguage ? "selected" : "";
-      return `
-        <button type="button" class="bg2-parchment-card bg2-parchment-row bg2-lang-card ${selected}" data-lang-card="${code}" data-parchment-idx="${idx % 3}" aria-pressed="${code === draftLanguage}" style="text-align:left;">
-          <div class="bg2-parchment-content">
-            <span class="bg2-parchment-title" style="font-size:14.5px;">${escapeHtml(LANGUAGE_LABELS[code].native)}</span>
-            <span class="bg2-seal-check" aria-hidden="true">✓</span>
-          </div>
-        </button>
-      `;
-    }).join("");
+  const langCardsHtml = LANGUAGE_ORDER.map((code, idx) => {
+    const selected = code === draftLanguage ? "selected" : "";
+    return `
+      <button type="button" class="bg2-parchment-card bg2-parchment-row bg2-lang-card ${selected}" data-lang-card="${code}" data-parchment-idx="${idx % 3}" aria-pressed="${code === draftLanguage}" style="text-align:left;">
+        <div class="bg2-parchment-content">
+          <span class="bg2-parchment-title" style="font-size:14.5px;">${escapeHtml(LANGUAGE_LABELS[code].native)}</span>
+          <span class="bg2-seal-check" aria-hidden="true">✓</span>
+        </div>
+      </button>
+    `;
+  }).join("");
 
-    backdrop.innerHTML = `
-      <section class="bg2-modal-slab" role="dialog" aria-modal="true" aria-labelledby="bg2-settings-title" style="width:680px;max-width:95vw;">
-        <div class="bg2-modal-header">
-          <div style="display:flex;align-items:center;gap:10px;">
-            <span style="color:var(--bg2-text-carved-bright);display:inline-flex;">${ICONS.gear}</span>
-            <h1 id="bg2-settings-title" class="bg2-modal-title">${escapeHtml(t("settings.title"))}</h1>
+  backdrop.innerHTML = `
+    <section class="bg2-modal-slab" role="dialog" aria-modal="true" aria-labelledby="bg2-settings-title" style="width:680px;max-width:95vw;">
+      <div class="bg2-modal-header">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="color:var(--bg2-text-carved-bright);display:inline-flex;">${ICONS.gear}</span>
+          <h1 id="bg2-settings-title" class="bg2-modal-title">${escapeHtml(t("settings.title"))}</h1>
+        </div>
+        <button class="bg2-medallion-btn close-sm bg2-gold-btn" type="button" data-close aria-label="${escapeHtml(t("common.close"))}">
+          ${ICONS.close}
+        </button>
+      </div>
+
+      <div class="bg2-field-group">
+        <div class="bg2-field-label">${escapeHtml(t("settings.outputDirLabel"))}</div>
+        <div class="bg2-field-help">${escapeHtml(t("settings.outputDirHelp"))}</div>
+        <div class="bg2-path-row">
+          <div class="bg2-stone-recessed bg2-path-box" title="${escapeHtml(draftOutputDir)}">
+            ${ICONS.folder}
+            <span data-output-path>${escapeHtml(draftOutputDir)}</span>
           </div>
-          <button class="bg2-medallion-btn close-sm bg2-gold-btn" type="button" data-close aria-label="${escapeHtml(t("common.close"))}">
-            ${ICONS.close}
+          <button class="bg2-btn" type="button" data-change-folder>
+            <span>${escapeHtml(t("settings.changeFolder"))}</span>
           </button>
         </div>
+      </div>
 
-        <div class="bg2-field-group">
-          <div class="bg2-field-label">${escapeHtml(t("settings.outputDirLabel"))}</div>
-          <div class="bg2-field-help">${escapeHtml(t("settings.outputDirHelp"))}</div>
-          <div class="bg2-path-row">
-            <div class="bg2-stone-recessed bg2-path-box" title="${escapeHtml(draftOutputDir)}">
-              ${ICONS.folder}
-              <span data-output-path>${escapeHtml(draftOutputDir)}</span>
-            </div>
-            <button class="bg2-btn" type="button" data-change-folder>
-              <span>${escapeHtml(t("settings.changeFolder"))}</span>
-            </button>
-          </div>
+      <div class="bg2-field-group">
+        <div class="bg2-field-label">${escapeHtml(t("settings.modelsDirLabel"))}</div>
+        <div class="bg2-stone-recessed bg2-path-box readonly" title="${escapeHtml(modelsDisplay)}" style="margin-top:6px;margin-bottom:5px;">
+          ${ICONS.lockSmall}
+          <span>${escapeHtml(modelsDisplay)}</span>
         </div>
+        <div class="bg2-field-help" style="margin-bottom:0;font-size:14.5px;">${escapeHtml(t("settings.modelsDirHelp"))}</div>
+      </div>
 
-        <div class="bg2-field-group">
-          <div class="bg2-field-label">${escapeHtml(t("settings.modelsDirLabel"))}</div>
-          <div class="bg2-stone-recessed bg2-path-box readonly" title="${escapeHtml(modelsDisplay)}" style="margin-top:6px;margin-bottom:5px;">
-            ${ICONS.lockSmall}
-            <span>${escapeHtml(modelsDisplay)}</span>
-          </div>
-          <div class="bg2-field-help" style="margin-bottom:0;font-size:14.5px;">${escapeHtml(t("settings.modelsDirHelp"))}</div>
+      <div class="bg2-field-group" style="margin-bottom:10px;">
+        <div class="bg2-field-label" style="margin-bottom:10px;">${escapeHtml(t("settings.languageLabel"))}</div>
+        <div class="bg2-lang-grid" role="radiogroup" aria-label="${escapeHtml(t("settings.languageLabel"))}">
+          ${langCardsHtml}
         </div>
+      </div>
 
-        <div class="bg2-field-group" style="margin-bottom:10px;">
-          <div class="bg2-field-label" style="margin-bottom:10px;">${escapeHtml(t("settings.languageLabel"))}</div>
-          <div class="bg2-lang-grid" role="radiogroup" aria-label="${escapeHtml(t("settings.languageLabel"))}">
-            ${langCardsHtml}
-          </div>
+      <div class="bg2-modal-footer space-between" style="margin-top:16px;">
+        <span style="font-size:15px;color:var(--bg2-text-carved-mid);text-shadow:1.5px 2px 2px #000;">
+          ${escapeHtml(t("settings.footerMeta", { version: props.version }))}
+        </span>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <button class="bg2-btn" type="button" data-close>
+            <span>${escapeHtml(t("common.cancel"))}</span>
+          </button>
+          <button class="bg2-btn-ornate compact" type="button" data-save>
+            <span>${escapeHtml(t("common.saveChanges"))}</span>
+          </button>
         </div>
+      </div>
+    </section>
+  `;
 
-        <div class="bg2-modal-footer space-between" style="margin-top:16px;">
-          <span style="font-size:15px;color:var(--bg2-text-carved-mid);text-shadow:1.5px 2px 2px #000;">
-            ${escapeHtml(t("settings.footerMeta", { version: props.version }))}
-          </span>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <button class="bg2-btn" type="button" data-close>
-              <span>${escapeHtml(t("common.cancel"))}</span>
-            </button>
-            <button class="bg2-btn-ornate compact" type="button" data-save>
-              <span>${escapeHtml(t("common.saveChanges"))}</span>
-            </button>
-          </div>
-        </div>
-      </section>
-    `;
-
-    backdrop.querySelectorAll<HTMLButtonElement>("[data-close]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        props.coordinator.stopAll();
-        props.onClose();
-      });
-    });
-
-    backdrop.querySelector<HTMLButtonElement>("[data-change-folder]")?.addEventListener("click", async () => {
+  backdrop.querySelectorAll<HTMLButtonElement>("[data-close]").forEach((btn) => {
+    btn.addEventListener("click", () => {
       props.coordinator.stopAll();
-      const chosen = await props.onSelectFolder();
-      if (chosen) {
-        draftOutputDir = chosen;
-        render(true);
-      }
+      props.onClose();
     });
+  });
 
-    backdrop.querySelectorAll<HTMLButtonElement>("[data-lang-card]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const code = btn.dataset.langCard as LanguageCode | undefined;
-        if (!code) return;
-        draftLanguage = code;
-        render(true);
-      });
-    });
+  const outputPathEl = backdrop.querySelector<HTMLElement>("[data-output-path]");
+  const outputPathBox = outputPathEl?.closest<HTMLElement>(".bg2-path-box") ?? null;
 
-    backdrop.querySelector<HTMLButtonElement>("[data-save]")?.addEventListener("click", async () => {
-      props.coordinator.stopAll();
-      const saveBtn = backdrop.querySelector<HTMLButtonElement>("[data-save]");
-      if (saveBtn) saveBtn.disabled = true;
-      await props.onSave({ output_dir: draftOutputDir, language: draftLanguage });
-    });
-
-    if (notify) {
-      props.onDomUpdated?.();
+  backdrop.querySelector<HTMLButtonElement>("[data-change-folder]")?.addEventListener("click", async () => {
+    props.coordinator.stopAll();
+    const chosen = await props.onSelectFolder();
+    if (chosen) {
+      draftOutputDir = chosen;
+      if (outputPathEl) outputPathEl.textContent = chosen;
+      if (outputPathBox) outputPathBox.setAttribute("title", chosen);
     }
-  };
+  });
 
-  render(false);
+  const langCards = backdrop.querySelectorAll<HTMLButtonElement>("[data-lang-card]");
+  langCards.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = btn.dataset.langCard as LanguageCode | undefined;
+      if (!code || code === draftLanguage) return;
+      draftLanguage = code;
+      langCards.forEach((card) => {
+        const isSelected = card.dataset.langCard === draftLanguage;
+        card.classList.toggle("selected", isSelected);
+        card.setAttribute("aria-pressed", String(isSelected));
+      });
+    });
+  });
+
+  backdrop.querySelector<HTMLButtonElement>("[data-save]")?.addEventListener("click", async () => {
+    props.coordinator.stopAll();
+    const saveBtn = backdrop.querySelector<HTMLButtonElement>("[data-save]");
+    if (saveBtn) saveBtn.disabled = true;
+    await props.onSave({ output_dir: draftOutputDir, language: draftLanguage });
+  });
+
   return backdrop;
 }
