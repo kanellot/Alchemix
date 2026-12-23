@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import secrets
 import threading
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -14,6 +15,7 @@ from alchemix.audio_io.audio import AudioService
 from alchemix.core.config import ConfigManager, get_models_dir
 from alchemix.core.errors import AlchemixError
 from alchemix.core.jobs import JobManager
+from alchemix.core.logging_utils import DiagnosticLogManager, get_logs_dir
 from alchemix.installer.manager import ModeManager
 from alchemix.installer.manifest import ModelsManifest, load_manifest
 
@@ -48,6 +50,7 @@ class AppState:
     audio_service: AudioService = field(default_factory=AudioService)
     event_hub: EventHub = field(default_factory=EventHub)
     frontend_dist: Path = field(default_factory=lambda: DEFAULT_FRONTEND_DIST)
+    diagnostic_logger: DiagnosticLogManager | None = None
     window: Any = None
     is_maximized: bool = False
     restore_bounds: tuple[int, int, int, int] | None = None
@@ -58,6 +61,10 @@ class AppState:
     _job_manager: JobManager | None = field(default=None, init=False, repr=False)
     _downloads_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     active_downloads: dict[str, threading.Event] = field(default_factory=dict, init=False)
+
+    def __post_init__(self) -> None:
+        if self.diagnostic_logger is None:
+            self.diagnostic_logger = DiagnosticLogManager(logs_dir=get_logs_dir(self.models_dir.parent))
 
     @property
     def mode_manager(self) -> ModeManager:
@@ -77,6 +84,7 @@ class AppState:
                 mode_manager=self.mode_manager,
                 models_dir=self.models_dir,
                 event_callback=self.event_hub.publish,
+                diagnostic_logger=self.diagnostic_logger,
             )
         return self._job_manager
 
@@ -120,7 +128,8 @@ def create_app(state: AppState | None = None) -> Any:
     )
 
     @app.exception_handler(AlchemixError)
-    async def _handle_alchemix_error(_request: Request, exc: AlchemixError) -> JSONResponse:
+    async def _handle_alchemix_error(request: Request, exc: AlchemixError) -> JSONResponse:
+        request.state.alchemix_error_code = exc.error_code
         return JSONResponse(status_code=exc.http_status, content=exc.to_dict())
 
     @app.middleware("http")
@@ -129,6 +138,7 @@ def create_app(state: AppState | None = None) -> Any:
         if path.startswith("/api/v1/") and request.method != "OPTIONS":
             provided = request.headers.get(SESSION_TOKEN_HEADER)
             if not verify_session_token(provided, app_state.session_token):
+                request.state.alchemix_error_code = "ERR_UNAUTHORIZED"
                 return JSONResponse(
                     status_code=401,
                     content={
@@ -138,6 +148,28 @@ def create_app(state: AppState | None = None) -> Any:
                     },
                 )
         return await call_next(request)
+
+    @app.middleware("http")
+    async def _log_api_requests(request: Request, call_next: Any) -> Any:
+        logger = app_state.diagnostic_logger
+        if logger is None or not logger.enabled:
+            return await call_next(request)
+        path = request.url.path
+        if not path.startswith("/api/v1/") and not path.startswith("/ws/"):
+            return await call_next(request)
+        started = time.perf_counter()
+        response = await call_next(request)
+        duration_ms = (time.perf_counter() - started) * 1000.0
+        error_code = getattr(request.state, "alchemix_error_code", None)
+        logger.log_api_request(
+            method=request.method,
+            path=path,
+            status_code=response.status_code,
+            duration_ms=duration_ms,
+            query=request.url.query,
+            error_code=error_code,
+        )
+        return response
 
     app.include_router(build_system_router(app_state))
     app.include_router(build_models_router(app_state))

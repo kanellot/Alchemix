@@ -9,8 +9,9 @@ import time
 from pathlib import Path
 
 from alchemix.api.server import AppState, create_app
-from alchemix.core.config import ConfigManager, get_models_dir
+from alchemix.core.config import ConfigManager, get_data_dir, get_models_dir
 from alchemix.core.jobs import cleanup_tmp_jobs
+from alchemix.core.logging_utils import DiagnosticLogManager, build_session_header, get_logs_dir
 from alchemix.installer.downloader import cleanup_part_files
 from alchemix.window_bounds import (
     apply_maximized_bounds,
@@ -55,11 +56,28 @@ def main() -> None:
 
     config_manager = ConfigManager()
     config = config_manager.load()
+    data_dir = get_data_dir()
     models_dir = get_models_dir()
 
     run_startup_hygiene(Path(config.output_dir), models_dir)
 
-    state = AppState(config_manager=config_manager, models_dir=models_dir)
+    diagnostic_logger = DiagnosticLogManager(logs_dir=get_logs_dir(data_dir))
+    session_header = (
+        build_session_header(
+            active_backend=config.active_backend,
+            active_mode=config.active_mode,
+            installed_modes=list(config.installed_modes),
+        )
+        if config.enable_diagnostic_logs
+        else None
+    )
+    diagnostic_logger.configure(config.enable_diagnostic_logs, session_header=session_header)
+
+    state = AppState(
+        config_manager=config_manager,
+        models_dir=models_dir,
+        diagnostic_logger=diagnostic_logger,
+    )
     app = create_app(state)
     port = _allocate_ephemeral_port(HOST)
 
@@ -134,6 +152,7 @@ def main() -> None:
     state.cancel_all_operations()
     server.should_exit = True
     server_thread.join(timeout=2.0)
+    diagnostic_logger.close()
 
 
 if __name__ == "__main__":

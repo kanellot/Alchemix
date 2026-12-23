@@ -145,6 +145,7 @@ class AppConfig:
     active_mode: ModeId | None = None
     installed_modes: list[ModeId] = field(default_factory=list)
     output_dir: str = field(default_factory=lambda: str(get_default_output_dir()))
+    enable_diagnostic_logs: bool = False
     ui_preferences: UiPreferences = field(default_factory=UiPreferences)
 
     def __post_init__(self) -> None:
@@ -186,6 +187,7 @@ class AppConfig:
             raise TypeError("ui_preferences must be a UiPreferences instance or mapping")
 
         self.onboarding_completed = bool(self.onboarding_completed)
+        self.enable_diagnostic_logs = bool(self.enable_diagnostic_logs)
         if self.active_backend is not None and not isinstance(self.active_backend, str):
             raise TypeError("active_backend must be a string or None")
 
@@ -199,6 +201,7 @@ class AppConfig:
             "active_mode": self.active_mode,
             "installed_modes": list(self.installed_modes),
             "output_dir": self.output_dir,
+            "enable_diagnostic_logs": self.enable_diagnostic_logs,
             "ui_preferences": self.ui_preferences.to_dict(),
         }
 
@@ -231,6 +234,7 @@ class AppConfig:
             active_mode=cast(ModeId | None, data.get("active_mode")),
             installed_modes=cast(list[ModeId], list(raw_modes)),
             output_dir=output_dir,
+            enable_diagnostic_logs=bool(data.get("enable_diagnostic_logs", False)),
             ui_preferences=UiPreferences.from_dict(raw_ui),
         )
 

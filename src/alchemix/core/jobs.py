@@ -8,6 +8,7 @@ import shutil
 import struct
 import threading
 import time
+import traceback
 import uuid
 import wave
 from collections.abc import Callable
@@ -22,6 +23,11 @@ from alchemix.core.errors import (
     InsufficientDiskSpaceError,
     ModeIncompleteError,
     NoModeInstalledError,
+)
+from alchemix.core.logging_utils import (
+    DiagnosticLogManager,
+    attach_subprocess_file_handler,
+    detach_subprocess_file_handler,
 )
 from alchemix.engines.base import TaskType
 from alchemix.engines.router import InferenceRouter
@@ -275,10 +281,25 @@ def _subprocess_worker_entry(
     manifest_path: str | None,
     hardware_backend: str,
     chunk_size: int | None,
+    log_path: str | None = None,
 ) -> None:
     """Top-level spawn-safe subprocess entrypoint enforcing Zero-Idle isolation."""
+    import logging
+
+    log_handler = attach_subprocess_file_handler(log_path)
+    worker_logger = logging.getLogger("alchemix.jobs.worker")
+    started = time.perf_counter()
     try:
         from alchemix.installer.manifest import load_manifest
+
+        worker_logger.info(
+            "Job %s started in subprocess (task=%s, mode=%s, backend=%s, audio=%s)",
+            job_id,
+            task,
+            mode_id,
+            hardware_backend,
+            audio_path,
+        )
 
         def _emit(pct: float, stage: str) -> None:
             ipc_queue.put({"type": "progress", "job_id": job_id, "progress": pct, "stage": stage})
@@ -314,10 +335,30 @@ def _subprocess_worker_entry(
             write_wav_pcm24(out_file, stem_audio, sample_rate=OUTPUT_SAMPLE_RATE)
             written[stem_name] = str(out_file)
 
+        duration_s = time.perf_counter() - started
+        worker_logger.info(
+            "Job %s completed in %.2fs (stems=%s)",
+            job_id,
+            duration_s,
+            list(written.keys()),
+        )
         ipc_queue.put({"type": "completed", "job_id": job_id, "stems": written})
     except AlchemixError as exc:
+        worker_logger.error(
+            "Job %s failed with AlchemixError %s: %s\n%s",
+            job_id,
+            exc.error_code,
+            exc,
+            traceback.format_exc(),
+        )
         ipc_queue.put({"type": "error", "job_id": job_id, "error": exc.to_dict()})
     except Exception as exc:
+        worker_logger.error(
+            "Job %s failed with unexpected error: %s\n%s",
+            job_id,
+            exc,
+            traceback.format_exc(),
+        )
         ipc_queue.put(
             {
                 "type": "error",
@@ -329,6 +370,8 @@ def _subprocess_worker_entry(
                 },
             }
         )
+    finally:
+        detach_subprocess_file_handler(log_handler)
 
 
 class JobManager:
@@ -344,6 +387,7 @@ class JobManager:
         disk_free_fn: DiskFreeFn | None = None,
         event_callback: EventCallback | None = None,
         worker_target: WorkerTarget | None = None,
+        diagnostic_logger: DiagnosticLogManager | None = None,
     ) -> None:
         self.config_manager = config_manager
         self.mode_manager = mode_manager
@@ -354,6 +398,7 @@ class JobManager:
         self._worker_target = (
             worker_target if worker_target is not None else _subprocess_worker_entry
         )
+        self._diagnostic_logger = diagnostic_logger
 
         self._lock = threading.Lock()
         self._jobs: dict[str, JobRecord] = {}
@@ -374,6 +419,14 @@ class JobManager:
                 self._cancelled_emitted.add(record.job_id)
             payload = record.to_dict()
         if should_emit:
+            if self._diagnostic_logger is not None:
+                self._diagnostic_logger.log_event(
+                    "job",
+                    f"Job {record.job_id} cancelled",
+                    job_id=record.job_id,
+                    task=record.task,
+                    mode=record.mode_id,
+                )
             self._emit_event("job.cancelled", payload)
         return payload
 
@@ -479,6 +532,13 @@ class JobManager:
                 "hardware_backend": hardware_backend or config.active_backend or "cpu",
                 "chunk_size": chunk_size,
             }
+            if (
+                self._worker_target is _subprocess_worker_entry
+                and self._diagnostic_logger is not None
+                and self._diagnostic_logger.enabled
+                and self._diagnostic_logger.log_path is not None
+            ):
+                kwargs["log_path"] = str(self._diagnostic_logger.log_path)
             if worker_kwargs:
                 kwargs.update(worker_kwargs)
 
@@ -489,6 +549,15 @@ class JobManager:
                 daemon=True,
             )
             process.start()
+            if self._diagnostic_logger is not None:
+                self._diagnostic_logger.log_event(
+                    "job",
+                    f"Job {job_id} started",
+                    job_id=job_id,
+                    task=task,
+                    mode=active_mode,
+                    backend=kwargs["hardware_backend"],
+                )
         except Exception:
             with self._lock:
                 if self._active_job_id == job_id:
@@ -612,12 +681,28 @@ class JobManager:
                         "details": {"message": str(exc)},
                     }
                 self._emit_event("job.error", record.to_dict())
+                if self._diagnostic_logger is not None:
+                    self._diagnostic_logger.log_event(
+                        "job",
+                        f"Job {record.job_id} commit failed",
+                        job_id=record.job_id,
+                        error=record.error,
+                    )
                 return
 
             with self._lock:
                 record.status = "completed"
                 record.progress = 100.0
                 record.stage = "completed"
+            if self._diagnostic_logger is not None:
+                self._diagnostic_logger.log_event(
+                    "job",
+                    f"Job {record.job_id} completed",
+                    job_id=record.job_id,
+                    task=record.task,
+                    mode=record.mode_id,
+                    output_dir=str(record.final_dir) if record.final_dir else None,
+                )
             self._emit_event("job.completed", record.to_dict())
             return
 
@@ -630,6 +715,15 @@ class JobManager:
                 "i18n_key": "errors.internal",
                 "details": {"exit_code": process.exitcode},
             }
+        if self._diagnostic_logger is not None:
+            self._diagnostic_logger.log_event(
+                "job",
+                f"Job {record.job_id} failed",
+                job_id=record.job_id,
+                task=record.task,
+                mode=record.mode_id,
+                error=record.error,
+            )
         self._emit_event("job.error", record.to_dict())
 
     def cancel(self, job_id: str) -> dict[str, Any]:

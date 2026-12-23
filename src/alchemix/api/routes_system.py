@@ -17,6 +17,12 @@ from pydantic import BaseModel, Field
 
 from alchemix.api.server import AppState
 from alchemix.core.config import get_data_dir
+from alchemix.core.logging_utils import (
+    MAX_CLIENT_ERROR_MESSAGE_LEN,
+    MAX_CLIENT_ERROR_SOURCE_LEN,
+    MAX_CLIENT_ERROR_STACK_LEN,
+    build_session_header,
+)
 from alchemix.window_bounds import (
     apply_maximized_bounds,
     apply_restored_bounds,
@@ -35,7 +41,16 @@ class ConfigPatch(BaseModel):
     output_dir: str | None = None
     onboarding_completed: bool | None = None
     active_backend: str | None = None
+    enable_diagnostic_logs: bool | None = None
     ui_preferences: dict[str, Any] | None = None
+
+
+class ClientErrorLogRequest(BaseModel):
+    """Request body for POST /api/v1/system/logs/client-error."""
+
+    message: str = Field(max_length=MAX_CLIENT_ERROR_MESSAGE_LEN)
+    source: str = Field(default="", max_length=MAX_CLIENT_ERROR_SOURCE_LEN)
+    stack: str = Field(default="", max_length=MAX_CLIENT_ERROR_STACK_LEN)
 
 
 class OpenFolderRequest(BaseModel):
@@ -160,6 +175,18 @@ def build_system_router(state: AppState) -> APIRouter:
                     "details": {"message": str(exc)},
                 },
             ) from exc
+        if "enable_diagnostic_logs" in changes and state.diagnostic_logger is not None:
+            header = None
+            if updated.enable_diagnostic_logs:
+                header = build_session_header(
+                    active_backend=updated.active_backend,
+                    active_mode=updated.active_mode,
+                    installed_modes=list(updated.installed_modes),
+                )
+            state.diagnostic_logger.configure(
+                updated.enable_diagnostic_logs,
+                session_header=header,
+            )
         payload = updated.to_dict()
         payload["models_dir"] = str(state.models_dir)
         return payload
@@ -221,6 +248,26 @@ def build_system_router(state: AppState) -> APIRouter:
     @router.post("/open-folder", status_code=204, response_class=Response)
     async def open_folder(body: OpenFolderRequest) -> None:
         _open_folder_in_os(Path(body.path))
+
+    @router.post("/logs/open-folder")
+    async def open_logs_folder() -> dict[str, Any]:
+        logger = state.diagnostic_logger
+        logs_dir = logger.logs_dir if logger is not None else get_data_dir() / "logs"
+        try:
+            _open_folder_in_os(logs_dir)
+            return {"ok": True, "path": str(logs_dir)}
+        except Exception:
+            return {"ok": False, "path": str(logs_dir)}
+
+    @router.post("/logs/client-error")
+    async def log_client_error(body: ClientErrorLogRequest) -> dict[str, bool]:
+        if state.diagnostic_logger is not None:
+            state.diagnostic_logger.log_client_error(
+                body.message,
+                source=body.source,
+                stack=body.stack,
+            )
+        return {"ok": True}
 
     @router.get("/window/state")
     async def get_window_state() -> dict[str, bool]:
