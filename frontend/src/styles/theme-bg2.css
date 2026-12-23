@@ -320,6 +320,15 @@ input:focus-visible,
   white-space: nowrap;
 }
 
+.bg2-btn > span,
+.bg2-btn > svg,
+.bg2-btn-ornate > span,
+.bg2-btn-ornate > svg,
+.bg2-medallion-btn > span,
+.bg2-medallion-btn > svg {
+  pointer-events: none;
+}
+
 .bg2-btn:hover:not(:disabled) {
   color: #ffffff;
 }
@@ -328,10 +337,15 @@ input:focus-visible,
 .bg2-btn:active:not(:disabled),
 .bg2-btn.active {
   color: #c8d4d8;
-  padding-left: 20.6px;
-  padding-right: 17.4px;
-  padding-top: 11px;
-  padding-bottom: 7px;
+}
+
+.bg2-btn.is-pressing > span,
+.bg2-btn.is-pressing > svg,
+.bg2-btn:active:not(:disabled) > span,
+.bg2-btn:active:not(:disabled) > svg,
+.bg2-btn.active > span,
+.bg2-btn.active > svg {
+  transform: translate(1.6px, 2px);
 }
 
 .bg2-btn:disabled,
@@ -362,10 +376,13 @@ input:focus-visible,
 .bg2-btn-ornate.is-pressing,
 .bg2-btn-ornate:active:not(:disabled) {
   color: #e6c66f;
-  padding-left: 31.8px;
-  padding-right: 28.2px;
-  padding-top: 12.2px;
-  padding-bottom: 7.8px;
+}
+
+.bg2-btn-ornate.is-pressing > span,
+.bg2-btn-ornate.is-pressing > svg,
+.bg2-btn-ornate:active:not(:disabled) > span,
+.bg2-btn-ornate:active:not(:disabled) > svg {
+  transform: translate(1.8px, 2.2px);
 }
 
 .bg2-btn-ornate.compact {
@@ -374,12 +391,11 @@ input:focus-visible,
   font-size: 14px;
 }
 
-.bg2-btn-ornate.compact.is-pressing,
-.bg2-btn-ornate.compact:active:not(:disabled) {
-  padding-left: 25.8px;
-  padding-right: 22.2px;
-  padding-top: 11px;
-  padding-bottom: 7px;
+.bg2-btn-ornate.compact.is-pressing > span,
+.bg2-btn-ornate.compact.is-pressing > svg,
+.bg2-btn-ornate.compact:active:not(:disabled) > span,
+.bg2-btn-ornate.compact:active:not(:disabled) > svg {
+  transform: translate(1.8px, 2px);
 }
 
 /* Mini carved stone buttons (S / M, CAT / ES / EN) */
@@ -391,13 +407,13 @@ input:focus-visible,
   letter-spacing: 0.04em;
 }
 
-.bg2-btn-mini.is-pressing,
-.bg2-btn-mini:active:not(:disabled),
-.bg2-btn-mini.active {
-  padding-left: 9.4px;
-  padding-right: 6.6px;
-  padding-top: 5.6px;
-  padding-bottom: 2.4px;
+.bg2-btn-mini.is-pressing > span,
+.bg2-btn-mini.is-pressing > svg,
+.bg2-btn-mini:active:not(:disabled) > span,
+.bg2-btn-mini:active:not(:disabled) > svg,
+.bg2-btn-mini.active > span,
+.bg2-btn-mini.active > svg {
+  transform: translate(1.4px, 1.6px);
 }
 
 .bg2-btn-sm {
@@ -405,12 +421,11 @@ input:focus-visible,
   padding: 6px 14px;
 }
 
-.bg2-btn-sm.is-pressing,
-.bg2-btn-sm:active:not(:disabled) {
-  padding-left: 15.2px;
-  padding-right: 12.8px;
-  padding-top: 7.4px;
-  padding-bottom: 4.6px;
+.bg2-btn-sm.is-pressing > span,
+.bg2-btn-sm.is-pressing > svg,
+.bg2-btn-sm:active:not(:disabled) > span,
+.bg2-btn-sm:active:not(:disabled) > svg {
+  transform: translate(1.2px, 1.4px);
 }
 
 .bg2-btn-danger {

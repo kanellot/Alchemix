@@ -33,6 +33,7 @@ export class MultiTrackPlayer {
   private pauseOffsetSec = 0;
   private durationSec = 0;
   private playToken = 0;
+  private loadToken = 0;
   private pendingSeekSec: number | null = null;
   private seekRafId: number | null = null;
   private onEndedCallback: (() => void) | null = null;
@@ -77,33 +78,43 @@ export class MultiTrackPlayer {
     definitions: TrackDefinition[],
     headers?: Record<string, string>,
   ): Promise<void> {
-    this.dispose();
-    let maxDuration = 0;
+    const token = ++this.loadToken;
+    this.clearTracks();
 
-    for (const def of definitions) {
-      let buffer = def.buffer;
-      if (!buffer) {
-        const resp = await fetch(def.url, { headers });
-        if (!resp.ok) {
-          throw new Error(`Failed loading audio track ${def.stem}: HTTP ${resp.status}`);
+    const decoded = await Promise.all(
+      definitions.map(async (def) => {
+        let buffer = def.buffer;
+        if (!buffer) {
+          const resp = await fetch(def.url, { headers });
+          if (!resp.ok) {
+            throw new Error(`Failed loading audio track ${def.stem}: HTTP ${resp.status}`);
+          }
+          const arrayBuf = await resp.arrayBuffer();
+          buffer = await this.ctx.decodeAudioData(arrayBuf);
         }
-        const arrayBuf = await resp.arrayBuffer();
-        buffer = await this.ctx.decodeAudioData(arrayBuf);
-      }
+        return { stem: def.stem, buffer };
+      }),
+    );
 
+    if (token !== this.loadToken) {
+      return;
+    }
+
+    let maxDuration = 0;
+    for (const item of decoded) {
       const gainNode = this.ctx.createGain();
       gainNode.gain.value = 1.0;
       gainNode.connect(this.masterGain);
 
-      this.tracks.set(def.stem, {
-        stem: def.stem,
-        buffer,
+      this.tracks.set(item.stem, {
+        stem: item.stem,
+        buffer: item.buffer,
         gainNode,
         sourceNode: null,
         muted: false,
         solo: false,
       });
-      maxDuration = Math.max(maxDuration, buffer.duration);
+      maxDuration = Math.max(maxDuration, item.buffer.duration);
     }
 
     this.durationSec = maxDuration;
@@ -240,6 +251,11 @@ export class MultiTrackPlayer {
   }
 
   public dispose(): void {
+    this.loadToken += 1;
+    this.clearTracks();
+  }
+
+  private clearTracks(): void {
     this.stop();
     for (const track of this.tracks.values()) {
       track.gainNode.disconnect();

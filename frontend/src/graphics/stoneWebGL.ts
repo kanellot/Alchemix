@@ -175,32 +175,6 @@ function buildProgram(
   return prog;
 }
 
-function isScrollContainer(el: HTMLElement): boolean {
-  const style = window.getComputedStyle(el);
-  const oy = style.overflowY;
-  const ox = style.overflowX;
-  return (
-    oy === "auto" ||
-    oy === "scroll" ||
-    oy === "overlay" ||
-    ox === "auto" ||
-    ox === "scroll" ||
-    ox === "overlay"
-  );
-}
-
-function getScrollableAncestors(el: HTMLElement, boundary: HTMLElement): HTMLElement[] {
-  const result: HTMLElement[] = [];
-  let cur = el.parentElement;
-  while (cur && cur !== boundary && cur !== document.body && cur !== document.documentElement) {
-    if (isScrollContainer(cur)) {
-      result.push(cur);
-    }
-    cur = cur.parentElement;
-  }
-  return result;
-}
-
 function createStoneSurface(
   rootEl: HTMLElement,
   isModal: boolean,
@@ -279,8 +253,7 @@ function createStoneSurface(
 
   let trackedElements: HTMLElement[] = [];
   const elemState = new WeakMap<HTMLElement, ElemState>();
-  const elemClipAncestors = new WeakMap<HTMLElement, HTMLElement[]>();
-  const boundCleanups: Array<() => void> = [];
+  const boundCleanups = new Map<HTMLElement, () => void>();
 
   let rockFbo: FboTarget | null = null;
   let uiFbo: FboTarget | null = null;
@@ -298,10 +271,10 @@ function createStoneSurface(
   };
 
   const clearBindings = (): void => {
-    for (const cleanup of boundCleanups) {
+    for (const cleanup of boundCleanups.values()) {
       cleanup();
     }
-    boundCleanups.length = 0;
+    boundCleanups.clear();
   };
 
   const renderNow = (): void => {
@@ -363,8 +336,6 @@ function createStoneSurface(
     gl.uniform1f(uiUDpr, dpr);
 
     // Base slab.
-    gl.disable(gl.SCISSOR_TEST);
-    let scissorEnabled = false;
     gl.uniform4f(uiURect, 0, 0, effCssW, effCssH);
     gl.uniform4f(uiUElemRect, 0, 0, effCssW, effCssH);
     gl.uniform4f(uiUElemMeta, 0.0, 0.0, isModal ? 1.0 : 0.0, 0.0);
@@ -377,7 +348,7 @@ function createStoneSurface(
       const r = el.getBoundingClientRect();
       if (r.width <= 0 || r.height <= 0) continue;
 
-      let x = r.left - surfRect.left;
+      const x = r.left - surfRect.left;
       const yBase = r.top - surfRect.top;
       let y = yBase;
       const w = r.width;
@@ -394,60 +365,10 @@ function createStoneSurface(
       const pressVal = Math.max(st.press, activeToggle);
 
       const pad = elemType === TYPE_BTN_ORNATE ? 26 : 12;
-      const ancestors = elemClipAncestors.get(el);
-      if (ancestors && ancestors.length > 0) {
-        let clipLeft = 0;
-        let clipTop = 0;
-        let clipRight = effCssW;
-        let clipBottom = effCssH;
-        for (const anc of ancestors) {
-          if (!anc.isConnected) continue;
-          const ar = anc.getBoundingClientRect();
-          const aLeft = ar.left + anc.clientLeft - surfRect.left;
-          const aTop = ar.top + anc.clientTop - surfRect.top;
-          const aRight = aLeft + anc.clientWidth;
-          const aBottom = aTop + anc.clientHeight;
-          clipLeft = Math.max(clipLeft, aLeft);
-          clipTop = Math.max(clipTop, aTop);
-          clipRight = Math.min(clipRight, aRight);
-          clipBottom = Math.min(clipBottom, aBottom);
-        }
-        if (
-          clipRight <= clipLeft ||
-          clipBottom <= clipTop ||
-          x + w + pad <= clipLeft ||
-          x - pad >= clipRight ||
-          y + h + pad <= clipTop ||
-          y - pad >= clipBottom
-        ) {
-          continue;
-        }
-        const sx = Math.max(0, Math.floor(clipLeft * dpr));
-        const sxEnd = Math.min(pxW, Math.ceil(clipRight * dpr));
-        const syTop = Math.max(0, Math.floor(clipTop * dpr));
-        const syBot = Math.min(pxH, Math.ceil(clipBottom * dpr));
-        const sw = sxEnd - sx;
-        const sh = syBot - syTop;
-        if (sw <= 0 || sh <= 0) continue;
-        if (!scissorEnabled) {
-          gl.enable(gl.SCISSOR_TEST);
-          scissorEnabled = true;
-        }
-        // WebGL scissor origin is bottom-left.
-        gl.scissor(sx, pxH - syBot, sw, sh);
-      } else if (scissorEnabled) {
-        gl.disable(gl.SCISSOR_TEST);
-        scissorEnabled = false;
-      }
-
       gl.uniform4f(uiURect, x - pad, y - pad, w + pad * 2, h + pad * 2);
       gl.uniform4f(uiUElemRect, x, y, w, h);
       gl.uniform4f(uiUElemMeta, elemType, pressVal, isModal ? 1.0 : 0.0, st.seed);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }
-
-    if (scissorEnabled) {
-      gl.disable(gl.SCISSOR_TEST);
     }
 
     // Pass 3: Directional lighting, self-shadowing, cavity AO & slate albedo composite.
@@ -499,7 +420,6 @@ function createStoneSurface(
   const isScopedSurface = rootEl.hasAttribute("data-stem-stone-surface");
 
   const syncElements = (): void => {
-    clearBindings();
     trackedElements = Array.from(rootEl.querySelectorAll<HTMLElement>(TRACKED_SELECTOR)).filter(
       (el) => {
         if (el.closest(".bg2-modal-layer") && !isModal) return false;
@@ -511,23 +431,31 @@ function createStoneSurface(
       },
     );
 
+    const activeSet = new Set<HTMLElement>(trackedElements);
+    for (const [boundEl, cleanup] of boundCleanups.entries()) {
+      if (!boundEl.isConnected || !activeSet.has(boundEl)) {
+        cleanup();
+        boundCleanups.delete(boundEl);
+      }
+    }
+
     trackedElements.forEach((el, idx) => {
-      const existing = elemState.get(el);
-      if (!existing) {
+      if (!elemState.has(el)) {
         elemState.set(el, { press: 0, seed: idx * 7.13 });
       }
-      const ancestors = getScrollableAncestors(el, rootEl);
-      elemClipAncestors.set(el, ancestors);
       const elemType = getElemType(el);
-      if (elemType === TYPE_BTN || elemType === TYPE_BTN_ORNATE || elemType === TYPE_MEDALLION) {
+      if (
+        (elemType === TYPE_BTN || elemType === TYPE_BTN_ORNATE || elemType === TYPE_MEDALLION) &&
+        !boundCleanups.has(el)
+      ) {
         const setPressed = (val: number): void => {
           const st = elemState.get(el);
           if (!st || st.press === val) return;
           if (val > 0.5 && (el as HTMLButtonElement).disabled) return;
           st.press = val;
           el.classList.toggle("is-pressing", val > 0.5);
-          // Exactly 1 single frame on pointer press/release.
-          renderNow();
+          // Coalesce onto microtask so pointer dispatch is never blocked by WebGL.
+          requestRender();
         };
         const onDown = (): void => setPressed(1);
         const onUp = (): void => setPressed(0);
@@ -535,7 +463,7 @@ function createStoneSurface(
         el.addEventListener("pointerup", onUp);
         el.addEventListener("pointerleave", onUp);
         el.addEventListener("pointercancel", onUp);
-        boundCleanups.push(() => {
+        boundCleanups.set(el, () => {
           el.removeEventListener("pointerdown", onDown);
           el.removeEventListener("pointerup", onUp);
           el.removeEventListener("pointerleave", onUp);
