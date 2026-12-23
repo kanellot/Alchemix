@@ -347,6 +347,52 @@ class TestFrontendContractsE12(unittest.TestCase):
                     f"Unexpected {prop} on non-fallback rule {sel!r}",
                 )
 
+    def test_icon_slot_hidden_is_not_overridden_by_other_css_rules(self) -> None:
+        css = (ROOT / "frontend" / "src" / "styles" / "theme-bg2.css").read_text(encoding="utf-8")
+        css_no_comments = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+
+        def _specificity(selector: str) -> tuple[int, int, int]:
+            ids = len(re.findall(r"#[A-Za-z_-][\w-]*", selector))
+            classes = len(re.findall(r"\.[A-Za-z_-][\w-]*", selector))
+            attrs = len(re.findall(r"\[[^\]]+\]", selector))
+            pseudo_classes = len(re.findall(r"(?<!:):[A-Za-z_-][\w-]*", selector))
+            cleaned = re.sub(r"\[[^\]]+\]", "", selector)
+            cleaned = re.sub(r"[#.][A-Za-z_-][\w-]*", "", cleaned)
+            cleaned = re.sub(r"::?[A-Za-z_-][\w-]*", "", cleaned)
+            elements = len(re.findall(r"\b[A-Za-z][\w-]*\b", cleaned))
+            return (ids, classes + attrs + pseudo_classes, elements)
+
+        rules = [
+            (sel.strip(), body)
+            for sel, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css_no_comments)
+        ]
+        hidden_indices = [
+            idx
+            for idx, (sel_list, body) in enumerate(rules)
+            if any(
+                s.strip() == ".bg2-icon-slot[hidden]"
+                for s in sel_list.split(",")
+            )
+            and re.search(r"(?<![\w-])display\s*:\s*none\b", body)
+        ]
+        self.assertTrue(hidden_indices, "Missing .bg2-icon-slot[hidden] { display: none; } rule")
+        hidden_idx = hidden_indices[-1]
+        hidden_spec = _specificity(".bg2-icon-slot[hidden]")
+
+        for idx, (sel_list, body) in enumerate(rules):
+            if not re.search(r"(?<![\w-])display\s*:", body):
+                continue
+            for raw_sel in sel_list.split(","):
+                sel = raw_sel.strip()
+                if ".bg2-icon-slot" not in sel or "[hidden]" in sel:
+                    continue
+                spec = _specificity(sel)
+                self.assertFalse(
+                    spec > hidden_spec or (idx > hidden_idx and spec >= hidden_spec),
+                    f"Rule {sel!r} (spec={spec}, idx={idx}) overrides "
+                    f".bg2-icon-slot[hidden] (spec={hidden_spec}, idx={hidden_idx})",
+                )
+
     def test_client_ts_exposes_start_window_drag(self) -> None:
         client_ts = (ROOT / "frontend" / "src" / "api" / "client.ts").read_text(encoding="utf-8")
         self.assertIn("startWindowDrag():", client_ts)
