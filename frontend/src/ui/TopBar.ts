@@ -43,7 +43,10 @@ export function updateTopBarMaximizeButton(
   );
   btn.setAttribute("aria-label", label);
   btn.setAttribute("title", label);
-  btn.innerHTML = isMaximized ? ICONS.winRestore : ICONS.winMaximize;
+  const maxSlot = btn.querySelector<HTMLElement>('[data-win-icon="maximize"]');
+  const restoreSlot = btn.querySelector<HTMLElement>('[data-win-icon="restore"]');
+  if (maxSlot) maxSlot.hidden = isMaximized;
+  if (restoreSlot) restoreSlot.hidden = !isMaximized;
 }
 
 export function renderTopBar(props: TopBarProps): HTMLElement {
@@ -90,14 +93,15 @@ export function renderTopBar(props: TopBarProps): HTMLElement {
         ${langButtonsHtml}
       </div>
       <div class="bg2-window-controls" role="group" aria-label="${escapeHtml(t("common.windowControls.label"))}">
-        <button class="bg2-win-btn" type="button" data-window-action="minimize" aria-label="${escapeHtml(t("common.windowControls.minimize"))}" title="${escapeHtml(t("common.windowControls.minimize"))}">
-          ${ICONS.winMinimize}
+        <button class="bg2-btn bg2-btn-mini bg2-gold-btn bg2-win-btn" type="button" data-window-action="minimize" aria-label="${escapeHtml(t("common.windowControls.minimize"))}" title="${escapeHtml(t("common.windowControls.minimize"))}">
+          <span class="bg2-icon-slot">${ICONS.winMinimize}</span>
         </button>
-        <button class="bg2-win-btn" type="button" data-window-action="toggle-maximize" aria-label="${escapeHtml(maxLabel)}" title="${escapeHtml(maxLabel)}">
-          ${isMaximized ? ICONS.winRestore : ICONS.winMaximize}
+        <button class="bg2-btn bg2-btn-mini bg2-gold-btn bg2-win-btn" type="button" data-window-action="toggle-maximize" aria-label="${escapeHtml(maxLabel)}" title="${escapeHtml(maxLabel)}">
+          <span class="bg2-icon-slot" data-win-icon="maximize"${isMaximized ? " hidden" : ""}>${ICONS.winMaximize}</span>
+          <span class="bg2-icon-slot" data-win-icon="restore"${isMaximized ? "" : " hidden"}>${ICONS.winRestore}</span>
         </button>
-        <button class="bg2-win-btn bg2-win-close" type="button" data-window-action="close" aria-label="${escapeHtml(t("common.windowControls.close"))}" title="${escapeHtml(t("common.windowControls.close"))}">
-          ${ICONS.winClose}
+        <button class="bg2-btn bg2-btn-mini bg2-gold-btn bg2-win-btn bg2-win-close" type="button" data-window-action="close" aria-label="${escapeHtml(t("common.windowControls.close"))}" title="${escapeHtml(t("common.windowControls.close"))}">
+          <span class="bg2-icon-slot">${ICONS.winClose}</span>
         </button>
       </div>
     </div>

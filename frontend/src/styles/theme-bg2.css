@@ -812,56 +812,42 @@ input:focus-visible,
 }
 
 .bg2-win-btn {
-  position: relative;
+  width: 31px;
+  height: 27px;
+  min-width: 31px;
+  padding: 0;
+  gap: 0;
+}
+
+.bg2-win-btn > span,
+.bg2-win-btn > svg,
+.bg2-win-btn .bg2-icon-slot,
+.bg2-win-btn .bg2-icon {
+  pointer-events: none;
+}
+
+.bg2-win-btn .bg2-icon-slot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  color: var(--bg2-text-carved-bright);
-  background: linear-gradient(180deg, rgba(61, 76, 77, 0.85) 0%, rgba(30, 39, 40, 0.92) 100%);
-  border: 1px solid rgba(215, 232, 232, 0.24);
-  border-radius: 2px;
-  box-shadow:
-    inset 1px 1px 0 rgba(235, 246, 245, 0.22),
-    inset -1px -1px 0 rgba(0, 0, 0, 0.85),
-    0 2px 5px rgba(0, 0, 0, 0.8);
-  cursor: pointer;
-  user-select: none;
-  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
 }
 
-.bg2-win-btn .bg2-icon,
-.bg2-win-btn span {
-  pointer-events: none;
-  width: 14px;
-  height: 14px;
+.bg2-win-btn .bg2-icon-slot[hidden] {
+  display: none;
 }
 
-.bg2-win-btn:hover {
-  color: var(--bg2-gold-bright);
-  border-color: rgba(250, 224, 142, 0.52);
-  filter: brightness(1.12);
+.bg2-win-btn .bg2-icon {
+  width: 13px;
+  height: 13px;
 }
 
-.bg2-win-btn:active {
-  background: linear-gradient(180deg, rgba(22, 30, 31, 0.96) 0%, rgba(42, 54, 55, 0.92) 100%);
-  box-shadow: inset 1.5px 1.5px 4px rgba(0, 0, 0, 0.92);
+.bg2-win-btn.bg2-win-close:hover:not(:disabled) {
+  color: #ffd0c6 !important;
 }
 
-.bg2-win-btn:active .bg2-icon {
-  transform: translate(1px, 1px);
-}
-
-.bg2-win-btn.bg2-win-close:hover {
-  color: #ffe3de;
-  border-color: rgba(226, 108, 92, 0.72);
-  background: linear-gradient(180deg, rgba(138, 38, 28, 0.94) 0%, rgba(86, 20, 14, 0.96) 100%);
-}
-
-.bg2-win-btn.bg2-win-close:active {
-  background: linear-gradient(180deg, rgba(68, 16, 12, 0.98) 0%, rgba(108, 26, 18, 0.94) 100%);
+.bg2-win-btn.bg2-win-close.is-pressing,
+.bg2-win-btn.bg2-win-close:active:not(:disabled) {
+  color: #f0a496 !important;
 }
 
 .bg2-main-container {
@@ -1585,6 +1571,16 @@ html.bg2-webgl-fallback .bg2-btn.active,
 html.bg2-webgl-fallback .bg2-btn.is-pressing {
   background: linear-gradient(180deg, #1d2627 0%, #2e3b3c 100%);
   box-shadow: inset 2px 2px 5px rgba(0, 0, 0, 0.9);
+}
+
+html.bg2-webgl-fallback .bg2-win-btn.bg2-win-close:hover:not(:disabled) {
+  border-color: rgba(226, 108, 92, 0.72);
+  background: linear-gradient(180deg, rgba(138, 38, 28, 0.94) 0%, rgba(86, 20, 14, 0.96) 100%);
+}
+
+html.bg2-webgl-fallback .bg2-win-btn.bg2-win-close.is-pressing,
+html.bg2-webgl-fallback .bg2-win-btn.bg2-win-close:active:not(:disabled) {
+  background: linear-gradient(180deg, rgba(68, 16, 12, 0.98) 0%, rgba(108, 26, 18, 0.94) 100%);
 }
 
 html.bg2-webgl-fallback .bg2-slider::-webkit-slider-runnable-track {
