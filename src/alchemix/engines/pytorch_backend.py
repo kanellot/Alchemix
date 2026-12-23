@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import tempfile
+import types
 from collections.abc import Iterator
 from importlib import resources
 from pathlib import Path, PureWindowsPath
@@ -128,9 +129,10 @@ def _verify_device_available(torch_mod: Any, device: str) -> None:
         cuda_mod = getattr(torch_mod, "cuda", None)
         is_available = bool(cuda_mod is not None and cuda_mod.is_available())
         if not is_available:
+            extra = "rocm" if device.startswith("rocm") else "cuda"
             raise RuntimeError(
                 f"Requested device '{device}' is unavailable in active PyTorch ({torch_version}). "
-                "Reinstall the CUDA environment with 'uv sync --extra cuda'."
+                f"Reinstall the {extra.upper()} environment with 'uv sync --extra {extra}'."
             )
         return
     if device.startswith("xpu"):
@@ -184,9 +186,9 @@ def _forward_tqdm_progress(on_progress: ProgressCallback | None) -> Iterator[Non
                 elif getattr(self, "iterable", None) is not None:
                     total = float(len(self.iterable))
             for idx, item in enumerate(super().__iter__(), start=1):
+                yield item
                 if total is not None and total > 0:
                     _emit_fraction(idx / total)
-                yield item
 
         def update(self, n: float | None = 1) -> Any:
             result = super().update(n)
@@ -198,6 +200,17 @@ def _forward_tqdm_progress(on_progress: ProgressCallback | None) -> Iterator[Non
                     if total > 0:
                         _emit_fraction(float(raw_current) / total)
             return result
+
+    class _TqdmModuleProxy:
+        """Lightweight proxy exposing _ForwardingTqdm without mutating global tqdm."""
+
+        tqdm = _ForwardingTqdm
+
+        def __init__(self, module: types.ModuleType) -> None:
+            self._module = module
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(self._module, name)
 
     patched: list[tuple[Any, Any]] = []
     candidate_names = set(_TQDM_PATCH_MODULES)
@@ -211,8 +224,18 @@ def _forward_tqdm_progress(on_progress: ProgressCallback | None) -> Iterator[Non
             if mod is None or not hasattr(mod, "tqdm"):
                 continue
             original = mod.tqdm
-            patched.append((mod, original))
-            mod.tqdm = _ForwardingTqdm
+            if isinstance(original, type) and (
+                issubclass(original, base_tqdm) or original.__name__ == base_tqdm.__name__
+            ):
+                patched.append((mod, original))
+                mod.tqdm = _ForwardingTqdm
+            elif isinstance(original, types.ModuleType) and isinstance(
+                getattr(original, "tqdm", None), type
+            ):
+                patched.append((mod, original))
+                mod.tqdm = _TqdmModuleProxy(original)
+            else:
+                continue
         yield
     finally:
         for mod, original in reversed(patched):
