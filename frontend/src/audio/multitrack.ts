@@ -32,6 +32,9 @@ export class MultiTrackPlayer {
   private startCtxTime = 0;
   private pauseOffsetSec = 0;
   private durationSec = 0;
+  private playToken = 0;
+  private pendingSeekSec: number | null = null;
+  private seekRafId: number | null = null;
   private onEndedCallback: (() => void) | null = null;
 
   constructor(audioContext?: AudioContext) {
@@ -112,8 +115,15 @@ export class MultiTrackPlayer {
     if (this.tracks.size === 0) {
       return;
     }
+    const token = ++this.playToken;
+    this.clearPendingSeek();
+
     if (this.ctx.state === "suspended") {
       await this.ctx.resume();
+    }
+
+    if (token !== this.playToken || this.tracks.size === 0) {
+      return;
     }
 
     const startOffset =
@@ -154,6 +164,8 @@ export class MultiTrackPlayer {
   }
 
   public pause(): void {
+    this.playToken += 1;
+    this.clearPendingSeek();
     if (!this.playing) {
       return;
     }
@@ -163,6 +175,8 @@ export class MultiTrackPlayer {
   }
 
   public stop(): void {
+    this.playToken += 1;
+    this.clearPendingSeek();
     this.playing = false;
     this.pauseOffsetSec = 0;
     this.stopSources();
@@ -171,7 +185,29 @@ export class MultiTrackPlayer {
   public seek(offsetSec: number): void {
     const clamped = Math.max(0, Math.min(this.durationSec, offsetSec));
     if (this.playing) {
-      void this.play(clamped);
+      this.pendingSeekSec = clamped;
+      if (this.seekRafId === null) {
+        const schedule =
+          typeof window !== "undefined" && typeof window.requestAnimationFrame === "function"
+            ? (cb: () => void) => window.requestAnimationFrame(cb)
+            : null;
+        if (schedule) {
+          this.seekRafId = schedule(() => {
+            this.seekRafId = null;
+            const target = this.pendingSeekSec;
+            this.pendingSeekSec = null;
+            if (target !== null && this.playing) {
+              void this.play(target);
+            }
+          });
+        } else {
+          const target = this.pendingSeekSec;
+          this.pendingSeekSec = null;
+          if (target !== null && this.playing) {
+            void this.play(target);
+          }
+        }
+      }
     } else {
       this.pauseOffsetSec = clamped;
     }
@@ -211,6 +247,16 @@ export class MultiTrackPlayer {
     this.tracks.clear();
     this.durationSec = 0;
     this.pauseOffsetSec = 0;
+  }
+
+  private clearPendingSeek(): void {
+    this.pendingSeekSec = null;
+    if (this.seekRafId !== null) {
+      if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(this.seekRafId);
+      }
+      this.seekRafId = null;
+    }
   }
 
   private stopSources(): void {

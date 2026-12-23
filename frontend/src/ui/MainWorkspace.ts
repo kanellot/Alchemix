@@ -120,9 +120,10 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
       <div class="bg2-stone-recessed bg2-wave-well" data-orig-wave></div>
       <div class="bg2-transport-row">
         <button class="bg2-medallion-btn" type="button" data-play="original" aria-label="${escapeHtml(t("player.play"))}">
-          ${ICONS.play}
+          <span class="bg2-icon-slot" data-icon="play">${ICONS.play}</span>
+          <span class="bg2-icon-slot" data-icon="pause" hidden>${ICONS.pause}</span>
         </button>
-        <div class="bg2-timecode bg2-inset-box" data-time="original">00:00 <span>/ ${escapeHtml(formatDuration(props.originalAudio.duration_sec))}</span></div>
+        <div class="bg2-timecode bg2-inset-box" data-time="original"><span data-time-cur>00:00</span> <span>/ ${escapeHtml(formatDuration(props.originalAudio.duration_sec))}</span></div>
         <input class="bg2-slider" type="range" min="0" max="1000" value="0" style="flex:1;" data-seek="original" aria-label="${escapeHtml(t("player.seek"))}" />
         ${ICONS.volume}
         <input class="bg2-slider" type="range" min="0" max="100" value="${volPct}" style="width:92px;" data-volume aria-label="${escapeHtml(t("player.volume"))}" />
@@ -223,7 +224,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
         progressColor: STEM_COLORS.original,
         onSeek: (timeSec) => {
           props.coordinator.originalPlayer.seek(timeSec);
-          syncUi();
+          syncUi(true);
         },
       });
       waveforms.push(origWave);
@@ -247,7 +248,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
         progressColor: stemColor,
         onSeek: (timeSec) => {
           props.coordinator.resultPlayer.seek(timeSec);
-          syncUi();
+          syncUi(true);
         },
       });
       resultWaves.push(wv);
@@ -258,100 +259,212 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
   // Play / Pause controls with mutual pause via AudioTransportCoordinator
   const origPlayBtn = main.querySelector<HTMLButtonElement>('[data-play="original"]');
   const resPlayBtn = main.querySelector<HTMLButtonElement>('[data-play="result"]');
-  const origTimeEl = main.querySelector<HTMLElement>('[data-time="original"]');
-  const resTimeEl = main.querySelector<HTMLElement>('[data-time="result"]');
+  const origPlayIcon = origPlayBtn?.querySelector<HTMLElement>('[data-icon="play"]') ?? null;
+  const origPauseIcon = origPlayBtn?.querySelector<HTMLElement>('[data-icon="pause"]') ?? null;
+  const resPlayIcon = resPlayBtn?.querySelector<HTMLElement>('[data-icon="play"]') ?? null;
+  const resPauseIcon = resPlayBtn?.querySelector<HTMLElement>('[data-icon="pause"]') ?? null;
+  const origTimeCurEl = main.querySelector<HTMLElement>('[data-time="original"] [data-time-cur]');
+  const resTimeCurEl = main.querySelector<HTMLElement>('[data-time="result"] [data-time-cur]');
   const origSeekEl = main.querySelector<HTMLInputElement>('[data-seek="original"]');
   const resSeekEl = main.querySelector<HTMLInputElement>('[data-seek="result"]');
   const volSliders = main.querySelectorAll<HTMLInputElement>("[data-volume]");
 
-  const syncUi = (): void => {
+  let lastOrigPlaying: boolean | null = null;
+  let lastResPlaying: boolean | null = null;
+  let lastOrigTimeStr = "";
+  let lastResTimeStr = "";
+  let lastOrigSeekVal = -1;
+  let lastResSeekVal = -1;
+  let lastOrigWaveTime = -1;
+  let lastResWaveTime = -1;
+  let isSeekingOrig = false;
+  let isSeekingRes = false;
+  let origPlayDesired: boolean | null = null;
+  let resPlayDesired: boolean | null = null;
+
+  const syncPlayButton = (
+    btn: HTMLButtonElement | null,
+    playIcon: HTMLElement | null,
+    pauseIcon: HTMLElement | null,
+    playing: boolean,
+    prev: boolean | null,
+  ): boolean => {
+    if (btn && prev !== playing) {
+      if (playIcon) playIcon.hidden = playing;
+      if (pauseIcon) pauseIcon.hidden = !playing;
+      btn.setAttribute("aria-label", playing ? t("player.pause") : t("player.play"));
+    }
+    return playing;
+  };
+
+  const syncUi = (force = false): void => {
     if (disposed) return;
 
     const origPlaying = props.coordinator.originalPlayer.isPlaying;
     const resPlaying = props.coordinator.resultPlayer.isPlaying;
 
-    if (origPlayBtn) {
-      origPlayBtn.innerHTML = origPlaying ? ICONS.pause : ICONS.play;
-      origPlayBtn.setAttribute("aria-label", origPlaying ? t("player.pause") : t("player.play"));
-    }
-    if (resPlayBtn) {
-      resPlayBtn.innerHTML = resPlaying ? ICONS.pause : ICONS.play;
-      resPlayBtn.setAttribute("aria-label", resPlaying ? t("player.pause") : t("player.play"));
-    }
+    lastOrigPlaying = syncPlayButton(
+      origPlayBtn,
+      origPlayIcon,
+      origPauseIcon,
+      origPlaying,
+      lastOrigPlaying,
+    );
+    lastResPlaying = syncPlayButton(
+      resPlayBtn,
+      resPlayIcon,
+      resPauseIcon,
+      resPlaying,
+      lastResPlaying,
+    );
 
-    if (props.originalAudio) {
+    if (props.originalAudio && (force || origPlaying)) {
       const dur = props.originalAudio.duration_sec;
       const cur = props.coordinator.originalPlayer.currentTime;
-      if (origTimeEl) {
-        origTimeEl.innerHTML = `${escapeHtml(formatDuration(cur))} <span>/ ${escapeHtml(formatDuration(dur))}</span>`;
+      const timeStr = formatDuration(cur);
+      if (origTimeCurEl && timeStr !== lastOrigTimeStr) {
+        lastOrigTimeStr = timeStr;
+        origTimeCurEl.textContent = timeStr;
       }
-      if (origSeekEl && dur > 0) {
-        origSeekEl.value = String(Math.round((cur / dur) * 1000));
+      if (origSeekEl && dur > 0 && !isSeekingOrig) {
+        const nextVal = Math.round((cur / dur) * 1000);
+        if (nextVal !== lastOrigSeekVal) {
+          lastOrigSeekVal = nextVal;
+          origSeekEl.value = String(nextVal);
+        }
       }
-      if (origWave && dur > 0) {
+      if (origWave && dur > 0 && (force || cur !== lastOrigWaveTime)) {
+        lastOrigWaveTime = cur;
         origWave.setTime(cur);
       }
     }
 
-    if (hasResult && props.result) {
+    if (hasResult && props.result && (force || resPlaying)) {
       const dur = props.result.durationSec;
       const cur = props.coordinator.resultPlayer.currentTime;
-      if (resTimeEl) {
-        resTimeEl.innerHTML = `${escapeHtml(formatDuration(cur))} <span>/ ${escapeHtml(formatDuration(dur))}</span>`;
+      const timeStr = formatDuration(cur);
+      if (resTimeCurEl && timeStr !== lastResTimeStr) {
+        lastResTimeStr = timeStr;
+        resTimeCurEl.textContent = timeStr;
       }
-      if (resSeekEl && dur > 0) {
-        resSeekEl.value = String(Math.round((cur / dur) * 1000));
+      if (resSeekEl && dur > 0 && !isSeekingRes) {
+        const nextVal = Math.round((cur / dur) * 1000);
+        if (nextVal !== lastResSeekVal) {
+          lastResSeekVal = nextVal;
+          resSeekEl.value = String(nextVal);
+        }
       }
-      resultWaves.forEach((wv) => {
-        if (dur > 0) wv.setTime(cur);
-      });
+      if (dur > 0 && (force || cur !== lastResWaveTime)) {
+        lastResWaveTime = cur;
+        resultWaves.forEach((wv) => {
+          wv.setTime(cur);
+        });
+      }
     }
+  };
 
-    if (origPlaying || resPlaying) {
-      rafId = window.requestAnimationFrame(syncUi);
-    } else {
-      rafId = null;
+  const onFrame = (): void => {
+    rafId = null;
+    if (disposed) return;
+    syncUi();
+    if (props.coordinator.originalPlayer.isPlaying || props.coordinator.resultPlayer.isPlaying) {
+      rafId = window.requestAnimationFrame(onFrame);
     }
   };
 
   const ensureLoop = (): void => {
-    if (rafId === null && !disposed) {
-      rafId = window.requestAnimationFrame(syncUi);
+    if (disposed || rafId !== null) return;
+    if (props.coordinator.originalPlayer.isPlaying || props.coordinator.resultPlayer.isPlaying) {
+      rafId = window.requestAnimationFrame(onFrame);
     }
   };
 
-  origPlayBtn?.addEventListener("click", async () => {
-    if (props.coordinator.originalPlayer.isPlaying) {
+  origPlayBtn?.addEventListener("click", () => {
+    const currentlyPlaying = origPlayDesired ?? props.coordinator.originalPlayer.isPlaying;
+    if (currentlyPlaying) {
+      origPlayDesired = false;
       props.coordinator.pause("original");
+      syncUi();
     } else {
-      await props.coordinator.play("original");
+      origPlayDesired = true;
+      resPlayDesired = false;
+      void props.coordinator.play("original").finally(() => {
+        origPlayDesired = null;
+        if (!disposed) {
+          syncUi();
+          ensureLoop();
+        }
+      });
+      syncUi();
+      ensureLoop();
     }
-    syncUi();
-    ensureLoop();
   });
 
-  resPlayBtn?.addEventListener("click", async () => {
-    if (props.coordinator.resultPlayer.isPlaying) {
+  resPlayBtn?.addEventListener("click", () => {
+    const currentlyPlaying = resPlayDesired ?? props.coordinator.resultPlayer.isPlaying;
+    if (currentlyPlaying) {
+      resPlayDesired = false;
       props.coordinator.pause("result");
+      syncUi();
     } else {
-      await props.coordinator.play("result");
+      resPlayDesired = true;
+      origPlayDesired = false;
+      void props.coordinator.play("result").finally(() => {
+        resPlayDesired = null;
+        if (!disposed) {
+          syncUi();
+          ensureLoop();
+        }
+      });
+      syncUi();
+      ensureLoop();
     }
-    syncUi();
-    ensureLoop();
   });
 
+  origSeekEl?.addEventListener("pointerdown", () => {
+    isSeekingOrig = true;
+  });
+  origSeekEl?.addEventListener("pointerup", () => {
+    isSeekingOrig = false;
+    lastOrigSeekVal = Number(origSeekEl.value);
+  });
+  origSeekEl?.addEventListener("pointercancel", () => {
+    isSeekingOrig = false;
+  });
+  origSeekEl?.addEventListener("change", () => {
+    isSeekingOrig = false;
+    lastOrigSeekVal = Number(origSeekEl.value);
+  });
   origSeekEl?.addEventListener("input", () => {
     if (!props.originalAudio) return;
-    const ratio = Number(origSeekEl.value) / 1000;
+    const rawVal = Number(origSeekEl.value);
+    lastOrigSeekVal = rawVal;
+    const ratio = rawVal / 1000;
     props.coordinator.originalPlayer.seek(ratio * props.originalAudio.duration_sec);
-    syncUi();
+    syncUi(true);
   });
 
+  resSeekEl?.addEventListener("pointerdown", () => {
+    isSeekingRes = true;
+  });
+  resSeekEl?.addEventListener("pointerup", () => {
+    isSeekingRes = false;
+    lastResSeekVal = Number(resSeekEl.value);
+  });
+  resSeekEl?.addEventListener("pointercancel", () => {
+    isSeekingRes = false;
+  });
+  resSeekEl?.addEventListener("change", () => {
+    isSeekingRes = false;
+    lastResSeekVal = Number(resSeekEl.value);
+  });
   resSeekEl?.addEventListener("input", () => {
     if (!props.result) return;
-    const ratio = Number(resSeekEl.value) / 1000;
+    const rawVal = Number(resSeekEl.value);
+    lastResSeekVal = rawVal;
+    const ratio = rawVal / 1000;
     props.coordinator.resultPlayer.seek(ratio * props.result.durationSec);
-    syncUi();
+    syncUi(true);
   });
 
   volSliders.forEach((slider) => {
@@ -402,11 +515,11 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
     });
   });
 
-  props.coordinator.originalPlayer.setOnEnded(() => syncUi());
-  props.coordinator.resultPlayer.setOnEnded(() => syncUi());
+  props.coordinator.originalPlayer.setOnEnded(() => syncUi(true));
+  props.coordinator.resultPlayer.setOnEnded(() => syncUi(true));
 
   refreshSoloMute();
-  syncUi();
+  syncUi(true);
 
   const destroy = (): void => {
     disposed = true;
@@ -491,9 +604,10 @@ function buildResultPanelHtml(result: ResultViewData, volPct: number): string {
 
       <div class="bg2-transport-row">
         <button class="bg2-medallion-btn" type="button" data-play="result" aria-label="${escapeHtml(t("player.play"))}">
-          ${ICONS.play}
+          <span class="bg2-icon-slot" data-icon="play">${ICONS.play}</span>
+          <span class="bg2-icon-slot" data-icon="pause" hidden>${ICONS.pause}</span>
         </button>
-        <div class="bg2-timecode bg2-inset-box" data-time="result">00:00 <span>/ ${escapeHtml(formatDuration(result.durationSec))}</span></div>
+        <div class="bg2-timecode bg2-inset-box" data-time="result"><span data-time-cur>00:00</span> <span>/ ${escapeHtml(formatDuration(result.durationSec))}</span></div>
         <input class="bg2-slider" type="range" min="0" max="1000" value="0" style="flex:1;" data-seek="result" aria-label="${escapeHtml(t("player.seek"))}" />
         ${ICONS.volume}
         <input class="bg2-slider" type="range" min="0" max="100" value="${volPct}" style="width:92px;" data-volume aria-label="${escapeHtml(t("player.volume"))}" />

@@ -13,6 +13,7 @@ export type PlayerChannel = "original" | "result";
 export class AudioTransportCoordinator {
   public readonly originalPlayer: MultiTrackPlayer;
   public readonly resultPlayer: MultiTrackPlayer;
+  private activeRequestToken = 0;
 
   constructor(audioContext?: AudioContext) {
     const sharedContext = audioContext ?? new AudioContext();
@@ -21,16 +22,20 @@ export class AudioTransportCoordinator {
   }
 
   public async play(channel: PlayerChannel, offsetSec?: number): Promise<void> {
+    const token = ++this.activeRequestToken;
     if (channel === "original") {
       this.resultPlayer.pause();
+      if (token !== this.activeRequestToken) return;
       await this.originalPlayer.play(offsetSec);
     } else {
       this.originalPlayer.pause();
+      if (token !== this.activeRequestToken) return;
       await this.resultPlayer.play(offsetSec);
     }
   }
 
   public pause(channel: PlayerChannel): void {
+    this.activeRequestToken += 1;
     if (channel === "original") {
       this.originalPlayer.pause();
     } else {
@@ -44,6 +49,7 @@ export class AudioTransportCoordinator {
   }
 
   public stopAll(): void {
+    this.activeRequestToken += 1;
     this.originalPlayer.stop();
     this.resultPlayer.stop();
   }
