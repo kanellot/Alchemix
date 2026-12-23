@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -50,16 +51,18 @@ def _redact_secrets(text: str) -> str:
     return redacted
 
 
+def _sanitize_single_line(text: str) -> str:
+    return text.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n")
+
+
 class _SecretRedactingFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
-        try:
+        with contextlib.suppress(Exception):
             rendered = record.getMessage()
             redacted = _redact_secrets(rendered)
             if redacted != rendered:
                 record.msg = redacted
                 record.args = None
-        except Exception:
-            pass
         if isinstance(record.exc_text, str):
             record.exc_text = _redact_secrets(record.exc_text)
         return True
@@ -96,6 +99,19 @@ def _prune_old_logs(logs_dir: Path, keep: int) -> int:
     return removed
 
 
+def _has_file_handler(log_path: Path) -> bool:
+    target = str(log_path.resolve())
+    root_alchemix = logging.getLogger("alchemix")
+    for existing in root_alchemix.handlers:
+        if isinstance(existing, logging.FileHandler):
+            try:
+                if str(Path(existing.baseFilename).resolve()) == target:
+                    return True
+            except OSError:
+                continue
+    return False
+
+
 def _attach_file_handler(log_path: Path, mode: str = "a") -> logging.FileHandler:
     log_path.parent.mkdir(parents=True, exist_ok=True)
     handler = logging.FileHandler(log_path, mode=mode, encoding="utf-8")
@@ -111,18 +127,12 @@ def _attach_file_handler(log_path: Path, mode: str = "a") -> logging.FileHandler
 
 def _detach_file_handler(handler: logging.FileHandler) -> None:
     root_alchemix = logging.getLogger("alchemix")
-    try:
+    with contextlib.suppress(Exception):
         root_alchemix.removeHandler(handler)
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):
         handler.flush()
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):
         handler.close()
-    except Exception:
-        pass
 
 
 def open_bootstrap_log_if_enabled(
@@ -251,8 +261,8 @@ def _default_smoke_test(venv_python: Path, backend: BackendId) -> bool:
         "Backend smoke test failed: backend=%s exit_code=%d stdout=%s stderr=%s",
         backend,
         completed.returncode,
-        _redact_secrets((completed.stdout or "").strip()[:1000]),
-        _redact_secrets((completed.stderr or "").strip()[:1000]),
+        _sanitize_single_line(_redact_secrets((completed.stdout or "").strip()[:1000])),
+        _sanitize_single_line(_redact_secrets((completed.stderr or "").strip()[:1000])),
     )
     return False
 
@@ -270,7 +280,11 @@ def bootstrap_environment(
     log_path: Path | None = None,
 ) -> BootstrapResult:
     """Provision Python + isolated .venv via uv, skipping sync if uv.lock hash matches."""
-    handler = _attach_file_handler(Path(log_path), mode="a") if log_path is not None else None
+    handler = (
+        _attach_file_handler(Path(log_path), mode="a")
+        if log_path is not None and not _has_file_handler(Path(log_path))
+        else None
+    )
     try:
         root = Path(project_dir)
         lock_path = root / "uv.lock"
@@ -312,7 +326,11 @@ def bootstrap_environment(
                 py_cmd = [uv_executable, "python", "install", python_version]
                 logger.info("Running command: %s", _redact_secrets(" ".join(py_cmd)))
                 py_rc = runner(py_cmd, root)
-                logger.info("Command exited with code %d: %s", py_rc, _redact_secrets(" ".join(py_cmd)))
+                logger.info(
+                    "Command exited with code %d: %s",
+                    py_rc,
+                    _redact_secrets(" ".join(py_cmd)),
+                )
                 if py_rc != 0:
                     raise RuntimeError(
                         f"uv python install {python_version} failed with exit code {py_rc}"

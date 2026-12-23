@@ -279,25 +279,31 @@ class DiagnosticLogManager:
         handler = self._handler
         if handler is None or not self._enabled:
             return
-        stream = handler.stream
-        if stream is None or getattr(stream, "closed", False):
-            try:
-                new_stream = handler._open()
-                if stream is None:
-                    handler.setStream(new_stream)
-                else:
-                    handler.stream = new_stream
-                stream = handler.stream
-            except Exception:
-                return
-            if stream is None or getattr(stream, "closed", False):
-                return
         safe_line = redact_secrets(line)
+        handler.acquire()
         try:
-            stream.write(safe_line + "\n")
-            stream.flush()
-        except Exception:
-            pass
+            if not self._enabled:
+                return
+            stream = handler.stream
+            if stream is None or getattr(stream, "closed", False):
+                try:
+                    new_stream = handler._open()
+                    if stream is None:
+                        handler.setStream(new_stream)
+                    else:
+                        handler.stream = new_stream
+                    stream = handler.stream
+                except Exception:
+                    return
+                if stream is None or getattr(stream, "closed", False):
+                    return
+            try:
+                stream.write(safe_line + "\n")
+                stream.flush()
+            except Exception:
+                pass
+        finally:
+            handler.release()
 
     def configure(
         self,
@@ -314,6 +320,20 @@ class DiagnosticLogManager:
 
             self._enabled = True
             if self._handler is not None and self._log_path is not None:
+                self._handler.acquire()
+                try:
+                    stream = self._handler.stream
+                    if stream is None or getattr(stream, "closed", False):
+                        try:
+                            new_stream = self._handler._open()
+                            if stream is None:
+                                self._handler.setStream(new_stream)
+                            else:
+                                self._handler.stream = new_stream
+                        except Exception:
+                            pass
+                finally:
+                    self._handler.release()
                 logger = logging.getLogger("alchemix")
                 if logger.level == logging.NOTSET or logger.level > logging.INFO:
                     logger.setLevel(logging.INFO)

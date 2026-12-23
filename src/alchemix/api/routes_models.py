@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import logging
 import threading
+import traceback
 import uuid
 from typing import Any, cast
-
-logger = logging.getLogger("alchemix.api.models")
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -15,7 +14,9 @@ from pydantic import BaseModel
 from alchemix.api.server import AppState
 from alchemix.core.config import VALID_MODES, ModeId
 from alchemix.core.errors import AlchemixError
-from alchemix.installer.downloader import DownloadCancelledError
+from alchemix.installer.downloader import DownloadCancelledError, _redact_urls_in_text
+
+logger = logging.getLogger("alchemix.api.models")
 
 
 class ModeRequest(BaseModel):
@@ -83,17 +84,19 @@ def build_models_router(state: AppState) -> APIRouter:
                     download_id,
                     mode_id,
                     exc.error_code,
-                    exc,
+                    _redact_urls_in_text(str(exc)),
                 )
                 err = exc.to_dict()
                 err["download_id"] = download_id
                 err["mode"] = mode_id
                 state.event_hub.publish("download.error", err)
             except Exception as exc:
-                logger.exception(
-                    "Unexpected error in download job: download_id=%s mode=%s",
+                sanitized_tb = _redact_urls_in_text(traceback.format_exc())
+                logger.error(
+                    "Unexpected error in download job: download_id=%s mode=%s\n%s",
                     download_id,
                     mode_id,
+                    sanitized_tb,
                 )
                 state.event_hub.publish(
                     "download.error",
@@ -102,7 +105,7 @@ def build_models_router(state: AppState) -> APIRouter:
                         "mode": mode_id,
                         "error_code": "ERR_INTERNAL",
                         "i18n_key": "errors.internal",
-                        "details": {"message": str(exc)},
+                        "details": {"message": _redact_urls_in_text(str(exc))},
                     },
                 )
             finally:

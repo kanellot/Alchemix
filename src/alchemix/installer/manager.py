@@ -8,8 +8,6 @@ import threading
 from pathlib import Path
 from typing import Any, Literal
 
-logger = logging.getLogger("alchemix.installer.manager")
-
 from alchemix.core.config import VALID_MODES, ConfigManager, ModeId
 from alchemix.core.errors import ModeIncompleteError
 from alchemix.installer.downloader import (
@@ -19,6 +17,8 @@ from alchemix.installer.downloader import (
     verify_file_integrity,
 )
 from alchemix.installer.manifest import ModelsManifest
+
+logger = logging.getLogger("alchemix.installer.manager")
 
 ModeStatus = Literal["installed", "incomplete", "not_installed"]
 

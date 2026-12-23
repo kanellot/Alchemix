@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
+import re
 import shutil
 import socket
 import threading
@@ -17,8 +18,6 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-logger = logging.getLogger("alchemix.installer.downloader")
-
 from alchemix.core.config import ModeId
 from alchemix.core.errors import (
     AssetUnreachableError,
@@ -27,6 +26,8 @@ from alchemix.core.errors import (
     NoInternetError,
 )
 from alchemix.installer.manifest import ModelEntry, ModelsManifest, ModelSource
+
+logger = logging.getLogger("alchemix.installer.downloader")
 
 DISK_SPACE_SAFETY_FACTOR = 1.5
 CHUNK_SIZE = 1024 * 1024  # 1 MiB
@@ -105,17 +106,32 @@ def verify_file_integrity(path: Path, expected_sha256: str) -> bool:
     return actual.lower() == expected_sha256.strip().lower()
 
 
+_URL_IN_TEXT_RE = re.compile(r"""https?://[^\s"'<>)]+""")
+
+
 def _safe_url_for_log(url: str) -> str:
     """Strip userinfo and query/fragment parameters before writing URLs to logs."""
     try:
         parts = urlsplit(url)
-        host = parts.hostname or ""
-        if parts.port is not None:
-            host = f"{host}:{parts.port}"
-        netloc = host if parts.username or parts.password else parts.netloc
+        if "@" in parts.netloc or parts.username is not None or parts.password is not None:
+            host = parts.hostname or ""
+            if ":" in host and not host.startswith("["):
+                host = f"[{host}]"
+            if parts.port is not None:
+                host = f"{host}:{parts.port}"
+            netloc = host
+        else:
+            netloc = parts.netloc
         return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
     except Exception:
         return "<invalid-url>"
+
+
+def _redact_urls_in_text(text: str) -> str:
+    """Redact userinfo, query strings, and fragments from any HTTP(S) URLs in text."""
+    if not text:
+        return text
+    return _URL_IN_TEXT_RE.sub(lambda match: _safe_url_for_log(match.group(0)), text)
 
 
 def cleanup_part_files(models_dir: Path) -> int:
@@ -178,12 +194,13 @@ def _download_with_httpx(
     if existing > 0:
         headers["Range"] = f"bytes={existing}-"
 
+    safe_url = _safe_url_for_log(url)
     try:
         with httpx.stream("GET", url, headers=headers, follow_redirects=True, timeout=60.0) as resp:
             if resp.status_code not in {200, 206}:
                 raise AssetUnreachableError(
-                    f"HTTP {resp.status_code} while downloading {url}",
-                    details={"url": url, "status_code": resp.status_code},
+                    f"HTTP {resp.status_code} while downloading {safe_url}",
+                    details={"url": safe_url, "status_code": resp.status_code},
                 )
             mode = "ab" if resp.status_code == 206 and existing > 0 else "wb"
             with part_path.open(mode) as handle:
@@ -196,18 +213,18 @@ def _download_with_httpx(
                     on_chunk(len(chunk))
     except httpx.ConnectError as exc:
         raise NoInternetError(
-            f"No internet connection reaching {url}",
-            details={"url": url},
+            f"No internet connection reaching {safe_url}",
+            details={"url": safe_url},
         ) from exc
     except httpx.TimeoutException as exc:
         raise NoInternetError(
-            f"Connection timed out reaching {url}",
-            details={"url": url},
+            f"Connection timed out reaching {safe_url}",
+            details={"url": safe_url},
         ) from exc
     except httpx.HTTPError as exc:
         raise AssetUnreachableError(
-            f"HTTP transport failure for {url}: {exc}",
-            details={"url": url},
+            f"HTTP transport failure for {safe_url}: {_redact_urls_in_text(str(exc))}",
+            details={"url": safe_url},
         ) from exc
 
 
@@ -217,6 +234,7 @@ def _download_with_urllib(
     cancel_event: threading.Event,
     on_chunk: Callable[[int], None],
 ) -> None:
+    safe_url = _safe_url_for_log(url)
     existing = part_path.stat().st_size if part_path.exists() else 0
     request = urllib.request.Request(url)
     if existing > 0:
@@ -227,8 +245,8 @@ def _download_with_urllib(
             status = getattr(resp, "status", 200)
             if status not in {200, 206}:
                 raise AssetUnreachableError(
-                    f"HTTP {status} while downloading {url}",
-                    details={"url": url, "status_code": status},
+                    f"HTTP {status} while downloading {safe_url}",
+                    details={"url": safe_url, "status_code": status},
                 )
             mode = "ab" if status == 206 and existing > 0 else "wb"
             with part_path.open(mode) as handle:
@@ -242,18 +260,18 @@ def _download_with_urllib(
                     on_chunk(len(chunk))
     except urllib.error.HTTPError as exc:
         raise AssetUnreachableError(
-            f"HTTP {exc.code} while downloading {url}",
-            details={"url": url, "status_code": exc.code},
+            f"HTTP {exc.code} while downloading {safe_url}",
+            details={"url": safe_url, "status_code": exc.code},
         ) from exc
     except Exception as exc:
         if _is_network_error(exc):
             raise NoInternetError(
-                f"No internet connection reaching {url}",
-                details={"url": url},
+                f"No internet connection reaching {safe_url}",
+                details={"url": safe_url},
             ) from exc
         raise AssetUnreachableError(
-            f"Failed downloading {url}: {exc}",
-            details={"url": url},
+            f"Failed downloading {safe_url}: {_redact_urls_in_text(str(exc))}",
+            details={"url": safe_url},
         ) from exc
 
 
@@ -477,7 +495,7 @@ class ResilientDownloader:
                             "Source unreachable for model=%s (%s): %s; trying next source",
                             asset.model.id,
                             source_label,
-                            exc,
+                            _redact_urls_in_text(str(exc)),
                         )
                         asset.part_path.unlink(missing_ok=True)
                         last_error = exc
@@ -487,17 +505,27 @@ class ResilientDownloader:
                         raise DownloadCancelledError()
 
                     _emit("verifying", force=True, model_id=asset.model.id)
-                    logger.info("Verifying SHA-256 for model=%s file=%s", asset.model.id, asset.dest_path.name)
-                    if not verify_file_integrity(asset.part_path, asset.model.sha256):
-                        actual_sha256 = (
-                            compute_sha256(asset.part_path)
-                            if asset.part_path.is_file()
-                            else "<missing>"
-                        )
+                    logger.info(
+                        "Verifying SHA-256 for model=%s file=%s",
+                        asset.model.id,
+                        asset.dest_path.name,
+                    )
+                    expected_sha = asset.model.sha256
+                    if not asset.part_path.is_file():
+                        actual_sha256 = "<missing>"
+                        sha_ok = False
+                    elif not expected_sha or _is_placeholder_hash(expected_sha):
+                        actual_sha256 = ""
+                        sha_ok = True
+                    else:
+                        actual_sha256 = compute_sha256(asset.part_path)
+                        sha_ok = actual_sha256.lower() == expected_sha.strip().lower()
+                    if not sha_ok:
                         logger.warning(
-                            "SHA-256 mismatch for model=%s: expected=%s actual=%s; trying next source",
+                            "SHA-256 mismatch for model=%s: expected=%s actual=%s; "
+                            "trying next source",
                             asset.model.id,
-                            asset.model.sha256,
+                            expected_sha,
                             actual_sha256,
                         )
                         asset.part_path.unlink(missing_ok=True)
@@ -506,7 +534,7 @@ class ResilientDownloader:
                             details={
                                 "model_id": asset.model.id,
                                 "filename": asset.dest_path.name,
-                                "expected_sha256": asset.model.sha256,
+                                "expected_sha256": expected_sha,
                             },
                         )
                         continue

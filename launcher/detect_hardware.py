@@ -305,7 +305,8 @@ def _evaluate_macos_modes(
 
 def _log_profile_summary(profile: HardwareProfile) -> None:
     gpu_summary = [
-        f"{g.name} ({g.vendor}, {g.vram_gb:.1f}GB, discrete={g.is_discrete}, driver={g.driver_version})"
+        f"{g.name} ({g.vendor}, {g.vram_gb:.1f}GB, "
+        f"discrete={g.is_discrete}, driver={g.driver_version})"
         for g in profile.gpus
     ]
     selected_name = profile.selected_gpu.name if profile.selected_gpu is not None else None
@@ -499,8 +500,8 @@ def _detect_ram_total_gb(os_name: OsName) -> float:
             kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
             if kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
                 return stat.ullTotalPhys / (1024**3)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Failed to detect Windows RAM total via GlobalMemoryStatusEx: %s", exc)
     elif os_name == "macos":
         out = _run_cmd(["sysctl", "-n", "hw.memsize"])
         if out and out.isdigit():
@@ -513,6 +514,7 @@ def _detect_ram_total_gb(os_name: OsName) -> float:
                     parts = line.split()
                     if len(parts) >= 2 and parts[1].isdigit():
                         return int(parts[1]) / (1024**2)
+    logger.warning("Could not detect total RAM for os=%s; falling back to 8.0 GB", os_name)
     return 8.0
 
 
