@@ -1,12 +1,12 @@
 ---
 doc_id: DOC-DEV-UI
-version: "0.1.2"
+version: "0.1.3"
 status: "approved"
 applies_to_app: "0.1.x"
 last_updated: "2026-12-23"
 ---
 
-# Referencia Oficial de Diseño UI — Alchemix (v0.1.2)
+# Referencia Oficial de Diseño UI — Alchemix (v0.1.3)
 
 > **Propósito:** Fuente de verdad visual de **Alchemix** (estilo **RPG de finales de los 90** — piedra tallada, pergamino envejecido con tinta rojiza/sepia, jerarquía metálica Oro Luminoso vs. Plata Bruñida y barras de mármol veteado) para implementar el módulo de interfaz de usuario (`F1.5`: `FastAPI` + `pywebview` + Vite/TS + `wavesurfer.js` + assets precocinados vía `ADR-011`) sin ambigüedades.
 
@@ -52,6 +52,11 @@ last_updated: "2026-12-23"
 > * **Controles integrados en `TopBar`:** A la derecha del selector **`CAT | ES | EN`** se ubican los 3 botones de ventana integrados con estética BG2 (**Minimizar**, **Maximizar/Restaurar** reflejando el estado real de la ventana y **Cerrar**), visibles en todas las rutas y con tooltips/etiquetas trilingües (`CAT | ES | EN`).
 > * **Arrastre y doble clic:** El espacio libre de `.bg2-topbar` actúa como región de arrastre (`pywebview-drag-region`) sin interceptar clics sobre los botones ni sobre `CAT | ES | EN`; el doble clic en ese espacio libre alterna maximizar/restaurar.
 > * **Scroll global BG2:** La barra de scroll tallada (carril oscuro `#0b1010` y pulgar metálico biselado BG2, sin botones/flechas ni esquinas nativas blancas) se aplica globalmente a toda la UI, incluyendo `html`/`body`, `.bg2-modal-backdrop`, `.bg2-stem-list.is-scrollable` y `html.bg2-webgl-fallback`.
+
+> **Adenda Desinstalación Limpia en Ajustes (`E16` — v0.1.3):**
+> * **Acción sutil de peligro en `SettingsModal` (`06`):** Incluye un enlace/botón discreto **«Desinstalar Alchemix…»** (`CAT`: *«Desinstal·lar Alchemix…»*, `ES`: *«Desinstalar Alchemix…»*, `EN`: *«Uninstall Alchemix…»*) visualmente diferenciado del botón primario *Guardar cambios*.
+> * **Confirmación explícita:** Al pulsarlo se detiene el audio (`coordinator.stopAll()`) y se abre un diálogo modal con estética BG2 que enumera claramente **qué se eliminará** (aplicación, modelos `models/`, motores `.venv/`, logs `logs/` y `config.json`) y **qué se conservará** (archivos de audio exportados en `output_dir`).
+> * **Integración backend:** Confirmar invoca `POST /api/v1/system/uninstall` (`{ ok, supported }`). Si el entorno es un checkout de desarrollo (`.git/`) o no hay ventana nativa, muestra un aviso localizado sin cerrar la app ni borrar archivos.
 
 ---
 
@@ -175,7 +180,7 @@ Alchemix/
 | 3 | **Diálogo de Selección de Tarea** | [`03_dialogo_extraer.png`](./ui_mockups/03_dialogo_extraer.png) | Modal flotante sobre la vista principal con las 3 tareas (`Acapella`, `Instrumental`, `Stems`) siempre habilitadas cuando hay modo activo íntegro, iconos a pluma y selección única con sello de lacre. |
 | 4 | **Diálogo de Progreso de Tarea y Cancelación** | [`04_dialogo_progreso_cancelacion.png`](./ui_mockups/04_dialogo_progreso_cancelacion.png) | Modal de extracción en curso con **barra de progreso en mármol rojo**, fases en pergamino, nota de limpieza transaccional (0 residuos) y botón `Cancelar tarea`. |
 | 5 | **Gestión de Modos y Modelos** | [`05_modelos_y_espacio.png`](./ui_mockups/05_modelos_y_espacio.png) | 3 pergaminos de modo (modos no descargados con candado **no seleccionables**), tabla con tamaño por modo y acciones (`↓ DESCARGAR`, `ELIMINAR`, `REPARAR`), barra inferior `Motor de inferencia`. **Sin espacio total ocupado ni flujo de conservar/eliminar modo anterior.** |
-| 6 | **Diálogo de Ajustes** | [`06_dialogo_ajustes.png`](./ui_mockups/06_dialogo_ajustes.png) | Modal flotante sobre la vista principal con carpeta de resultados configurable, ruta de modelos en solo lectura, selector de idioma **`CAT \| ES \| EN`** y versión de Alchemix. |
+| 6 | **Diálogo de Ajustes** | [`06_dialogo_ajustes.png`](./ui_mockups/06_dialogo_ajustes.png) | Modal flotante sobre la vista principal con carpeta de resultados configurable, ruta de modelos en solo lectura, selector de idioma **`CAT \| ES \| EN`**, versión de Alchemix y acción sutil de peligro **«Desinstalar Alchemix…»** (`E16`, confirmación explícita). |
 | 7 | **Diálogos de Aviso y Errores** | [`07_dialogos_errores.png`](./ui_mockups/07_dialogos_errores.png) | Plantilla unificada de alertas en pergamino con iconos a pluma para: *Espacio insuficiente en disco*, *Sin conexión a internet*, *Archivo de audio no válido/corrupto* y *Asset inaccesible por URL / error SHA-256*. |
 | 8 | **Diálogo de Descarga de Assets / Modelos** | [`08_dialogo_descarga_assets.png`](./ui_mockups/08_dialogo_descarga_assets.png) | Modal dedicado a descargas de modelos (Onboarding `02`, `↓ DESCARGAR` y `REPARAR` en `05`) con **barra de progreso en mármol azul**, fases de descarga + verificación SHA-256 en pergamino y botón `Cancelar descarga`. |
 

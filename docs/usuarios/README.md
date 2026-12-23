@@ -1,9 +1,9 @@
 ---
 doc_id: DOC-USER-INDEX
-version: "0.1.1"
+version: "0.1.2"
 status: "draft"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-18"
+last_updated: "2026-12-23"
 ---
 
 # Guía de Usuario — Alchemix (v0.1)
@@ -160,6 +160,7 @@ Pulsa **`Ajustes`** en la cabecera para cambiar:
   * **Linux:** `~/.local/share/alchemix/`
   * **macOS:** `~/Library/Application Support/Alchemix/`
 * **Idioma de la interfaz:** selector **`CAT | ES | EN`**. El cambio se aplica al instante sin reiniciar y se guarda para futuros arranques.
+* **Desinstalar Alchemix…:** acceso directo al flujo de desinstalación limpia completa (ver sección 11).
 
 ---
 
@@ -191,3 +192,51 @@ Pulsa **`Ajustes`** en la cabecera para cambiar:
     ```
 
 > **Cierres inesperados:** si el ordenador se apaga o la aplicación se cierra de forma abrupta durante una tarea o descarga, Alchemix limpia automáticamente los restos temporales (`.tmp_*` en la carpeta de resultados y `*.part` en la carpeta de modelos) en el siguiente arranque.
+
+---
+
+## 11. Desinstalación limpia completa
+
+Si quieres eliminar **Alchemix** de tu equipo, el desinstalador limpia por completo los archivos gestionados por la aplicación **sin tocar jamás tus audios exportados (`output_dir`) ni el Python global / `PATH` de tu sistema**.
+
+### Qué se elimina y qué se conserva
+
+* **Se elimina:**
+  * Archivos de la aplicación gestionados.
+  * Entorno de motores de inferencia (`.venv/`).
+  * Todos los modelos descargados (`models/`).
+  * Registros de diagnóstico (`logs/`).
+  * Configuración persistente (`config.json`) y cachés temporales gestionadas.
+* **Se conserva siempre:**
+  * **Todos tus audios exportados (`WAV`)** en tu carpeta de resultados (`output_dir`, por defecto `Music/Alchemix`).
+  * Si por error configuraste `output_dir` dentro de la carpeta gestionada de Alchemix, el desinstalador **protege tu carpeta de audios**, elimina únicamente el resto de archivos gestionados y te muestra un aviso explícito.
+
+### Carpetas gestionadas según sistema operativo
+
+* **Windows:** `%LOCALAPPDATA%\Alchemix` *(configuración en `%APPDATA%\Alchemix\config.json`)*
+* **macOS:** `~/Library/Application Support/Alchemix`
+* **Linux:** `$XDG_DATA_HOME/alchemix` *(o `~/.local/share/alchemix`; configuración en `$XDG_CONFIG_HOME/alchemix/config.json` o `~/.config/alchemix/config.json`)*
+
+### Opción A — Desde la propia aplicación (`Ajustes`)
+
+1. Abre **Ajustes** (`06`) en la cabecera.
+2. Pulsa **«Desinstalar Alchemix…»** *(en `CAT`: «Desinstal·lar Alchemix…»; en `EN`: «Uninstall Alchemix…»)*.
+3. Revisa el diálogo de confirmación, que detalla qué se va a **eliminar** y qué se va a **conservar** (tu carpeta de resultados).
+4. Al confirmar, Alchemix cancela cualquier tarea en curso, se cierra limpiamente y completa la limpieza tras el cierre *(en Windows el borrado se ejecuta en diferido para liberar los archivos en uso)*.
+
+### Opción B — Desde la línea de comandos (`scripts/uninstall.py`)
+
+También puedes ejecutar el script autónomo incluido con la aplicación (no requiere paquetes externos):
+
+```bash
+# Vista previa segura: muestra qué se borraría, el tamaño a liberar y la carpeta de audios protegida
+python scripts/uninstall.py --dry-run
+
+# Desinstalación real (solicita confirmación interactiva)
+python scripts/uninstall.py
+
+# Desinstalación sin pregunta interactiva (flags opcionales: --data-dir, --output-dir, --wait-pid)
+python scripts/uninstall.py --yes
+```
+
+> **Entorno de desarrollo:** si ejecutas Alchemix directamente desde un repositorio `git` de desarrollo, el botón de desinstalación de la interfaz se desactiva de forma segura para evitar eliminar archivos de código por error.

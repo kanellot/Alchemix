@@ -1,10 +1,10 @@
 ---
 doc_id: SPEC-FUNC
-version: "0.1.1"
+version: "0.1.2"
 spec_series: "0.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-18"
+last_updated: "2026-12-23"
 ---
 
 # Especificación Funcional — Alchemix (v0.1)
@@ -191,3 +191,19 @@ La aplicación debe detectar y comunicar mediante mensajes claros y comprensible
 * La interfaz gráfica incluye un **selector de idioma** accesible para el usuario (en cabecera y Ajustes) que actualiza todos los textos visibles de la aplicación.
 * Todos los textos de la interfaz deben gestionarse mediante archivos de idioma externos separados, facilitando el mantenimiento y la futura incorporación de nuevos idiomas.
 * **Idiomas iniciales (v0.1) y orden obligatorio:** **Catalán (`CAT`)**, **Español (`ES`, idioma por defecto al primer arranque)** e **Inglés (`EN`)**, mostrados siempre en el orden **`CAT | ES | EN`** (`Català`, `Español`, `English`).
+
+### 8.3. Desinstalación Limpia Completa
+El usuario debe poder **desinstalar Alchemix por completo** de forma transparente, segura y sin residuos gestionados:
+
+* **Elementos eliminados (alcance gestionado):**
+  * Archivos de la aplicación gestionados, entorno aislado de motores de inferencia (`.venv/`), modelos descargados (`models/`), registros de diagnóstico (`logs/`), archivo de configuración persistente (`config.json`) y cachés temporales gestionadas dentro de las rutas estándar del usuario del sistema operativo (Windows, macOS y Linux).
+  * **No interferencia con el sistema:** la desinstalación **nunca** modifica ni elimina la instalación global de Python ni la variable de entorno `PATH` del sistema operativo.
+* **Protección obligatoria de los audios exportados (`output_dir`):**
+  * Los archivos de audio exportados por el usuario (**Acapella**, **Instrumental** y **Stems**) ubicados en la carpeta de resultados configurada (`output_dir`) **no se eliminan jamás**.
+  * Si por error `output_dir` estuviera ubicada dentro del directorio gestionado de la aplicación, la desinstalación protege íntegramente `output_dir` (eliminando únicamente los elementos gestionados externos a ella) y muestra un aviso explícito al usuario.
+* **Transparencia y confirmación explícita:**
+  * Antes de eliminar ningún archivo, la aplicación (o la herramienta CLI) presenta un resumen claro del desglose y espacio total que se va a liberar (**modelos**, **motores `.venv`**, **registros `logs/`**, **aplicación y configuración**), diferenciando explícitamente qué se **eliminará** y qué se **conservará** (los audios exportados en `output_dir`), y exige confirmación explícita del usuario.
+* **Vías de desinstalación:**
+  * **Desde la interfaz (Ajustes):** acción discreta de peligro **«Desinstalar Alchemix…»** (trilingüe **`CAT | ES | EN`**: *«Desinstal·lar Alchemix…»* / *«Desinstalar Alchemix…»* / *«Uninstall Alchemix…»*) que abre el diálogo de confirmación explícita. Al confirmar, la aplicación cancela cualquier operación activa, se cierra limpiamente y completa el borrado en diferido tras el cierre del proceso (necesario en Windows para liberar archivos en uso).
+  * **Desde línea de comandos (CLI):** script autónomo multiplataforma con modo de simulación previa (`--dry-run`) que muestra qué se eliminaría, el tamaño total y la ruta protegida `output_dir` sin modificar el disco.
+* **Protección en entorno de desarrollo:** ejecutar la desinstalación desde la interfaz sobre una copia de repositorio de desarrollo (`git`) sin directorio de instalación gestionado nunca elimina silenciosamente archivos de desarrollo.

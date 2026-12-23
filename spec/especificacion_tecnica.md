@@ -1,16 +1,16 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.2"
+version: "0.1.3"
 spec_series: "0.1"
-implements_functional: "0.1.1"
+implements_functional: "0.1.2"
 status: "approved"
 applies_to_app: "0.1.x"
 last_updated: "2026-12-23"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.2)
+# Especificación Técnica — Alchemix (v0.1.3)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.1`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.3`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
 
 ---
 
@@ -104,7 +104,8 @@ Alchemix/
 │   └── models_manifest.json           # Catálogo versionado de modelos v0.1 (URLs, SHA-256, licencias, VRAM)
 ├── scripts/
 │   ├── bake_ui_assets.py              # Pipeline local dev: precocina ui_graphics/ → frontend/public/assets/ui/ + bake_manifest.json (excluido del release)
-│   └── build_local.py                 # Script único multiplataforma de build/despliegue local y CI (valida hash UI y excluye ui_graphics/ y bake_ui_assets.py)
+│   ├── build_local.py                 # Script único multiplataforma de build/despliegue local y CI (valida hash UI y excluye ui_graphics/ y bake_ui_assets.py)
+│   └── uninstall.py                   # Desinstalación limpia completa 100 % stdlib (incluido en el archive de release por build_local.py)
 ├── spec/
 │   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.1
 │   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.1 (este documento)
@@ -388,6 +389,9 @@ class HardwareProfile:
    * **Barra inferior de piedra hundida:** Muestra el **Motor de inferencia activo**.
 4. **Diálogos de Aviso y Error (`07`):**
    * Plantilla unificada de pergamino con iconos a pluma para *Espacio insuficiente en disco*, *Sin conexión a internet*, *Archivo de audio no válido/corrupto* y *Asset inaccesible por URL / error SHA-256*.
+5. **Ajustes y Desinstalación Limpia (`SettingsModal` — `06`, `E16`):**
+   * Incluye carpeta de resultados configurable, ruta de modelos gestionada en solo lectura, selector **`CAT | ES | EN`** y versión de Alchemix.
+   * Incorpora una acción discreta de peligro **«Desinstalar Alchemix…»** (`CAT | ES | EN`: *«Desinstal·lar Alchemix…»* / *«Desinstalar Alchemix…»* / *«Uninstall Alchemix…»*) que invoca `stopAll()` y abre un diálogo modal de confirmación explícita detallando qué se **eliminará** (aplicación, `models/`, `.venv/`, `logs/`, `config.json`) y qué se **conservará** (audios exportados en `output_dir`). Al confirmar, llama a `POST /api/v1/system/uninstall` (ver contrato completo en `§4.4`).
 
 #### Contrato de API REST y WebSocket (`/api/v1/*`)
 
@@ -402,6 +406,7 @@ class HardwareProfile:
 | `POST /api/v1/system/window/minimize` | Minimiza la ventana nativa `pywebview` (requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
 | `POST /api/v1/system/window/toggle-maximize` | Alterna entre maximizar y restaurar la ventana nativa (respetando `window_width`/`window_height` al restaurar; requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
 | `POST /api/v1/system/window/close` | Cancela operaciones activas y solicita cierre limpio de la ventana (`_on_closed`: detiene `uvicorn` sin procesos huérfanos; requiere `X-Session-Token`). | `{ ok: boolean }` |
+| `POST /api/v1/system/uninstall` | Inicia la desinstalación limpia completa (`E16`): cancela operaciones activas, lanza `scripts/uninstall.py --wait-pid <pid> --yes` desacoplado (copiado a directorio temporal en Windows) y programa `window.destroy()` diferido. Falla de forma controlada en modo dev (checkout `.git/`) o si `state.window is None` (requiere `X-Session-Token`). | `{ ok: boolean, supported: boolean }` |
 | `GET /api/v1/models/catalog` | Catálogo completo por modo con estado de integridad (`installed` / `incomplete` / `not_installed`), desglose de modelos por tarea, tamaño por modo y requisitos de memoria. | `{ manifest_version, modes, models }` |
 | `POST /api/v1/models/plan` | Calcula descarga y espacio necesario para las 3 tareas de `mode` antes de confirmar. | Req: `{ mode }` → `{ mode, assets_to_download, total_bytes, disk_free_bytes, sufficient_space }` |
 | `POST /api/v1/models/download` | Inicia descarga transaccional atómica de todos los assets de `mode` en `<models_dir>/<mode>/` sin modificar otros modos. | Req: `{ mode }` → `{ download_id }` |
@@ -743,6 +748,63 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
 ```
 
 > **Nota para Fase 1 (F1.1/F1.2):** Durante la implementación de Fase 1 (antes de liberar v0.1.0 en Fase 2), cada entrada de `models_manifest.json` fijará los `repo_id`, `filename`, `size_bytes` y `sha256` exactos verificados contra los repositorios públicos oficiales sin token.
+
+### 4.4. Contrato de Desinstalación Limpia Completa (`E16`, ADR-003 / ADR-007)
+
+Garantiza que el usuario pueda eliminar **Alchemix** por completo sin dejar residuos gestionados fuera de `platformdirs`, sin alterar jamás el Python global ni el `PATH` del SO, y preservando íntegramente los audios exportados (`output_dir`).
+
+#### 1. Directorios Gestionados a Eliminar (100 % stdlib / `platformdirs`)
+
+| Plataforma | `<data_dir>` (principal) | `<config_dir>` (`config.json` si es distinto) | Elementos eliminados |
+| :--- | :--- | :--- | :--- |
+| **Windows** | `%LOCALAPPDATA%\Alchemix` | `%APPDATA%\Alchemix` | `.venv/`, `models/`, `logs/`, `config.json`, cachés temporales y archivos gestionados de la app |
+| **macOS** | `~/Library/Application Support/Alchemix` | *(mismo que `<data_dir>`)* | `.venv/`, `models/`, `logs/`, `config.json`, cachés temporales y archivos gestionados de la app |
+| **Linux** | `$XDG_DATA_HOME/alchemix` *(fallback `~/.local/share/alchemix`)* | `$XDG_CONFIG_HOME/alchemix` *(fallback `~/.config/alchemix`)* | `.venv/`, `models/`, `logs/`, `config.json`, cachés temporales y archivos gestionados de la app |
+
+* **`logs/`** queda cubierto en el inventario de eliminación para alinear con la épica de registros de diagnóstico (`E17`).
+* **Límite estricto:** La desinstalación **nunca** modifica el intérprete global de Python, el `PATH` del sistema ni archivos fuera de `<data_dir>` / `<config_dir>`. Cuando el usuario o una prueba pasa `--data-dir <path>` explícitamente, **no** se toca el `<config_dir>` real del sistema.
+
+#### 2. Protección Obligatoria de `output_dir` (Audios del Usuario)
+
+* **Prohibición absoluta:** `output_dir` (obtenido de `--output-dir`, de `config.json` si existe, o de la ruta por defecto `Music/Alchemix`) se resuelve con `Path.resolve()` y **jamás se elimina**.
+* **Caso borde (`output_dir` dentro de `<data_dir>`):** Si `output_dir == data_dir` o `output_dir.is_relative_to(data_dir)`:
+  * El desinstalador **rechaza eliminar `output_dir`** y emite un aviso explícito en salida.
+  * Recorre de forma selectiva los elementos gestionados dentro de `<data_dir>` y elimina únicamente aquellos que **no coincidan ni contengan** a `output_dir` (preservando la cadena mínima de directorios ancestros necesaria para mantener `output_dir` y el 100 % de sus archivos WAV intactos).
+
+#### 3. Contrato CLI (`scripts/uninstall.py` — 100 % stdlib)
+
+`scripts/uninstall.py` debe implementarse **exclusivamente con la librería estándar de Python** (sin depender de `.venv` ni de paquetes externos) e **incluirse en el archive de release** generado por `scripts/build_local.py`.
+
+| Flag CLI | Comportamiento |
+| :--- | :--- |
+| `--dry-run` | Simulación sin borrado real: imprime el desglose de rutas/elementos que se eliminarían, el tamaño total a liberar y la ruta `output_dir` protegida. |
+| `--yes` | Omite la confirmación interactiva en consola (`[s/N]`). |
+| `--data-dir <path>` | Sobreescribe el directorio de datos gestionado objetivo (para pruebas aisladas o ubicaciones personalizadas). No toca el `<config_dir>` global del sistema. |
+| `--output-dir <path>` | Sobreescribe la ruta de `output_dir` protegida. |
+| `--wait-pid <pid>` | Espera a que finalice el proceso `<pid>` (sondeo stdlib multiplataforma) antes de comenzar la eliminación; obligatorio cuando se invoca desde la propia app en ejecución. |
+| `--remove-self` | Opcional: en Windows, programa la eliminación diferida del propio script/carpeta auxiliar si se encuentra fuera de un checkout git tras completar la limpieza. |
+
+* **Desglose y cálculo de tamaño:** Antes de borrar (y en `--dry-run`), muestra el desglose por categoría (`models/`, `.venv/`, `logs/`, `app/config` y otros temporales) y el **total exacto/aproximado en MB/GB** a liberar.
+* **Robustez en Windows:** Política de reintentos con espera incremental para manejar bloqueos transitorios (`PermissionError` / `WinError 32`) y limpieza de atributos de solo lectura antes de reintentar el borrado.
+* **Guarda de repositorio de desarrollo:** Si el directorio objetivo contiene `.git/` (checkout de desarrollo), el flujo automático y la invocación sin override explícito rechazan la eliminación para evitar borrar código fuente del desarrollador.
+
+#### 4. Contrato UI (`SettingsModal`, Vista `06` — `E16.3`) y Endpoint Backend
+
+* **Control en UI (`SettingsModal`):**
+  * Acción sutil de peligro con etiqueta localizada (**`CAT | ES | EN`**): *«Desinstal·lar Alchemix…»* / *«Desinstalar Alchemix…»* / *«Uninstall Alchemix…»*.
+  * Al pulsarla, invoca `coordinator.stopAll()` y abre un diálogo modal de confirmación explícita (estética BG2) que enumera:
+    * **Se eliminará:** aplicación, modelos descargados (`models/`), motores de inferencia (`.venv/`), registros de diagnóstico (`logs/`) y configuración (`config.json`).
+    * **Se conservará:** archivos de audio exportados en `output_dir` (mostrando la ruta real configurada).
+    * Botones: *Cancelar* y *Confirmar desinstalación*.
+* **Endpoint `POST /api/v1/system/uninstall` (requiere `X-Session-Token`):**
+  * Respuesta JSON: `{ "ok": boolean, "supported": boolean }`.
+  * **Guardas de ejecución:** Si `state.window is None` o el directorio de la app/objetivo es un checkout de desarrollo (contiene `.git/`), devuelve `{ "ok": false, "supported": false }` sin ejecutar ningún borrado ni destruir la ventana.
+  * **Flujo en instalación gestionada:**
+    1. Ejecuta `state.cancel_all_operations()` para detener descargas e inferencias activas.
+    2. Resuelve `<data_dir>` y `<output_dir>` (de `config_manager.load().output_dir`).
+    3. En Windows (y como medida segura general), **copia `scripts/uninstall.py` a un directorio temporal del SO** (`tempfile.gettempdir()`) antes de lanzarlo, evitando que el intérprete mantenga bloqueado el script dentro de `<data_dir>`.
+    4. Lanza el proceso desacoplado (`sys.executable` o Python del sistema/bootstrapper) ejecutando `uninstall.py --wait-pid <os.getpid()> --yes --data-dir <data_dir> --output-dir <output_dir> [--remove-self]` (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` en Windows; `start_new_session=True` en macOS/Linux).
+    5. Programa `window.destroy()` diferido (~50–100 ms, mismo patrón de cierre limpio que `POST /api/v1/system/window/close`) y devuelve `{ "ok": true, "supported": true }`.
 
 ---
 

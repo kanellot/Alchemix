@@ -8,7 +8,7 @@
 
 | Serie App | Spec Funcional (`SPEC-FUNC`) | Spec Técnica (`SPEC-TECH`) | Arquitectura (`SPEC-ARCH`) | Decisiones (`SPEC-ADR`) | Fases (`SPEC-PHASES`) | Estado | Git Tag | Fecha |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- | :---: |
-| `0.1.x` | [`0.1.1`](./especificacion_funcional.md) (`approved`) | [`0.1.2`](./especificacion_tecnica.md) (`approved`) | [`0.1.1`](./arquitectura_software.md) (`approved`) | [`0.1.1`](./ADRs.md) (`approved`) | [`0.1.1`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1 (Alchemix, lista para Fase 1) | `spec_v0.1.1` | 2026-12-23 |
+| `0.1.x` | [`0.1.2`](./especificacion_funcional.md) (`approved`) | [`0.1.3`](./especificacion_tecnica.md) (`approved`) | [`0.1.1`](./arquitectura_software.md) (`approved`) | [`0.1.1`](./ADRs.md) (`approved`) | [`0.1.1`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1 (Alchemix, lista para Fase 1) | `spec_v0.1.1` | 2026-12-23 |
 
 ---
 
@@ -16,9 +16,9 @@
 
 | Doc ID | Audiencia | Archivo | Versión | Serie App | Estado | Última actualización |
 | :--- | :--- | :--- | :---: | :---: | :--- | :---: |
-| `DOC-USER-INDEX` | Usuarios | [docs/usuarios/README.md](../docs/usuarios/README.md) | `0.1.1` | `0.1.x` | `draft` | 2026-12-18 |
+| `DOC-USER-INDEX` | Usuarios | [docs/usuarios/README.md](../docs/usuarios/README.md) | `0.1.2` | `0.1.x` | `draft` | 2026-12-23 |
 | `DOC-DEV-INDEX` | Desarrolladores | [docs/developers/README.md](../docs/developers/README.md) | `0.1.1` | `0.1.x` | `draft` | 2026-12-18 |
-| `DOC-DEV-UI` | Desarrolladores | [docs/developers/ui_design_reference.md](../docs/developers/ui_design_reference.md) | `0.1.2` | `0.1.x` | `approved` | 2026-12-23 |
+| `DOC-DEV-UI` | Desarrolladores | [docs/developers/ui_design_reference.md](../docs/developers/ui_design_reference.md) | `0.1.3` | `0.1.x` | `approved` | 2026-12-23 |
 
 ---
 
@@ -49,3 +49,4 @@
 * **2026-12-21:** Actualizado `SPEC-ORCH` a **`0.1.3`** (`active`): consolidada como único método válido la arquitectura binaria de **2 capas** con backlog por épicas (`.agents/memory/backlog/INDEX.md` + `Exx_<modulo>.md` + `ARCHIVE.md` *append-only*), disparadores literales **`ejecutar swarm <ID>`** (secuencial) y **`ejecutar epic <ID>`**, política de reciclaje por épica/caché, `[ROLE_GUARD:<role-id>]` obligatorio en briefs de swarm y actualización de nombre a **Alchemix**.
 * **2026-12-22:** Actualizado `SPEC-ORCH` a **`0.1.4`** (`active`): diferenciación explícita entre **épicas operativas (`Exx`)** y **fases de cierre/hito (`Fxx`)** en `backlog/INDEX.md` (contadores `next_epic_id` y `next_phase_id`), incorporación del disparador literal **`ejecutar fase <Fxx>`** y migración de la antigua épica `E05` a **`F03`**.
 * **2026-12-23:** Actualizados `SPEC-TECH` y `DOC-DEV-UI` a **`0.1.2`** (`approved` preservado, PATCH — `E07.1`): ventana `frameless=True`, `easy_drag=False` e inicio `maximized=True` sin cambios de esquema en `config.json`, controles de ventana integrados en `TopBar` con región `pywebview-drag-region`, contrato autenticado `/api/v1/system/window/{state,minimize,toggle-maximize,close}` y scrollbar tallado BG2 global.
+* **2026-12-23:** Actualizados `SPEC-FUNC` (`0.1.2`), `SPEC-TECH` (`0.1.3`), `DOC-DEV-UI` (`0.1.3`) y `DOC-USER-INDEX` (`0.1.2`) (estados preservados, PATCH — `E16.1`): contrato de desinstalación limpia completa (`scripts/uninstall.py`, `<data_dir>` + `<config_dir>`, protección estricta de `output_dir`, `POST /api/v1/system/uninstall` y confirmación en `SettingsModal`).
