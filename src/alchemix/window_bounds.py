@@ -86,8 +86,8 @@ def compute_default_restored_bounds(
     work_w = max(1, int(work_right) - int(work_left))
     work_h = max(1, int(work_bottom) - int(work_top))
     ratio = max(0.0, min(float(max_ratio), 1.0))
-    max_w = max(1, int(round(work_w * ratio)))
-    max_h = max(1, int(round(work_h * ratio)))
+    max_w = max(1, int(work_w * ratio))
+    max_h = max(1, int(work_h * ratio))
     capped_w = min(max(1, int(width_px)), max_w)
     capped_h = min(max(1, int(height_px)), max_h)
     return compute_centered_bounds(
@@ -363,6 +363,58 @@ def start_native_resize(window: Any, edge: str) -> bool:
     return _post_nclbuttondown(window, hit_test)
 
 
+def set_window_min_size(
+    window: Any,
+    min_width_logical: int,
+    min_height_logical: int,
+) -> bool:
+    """Update the native WinForms MinimumSize using DPI scale clamped to rcWork."""
+    if not is_windows():
+        return False
+    native = getattr(window, "native", None) if window is not None else None
+    hwnd = get_window_hwnd(window)
+    if native is None or hwnd is None:
+        return False
+
+    scale = get_window_dpi_scale(hwnd)
+    target_w = max(1, round(int(min_width_logical) * scale))
+    target_h = max(1, round(int(min_height_logical) * scale))
+
+    work_area = get_monitor_work_area(hwnd)
+    if work_area is not None:
+        work_w = max(1, int(work_area[2]) - int(work_area[0]))
+        work_h = max(1, int(work_area[3]) - int(work_area[1]))
+        target_w = min(target_w, work_w)
+        target_h = min(target_h, work_h)
+
+    def _apply_min_size() -> bool:
+        from System.Drawing import Size  # type: ignore[import-not-found]
+
+        native.MinimumSize = Size(target_w, target_h)
+        return True
+
+    try:
+        if getattr(native, "InvokeRequired", False):
+            invoke = getattr(native, "Invoke", None)
+            if not callable(invoke):
+                return False
+            result = [False]
+
+            def _run() -> None:
+                result[0] = _apply_min_size()
+
+            try:
+                from System import Action  # type: ignore[import-not-found]
+
+                invoke(Action(_run))
+                return bool(result[0])
+            except Exception:
+                return False
+        return _apply_min_size()
+    except Exception:
+        return False
+
+
 __all__ = [
     "DEFAULT_RESTORE_MAX_RATIO",
     "HTBOTTOM",
@@ -392,6 +444,7 @@ __all__ = [
     "get_window_rect",
     "is_windows",
     "set_window_bounds",
+    "set_window_min_size",
     "start_native_drag",
     "start_native_resize",
 ]

@@ -84,7 +84,7 @@ def main() -> None:
         url=target_url,
         width=config.ui_preferences.window_width,
         height=config.ui_preferences.window_height,
-        min_size=(800, 560),
+        min_size=(1120, 560),
         frameless=True,
         easy_drag=False,
         maximized=not native_drag,

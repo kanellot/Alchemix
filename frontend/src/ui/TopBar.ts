@@ -31,6 +31,33 @@ export interface TopBarProps {
   onCloseWindow?: () => void;
 }
 
+const TOPBAR_DRAG_SPACER_MIN_PX = 16;
+const TOPBAR_WIDTH_BUFFER_PX = 12;
+const TOPBAR_FALLBACK_MIN_WIDTH_PX = 640;
+
+export function measureTopBarMinWidth(header: HTMLElement | null): number {
+  if (!header) return TOPBAR_FALLBACK_MIN_WIDTH_PX;
+  const left = header.querySelector<HTMLElement>(".bg2-topbar-left");
+  const right = header.querySelector<HTMLElement>(".bg2-topbar-right");
+  if (!left || !right) return TOPBAR_FALLBACK_MIN_WIDTH_PX;
+  const leftW = left.getBoundingClientRect().width;
+  const rightW = right.getBoundingClientRect().width;
+  if (leftW <= 0 && rightW <= 0) return TOPBAR_FALLBACK_MIN_WIDTH_PX;
+  const style = window.getComputedStyle(header);
+  const padLeft = Number.parseFloat(style.paddingLeft) || 0;
+  const padRight = Number.parseFloat(style.paddingRight) || 0;
+  const gap = Number.parseFloat(style.columnGap || style.gap) || 0;
+  const total =
+    leftW +
+    rightW +
+    padLeft +
+    padRight +
+    gap * 2 +
+    TOPBAR_DRAG_SPACER_MIN_PX +
+    TOPBAR_WIDTH_BUFFER_PX;
+  return Math.max(TOPBAR_FALLBACK_MIN_WIDTH_PX, Math.ceil(total));
+}
+
 export function updateTopBarMaximizeButton(
   header: HTMLElement | null,
   isMaximized: boolean,

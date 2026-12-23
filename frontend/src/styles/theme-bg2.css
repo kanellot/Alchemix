@@ -59,6 +59,10 @@
   padding: 0;
 }
 
+html {
+  overflow-x: auto;
+}
+
 html,
 body {
   width: 100%;
@@ -68,7 +72,6 @@ body {
   font-family: var(--bg2-font-body);
   font-size: 16.5px;
   -webkit-font-smoothing: antialiased;
-  overflow-x: auto;
 }
 
 button:focus-visible,
@@ -157,6 +160,7 @@ input:focus-visible,
   display: flex;
   flex-direction: column;
   width: 100%;
+  min-width: min-content;
 }
 
 .bg2-modal-layer {

@@ -53,7 +53,7 @@ import {
 } from "./ui/OnboardingWizard";
 import { renderSettingsModal } from "./ui/SettingsModal";
 import { type TaskProgressModalHandle, createTaskProgressModal } from "./ui/TaskProgressModal";
-import { renderTopBar, updateTopBarMaximizeButton } from "./ui/TopBar";
+import { measureTopBarMinWidth, renderTopBar, updateTopBarMaximizeButton } from "./ui/TopBar";
 import { createWindowResizeHandles } from "./ui/WindowResizeHandles";
 
 type Route = "workspace" | "modes" | "onboarding";
@@ -83,6 +83,7 @@ interface AppState {
 }
 
 const APP_VERSION = "0.1.0";
+const DEFAULT_WINDOW_MIN_HEIGHT = 560;
 
 const state: AppState = {
   route: "workspace",
@@ -142,6 +143,7 @@ let activeJobModal: TaskProgressModalHandle | null = null;
 let activeDownloadModal: DownloadProgressModalHandle | null = null;
 let volumePersistTimer: number | null = null;
 let windowStateResizeTimer: number | null = null;
+let lastSyncedMinWidth = 0;
 const pendingWsEvents: WsEvent[] = [];
 const MAX_PENDING_WS_EVENTS = 64;
 
@@ -474,6 +476,7 @@ async function handleActivateMode(mode: ModeId): Promise<void> {
     }));
     state.switchingMode = null;
     updateModeSwitchingState(viewContainer, null, state.modes);
+    scheduleWindowMinSizeSync();
     stoneWebGL.requestRender();
   } catch (err) {
     state.switchingMode = null;
@@ -637,6 +640,25 @@ function syncResizeHandlesState(): void {
   resizeHandles.setActive(!state.isWindowMaximized && state.nativeDrag);
 }
 
+function syncWindowMinSize(): void {
+  if (!state.nativeDrag) return;
+  const header = viewContainer.querySelector<HTMLElement>(".bg2-topbar");
+  if (!header) return;
+  const minW = measureTopBarMinWidth(header);
+  if (minW <= 0 || minW === lastSyncedMinWidth) return;
+  lastSyncedMinWidth = minW;
+  void api.setWindowMinSize(minW, DEFAULT_WINDOW_MIN_HEIGHT).catch(() => {
+    lastSyncedMinWidth = 0;
+  });
+}
+
+function scheduleWindowMinSizeSync(): void {
+  if (!state.nativeDrag) return;
+  queueMicrotask(() => {
+    syncWindowMinSize();
+  });
+}
+
 function syncMaximizeButtonInPlace(): void {
   const header = viewContainer.querySelector<HTMLElement>(".bg2-topbar");
   updateTopBarMaximizeButton(header, state.isWindowMaximized);
@@ -746,6 +768,7 @@ function renderView(): void {
       }),
     );
     syncViewGraphics();
+    scheduleWindowMinSizeSync();
     return;
   }
 
@@ -776,6 +799,7 @@ function renderView(): void {
       }),
     );
     syncViewGraphics();
+    scheduleWindowMinSizeSync();
     return;
   }
 
@@ -823,6 +847,7 @@ function renderView(): void {
   activeWorkspaceHandle = workspace;
   viewContainer.appendChild(workspace.element);
   syncViewGraphics();
+  scheduleWindowMinSizeSync();
 }
 
 function renderModalLayer(): void {
@@ -1054,6 +1079,11 @@ async function bootstrap(): Promise<void> {
     } else {
       state.route = "workspace";
       renderView();
+    }
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        syncWindowMinSize();
+      });
     }
   } catch (err) {
     state.config = {

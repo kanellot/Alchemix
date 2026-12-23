@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from alchemix.api.server import AppState
 from alchemix.window_bounds import (
@@ -19,6 +19,7 @@ from alchemix.window_bounds import (
     apply_restored_bounds,
     get_window_hwnd,
     get_window_rect,
+    set_window_min_size,
     start_native_drag,
     start_native_resize,
 )
@@ -53,6 +54,13 @@ class WindowResizeRequest(BaseModel):
         "bottom-left",
         "bottom-right",
     ]
+
+
+class WindowMinSizeRequest(BaseModel):
+    """Request body for POST /api/v1/system/window/min-size."""
+
+    min_width: int = Field(ge=320, le=7680)
+    min_height: int = Field(ge=240, le=4320)
 
 
 def _open_folder_in_os(path: Path) -> None:
@@ -236,6 +244,22 @@ def build_system_router(state: AppState) -> APIRouter:
             return {"ok": False, "supported": bool(state.use_native_drag)}
         try:
             ok = await asyncio.to_thread(start_native_resize, window, body.edge)
+            return {"ok": bool(ok), "supported": True}
+        except Exception:
+            return {"ok": False, "supported": True}
+
+    @router.post("/window/min-size")
+    async def set_min_size_window(body: WindowMinSizeRequest) -> dict[str, bool]:
+        window = state.window
+        if window is None or not state.use_native_drag:
+            return {"ok": False, "supported": bool(state.use_native_drag)}
+        try:
+            ok = await asyncio.to_thread(
+                set_window_min_size,
+                window,
+                body.min_width,
+                body.min_height,
+            )
             return {"ok": bool(ok), "supported": True}
         except Exception:
             return {"ok": False, "supported": True}

@@ -318,6 +318,22 @@ export const api = {
     );
   },
 
+  setWindowMinSize(
+    minWidth: number,
+    minHeight = 560,
+  ): Promise<{ ok: boolean; supported?: boolean }> {
+    return request<{ ok: boolean; supported?: boolean }>(
+      "/api/v1/system/window/min-size",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          min_width: Math.round(minWidth),
+          min_height: Math.round(minHeight),
+        }),
+      },
+    );
+  },
+
   minimizeWindow(): Promise<{ ok: boolean; is_maximized: boolean }> {
     return request<{ ok: boolean; is_maximized: boolean }>(
       "/api/v1/system/window/minimize",
