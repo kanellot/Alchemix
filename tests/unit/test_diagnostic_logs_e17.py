@@ -425,3 +425,651 @@ def test_client_ts_exposes_log_endpoints() -> None:
     assert '"/api/v1/system/logs/open-folder"' in source
     assert "logClientError(" in source
     assert '"/api/v1/system/logs/client-error"' in source
+
+
+# ---------------------------------------------------------------------------
+# 5. E17.4 (B01): Real uvicorn & stream reopen regression
+# ---------------------------------------------------------------------------
+
+
+def _find_free_port() -> int:
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def test_b01_real_uvicorn_preserves_alchemix_logs_with_log_config_none(tmp_path: Path) -> None:
+    import threading
+    import time
+    import urllib.request
+
+    import uvicorn
+
+    config_path = tmp_path / "config" / "config.json"
+    models_dir = tmp_path / "data" / "models"
+    models_dir.mkdir(parents=True, exist_ok=True)
+    logs_dir = tmp_path / "data" / "logs"
+
+    diag = DiagnosticLogManager(logs_dir=logs_dir)
+    log_path = diag.configure(True)
+    assert log_path is not None
+
+    state = AppState(
+        session_token="b01-session-token",
+        config_manager=ConfigManager(config_path=config_path),
+        models_dir=models_dir,
+        frontend_dist=tmp_path / "nonexistent-dist",
+        diagnostic_logger=diag,
+    )
+    app = create_app(state)
+    port = _find_free_port()
+
+    uv_config = uvicorn.Config(
+        app,
+        host="127.0.0.1",
+        port=port,
+        log_level="warning",
+        log_config=None,
+    )
+    server = uvicorn.Server(uv_config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 5.0
+        while not server.started and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert server.started, "uvicorn test server failed to start"
+
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/v1/system/config",
+            headers={SESSION_TOKEN_HEADER: state.session_token},
+        )
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            assert resp.status == 200
+
+        logging.getLogger("alchemix.test").info("parent logger alive")
+    finally:
+        server.should_exit = True
+        thread.join(timeout=5.0)
+        diag.close()
+
+    text = log_path.read_text(encoding="utf-8")
+    assert "[EVENT:api]" in text
+    assert "parent logger alive" in text
+
+
+def test_b01_stream_reopen_after_uvicorn_configure_logging_and_no_reopen_when_disabled(
+    tmp_path: Path,
+) -> None:
+    import uvicorn
+
+    logs_dir = tmp_path / "logs"
+    manager = DiagnosticLogManager(logs_dir=logs_dir)
+    try:
+        log_path = manager.configure(True)
+        assert log_path is not None
+        assert manager._handler is not None
+
+        # Simulate uvicorn dictConfig resetting logging / closing stream.
+        uvicorn.Config(lambda: None, log_level="warning").configure_logging()
+        if manager._handler.stream is not None and not manager._handler.stream.closed:
+            manager._handler.stream.close()
+
+        manager.log_event("reopen", "reopened after close")
+        text_after_reopen = log_path.read_text(encoding="utf-8")
+        assert "reopened after close" in text_after_reopen
+
+        # Once disabled, log_event must never reopen or write.
+        assert manager.configure(False) is None
+        assert manager.enabled is False
+        assert manager._handler is None
+        size_after_disable = log_path.stat().st_size
+
+        manager.log_event("disabled", "must never be written")
+        assert manager.log_path is None
+        assert manager._handler is None
+        assert log_path.stat().st_size == size_after_disable
+        assert "must never be written" not in log_path.read_text(encoding="utf-8")
+    finally:
+        manager.close()
+
+
+def test_app_py_passes_log_config_none_to_uvicorn_config() -> None:
+    import ast
+
+    app_path = REPO_ROOT / "src" / "alchemix" / "app.py"
+    tree = ast.parse(app_path.read_text(encoding="utf-8"), filename=str(app_path))
+    found = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Attribute) and func.attr == "Config":
+                if isinstance(func.value, ast.Name) and func.value.id == "uvicorn":
+                    for kw in node.keywords:
+                        if kw.arg == "log_config":
+                            assert isinstance(kw.value, ast.Constant) and kw.value.value is None
+                            found = True
+    assert found, "app.py must call uvicorn.Config(..., log_config=None)"
+
+
+# ---------------------------------------------------------------------------
+# 6. E17.6 (C02): URL redaction in downloader & model routes
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw_url", "expected"),
+    [
+        ("https://user:secret@host/file", "https://host/file"),
+        ("https://:@host/file", "https://host/file"),
+        ("https://@host/file", "https://host/file"),
+        (
+            "https://example.com/file?X-Amz-Signature=abc&token=xyz#frag",
+            "https://example.com/file",
+        ),
+        ("http://[::1]:8080/p?token=s", "http://[::1]:8080/p"),
+        ("http://[invalid", "<invalid-url>"),
+    ],
+)
+def test_safe_url_for_log_strips_sensitive_components(raw_url: str, expected: str) -> None:
+    from alchemix.installer.downloader import _safe_url_for_log
+
+    assert _safe_url_for_log(raw_url) == expected
+
+
+def test_redact_urls_in_text_preserves_surrounding_text() -> None:
+    from alchemix.installer.downloader import _redact_urls_in_text
+
+    text = (
+        "Failed fetching https://user:secret@example.com/a.ckpt?X-Amz-Signature=sig1&token=t1#f1 "
+        "after 3 retries."
+    )
+    redacted = _redact_urls_in_text(text)
+    assert "Failed fetching https://example.com/a.ckpt after 3 retries." == redacted
+    for leaked in ("secret", "sig1", "t1", "f1"):
+        assert leaked not in redacted
+
+
+def _make_test_manifest(
+    sources: tuple,
+    *,
+    sha256: str = "<placeholder>",
+    size_bytes: int = 4,
+):
+    from alchemix.installer.manifest import (
+        ModelEntry,
+        ModelRequirements,
+        ModelsManifest,
+    )
+
+    entry = ModelEntry(
+        id="test-model",
+        name="Test Model",
+        license="MIT",
+        gated=False,
+        format="onnx",
+        sample_rate=44100,
+        stems=("vocals", "instrumental"),
+        engines=("onnxruntime",),
+        size_bytes=size_bytes,
+        sha256=sha256,
+        requirements=ModelRequirements(
+            vram_min_gb=0.0,
+            vram_recommended_gb=0.0,
+            ram_min_gb=2.0,
+            unified_mem_min_gb=2.0,
+        ),
+        sources=sources,
+    )
+    mapping = {
+        mode: {task: ("test-model",) for task in ("acapella", "instrumental", "stems")}
+        for mode in ("light", "normal", "studio")
+    }
+    return ModelsManifest(
+        manifest_version="1.0.0",
+        spec_series="0.1",
+        mode_task_mapping=mapping,
+        models={"test-model": entry},
+    )
+
+
+def test_resilient_downloader_redacts_failing_mirror_url_and_logs_lifecycle(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import hashlib
+    import threading
+
+    from alchemix.core.errors import AssetUnreachableError
+    from alchemix.installer.downloader import DownloadCancelledError, ResilientDownloader
+    from alchemix.installer.manifest import ModelSource
+
+    secret_url = (
+        "https://user:secret@example.com/m.ckpt?X-Amz-Signature=sig123&token=tok999#frag123"
+    )
+    good_payload = b"ok-data"
+    good_sha = hashlib.sha256(good_payload).hexdigest()
+    bad_payload = b"bad-data"
+    bad_sha = hashlib.sha256(bad_payload).hexdigest()
+
+    # 1) Failing mirror URL raises AssetUnreachableError with zero secret leakage
+    fail_manifest = _make_test_manifest(
+        (ModelSource(type="url", filename="m.ckpt", url=secret_url),),
+        sha256=good_sha,
+        size_bytes=len(good_payload),
+    )
+
+    def _failing_fetch(model, source, part_path, cancel_event, on_chunk) -> None:
+        raise AssetUnreachableError(f"boom fetching {source.url}")
+
+    dl_fail = ResilientDownloader(
+        fail_manifest,
+        tmp_path / "models_fail",
+        disk_free_fn=lambda _p: 10_000_000,
+        fetch_fn=_failing_fetch,
+    )
+    with caplog.at_level(logging.INFO, logger="alchemix.installer.downloader"):
+        with pytest.raises(AssetUnreachableError):
+            dl_fail.download_mode("light", is_new_mode=True)
+
+    fail_logs = caplog.text
+    assert "Source unreachable" in fail_logs
+    assert "https://example.com/m.ckpt" in fail_logs
+    for leaked in ("secret", "sig123", "tok999", "frag123"):
+        assert leaked not in fail_logs
+
+    # 2) SHA-256 mismatch logs expected vs actual digest, then second source succeeds
+    caplog.clear()
+    retry_manifest = _make_test_manifest(
+        (
+            ModelSource(type="url", filename="m.ckpt", url="https://mirror1.example/m.ckpt"),
+            ModelSource(type="url", filename="m.ckpt", url="https://mirror2.example/m.ckpt"),
+        ),
+        sha256=good_sha,
+        size_bytes=len(good_payload),
+    )
+    attempts = {"count": 0}
+
+    def _mismatch_then_ok(model, source, part_path, cancel_event, on_chunk) -> None:
+        attempts["count"] += 1
+        data = bad_payload if attempts["count"] == 1 else good_payload
+        part_path.write_bytes(data)
+        on_chunk(len(data))
+
+    dl_retry = ResilientDownloader(
+        retry_manifest,
+        tmp_path / "models_retry",
+        disk_free_fn=lambda _p: 10_000_000,
+        fetch_fn=_mismatch_then_ok,
+    )
+    with caplog.at_level(logging.INFO, logger="alchemix.installer.downloader"):
+        dl_retry.download_mode("light", is_new_mode=True)
+
+    retry_logs = caplog.text
+    assert "Download plan:" in retry_logs
+    assert "SHA-256 mismatch" in retry_logs
+    assert good_sha in retry_logs
+    assert bad_sha in retry_logs
+    assert "Download completed:" in retry_logs
+
+    # 3) Cancel & rollback logged and removes new mode directory
+    caplog.clear()
+    cancel_event = threading.Event()
+
+    def _cancel_fetch(model, source, part_path, ev, on_chunk) -> None:
+        part_path.write_bytes(b"partial")
+        ev.set()
+
+    models_cancel = tmp_path / "models_cancel"
+    dl_cancel = ResilientDownloader(
+        retry_manifest,
+        models_cancel,
+        disk_free_fn=lambda _p: 10_000_000,
+        fetch_fn=_cancel_fetch,
+    )
+    with caplog.at_level(logging.INFO, logger="alchemix.installer.downloader"):
+        with pytest.raises(DownloadCancelledError):
+            dl_cancel.download_mode("light", is_new_mode=True, cancel_event=cancel_event)
+
+    cancel_logs = caplog.text
+    assert "Download cancelled:" in cancel_logs
+    assert "rolling back" in cancel_logs
+    assert not (models_cancel / "light").exists()
+
+
+def test_routes_models_worker_redacts_unexpected_exception_traceback(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import threading
+
+    client, state = _make_client(tmp_path)
+    headers = {SESSION_TOKEN_HEADER: state.session_token}
+    emitted: list[tuple[str, dict]] = []
+    done = threading.Event()
+
+    def _capture_publish(event_name: str, payload: dict) -> None:
+        emitted.append((event_name, payload))
+        if event_name == "download.error":
+            done.set()
+
+    def _boom(*args, **kwargs) -> None:
+        raise RuntimeError("boom https://user:pw@host/f?sig=topsecret#f1")
+
+    with (
+        patch.object(state.event_hub, "publish", side_effect=_capture_publish),
+        patch.object(state.mode_manager, "install_mode", side_effect=_boom),
+        caplog.at_level(logging.INFO, logger="alchemix.api.models"),
+    ):
+        resp = client.post("/api/v1/models/download", headers=headers, json={"mode": "light"})
+        assert resp.status_code == 200
+        assert done.wait(timeout=5.0), "download.error event was not emitted"
+
+    error_events = [p for name, p in emitted if name == "download.error"]
+    assert len(error_events) == 1
+    assert "pw" not in error_events[0]["details"]["message"]
+    assert "topsecret" not in error_events[0]["details"]["message"]
+    assert "f1" not in error_events[0]["details"]["message"]
+
+    log_text = caplog.text
+    assert "RuntimeError" in log_text
+    assert "https://host/f" in log_text
+    for leaked in ("pw", "topsecret", "f1"):
+        assert leaked not in log_text
+
+
+# ---------------------------------------------------------------------------
+# 7. E17.6 (C02): launcher/detect_hardware.py stdlib & logging
+# ---------------------------------------------------------------------------
+
+
+def test_launcher_modules_import_only_stdlib() -> None:
+    import ast
+    import sys
+
+    allowed_roots = set(sys.stdlib_module_names) | {"launcher", "__future__"}
+    for rel_path in ("launcher/detect_hardware.py", "launcher/bootstrap.py"):
+        file_path = REPO_ROOT / rel_path
+        tree = ast.parse(file_path.read_text(encoding="utf-8"), filename=str(file_path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".")[0]
+                    assert top in allowed_roots, f"{rel_path} imports non-stdlib module: {alias.name}"
+            elif isinstance(node, ast.ImportFrom):
+                if node.level > 0:
+                    continue
+                module_name = node.module or ""
+                top = module_name.split(".")[0]
+                assert top in allowed_roots, f"{rel_path} imports non-stdlib module: {module_name}"
+
+
+def test_detect_hardware_logs_warnings_and_summary_without_creating_files(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import importlib
+
+    dh = importlib.import_module("launcher.detect_hardware")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(dh, "_detect_os_name", lambda: "windows")
+    monkeypatch.setattr(dh, "_detect_ram_total_gb", lambda _os_name: 16.0)
+
+    def _fake_run_cmd(args, timeout=5.0):
+        cmd_str = " ".join(args)
+        if "Win32_VideoController" in cmd_str:
+            return "{not-valid-json"
+        return None
+
+    monkeypatch.setattr(dh, "_run_cmd", _fake_run_cmd)
+
+    with caplog.at_level(logging.INFO, logger="alchemix.launcher.detect_hardware"):
+        profile = dh.detect_hardware()
+
+    assert profile.recommended_backend == "cpu"
+    text = caplog.text
+    assert "Invalid JSON from Win32_VideoController probe" in text
+    assert "recommended_backend=" in text
+    assert "allowed_modes=" in text
+    assert list(tmp_path.rglob("*")) == []
+
+
+# ---------------------------------------------------------------------------
+# 8. E17.6 (C02): launcher/bootstrap.py logging, rotation & zero I/O
+# ---------------------------------------------------------------------------
+
+
+def test_open_bootstrap_log_if_enabled_zero_io_when_disabled(tmp_path: Path) -> None:
+    from launcher.bootstrap import open_bootstrap_log_if_enabled
+
+    data_dir = tmp_path / "data"
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"enable_diagnostic_logs": False}), encoding="utf-8")
+
+    handler = open_bootstrap_log_if_enabled(data_dir, config_path=config_path)
+    assert handler is None
+    assert not data_dir.exists()
+    assert not (data_dir / "logs").exists()
+
+
+def test_open_bootstrap_log_if_enabled_missing_or_null_rotates_max_5(tmp_path: Path) -> None:
+    from launcher.bootstrap import (
+        LOG_FILE_PREFIX as BOOT_PREFIX,
+        LOG_FILE_SUFFIX as BOOT_SUFFIX,
+        MAX_LOG_FILES as BOOT_MAX,
+        _detach_file_handler,
+        open_bootstrap_log_if_enabled,
+    )
+
+    data_dir = tmp_path / "data"
+    config_path = tmp_path / "config.json"
+    created: list[Path] = []
+    for i in range(7):
+        payload = {} if i % 2 == 0 else {"enable_diagnostic_logs": None}
+        config_path.write_text(json.dumps(payload), encoding="utf-8")
+        handler = open_bootstrap_log_if_enabled(data_dir, config_path=config_path)
+        assert handler is not None
+        try:
+            created.append(Path(handler.baseFilename))
+        finally:
+            _detach_file_handler(handler)
+
+    remaining = sorted((data_dir / "logs").glob(f"{BOOT_PREFIX}*{BOOT_SUFFIX}"))
+    assert len(remaining) == BOOT_MAX == 5
+    assert remaining == sorted(created[-BOOT_MAX:])
+    assert not created[0].exists()
+    assert not created[1].exists()
+
+
+def test_bootstrap_environment_no_log_path_creates_zero_logs(tmp_path: Path) -> None:
+    from launcher.bootstrap import bootstrap_environment
+    from launcher.detect_hardware import HardwareProfile
+
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    (project_dir / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    data_dir = tmp_path / "data"
+    profile = HardwareProfile(
+        os_name="windows",
+        arch="x86_64",
+        os_version="10.0",
+        cpu_cores_physical=8,
+        ram_total_gb=16.0,
+        gpus=(),
+        selected_gpu=None,
+        recommended_backend="cpu",
+        allowed_modes=("light",),
+        recommended_mode="light",
+        warnings=(),
+        mode_restrictions={},
+    )
+
+    result = bootstrap_environment(
+        project_dir=project_dir,
+        data_dir=data_dir,
+        profile=profile,
+        command_runner=lambda _cmd, _cwd: 0,
+        smoke_test=lambda _py, _backend: True,
+        log_path=None,
+    )
+    assert result.backend == "cpu"
+    assert list(tmp_path.rglob("*.log")) == []
+
+
+def test_bootstrap_environment_logs_degradation_and_detaches_handler(tmp_path: Path) -> None:
+    from launcher.bootstrap import bootstrap_environment
+    from launcher.detect_hardware import HardwareProfile
+
+    project_dir = tmp_path / "proj"
+    project_dir.mkdir()
+    (project_dir / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    data_dir = tmp_path / "data"
+    log_path = tmp_path / "boot.log"
+    profile = HardwareProfile(
+        os_name="windows",
+        arch="x86_64",
+        os_version="10.0",
+        cpu_cores_physical=8,
+        ram_total_gb=16.0,
+        gpus=(),
+        selected_gpu=None,
+        recommended_backend="cuda",
+        allowed_modes=("light", "normal", "studio"),
+        recommended_mode="normal",
+        warnings=(),
+        mode_restrictions={},
+    )
+
+    root_alchemix = logging.getLogger("alchemix")
+    handlers_before = list(root_alchemix.handlers)
+
+    result = bootstrap_environment(
+        project_dir=project_dir,
+        data_dir=data_dir,
+        profile=profile,
+        command_runner=lambda _cmd, _cwd: 0,
+        smoke_test=lambda _py, backend: backend == "directml",
+        log_path=log_path,
+    )
+    assert result.requested_backend == "cuda"
+    assert result.backend == "directml"
+    assert result.degraded is True
+    assert list(root_alchemix.handlers) == handlers_before
+
+    text = log_path.read_text(encoding="utf-8")
+    assert "Lockfile check:" in text
+    assert "uv python install" in text
+    assert "uv sync --frozen --extra cuda" in text
+    assert "degrading backend cuda -> directml" in text
+    assert "Bootstrap complete:" in text
+
+    # Also verify handler is detached & closed when command_runner raises.
+    err_log_path = tmp_path / "boot_err.log"
+
+    def _raise_runner(_cmd, _cwd) -> int:
+        raise RuntimeError("uv crashed")
+
+    with pytest.raises(RuntimeError, match="uv crashed"):
+        bootstrap_environment(
+            project_dir=project_dir,
+            data_dir=tmp_path / "data_err",
+            profile=profile,
+            command_runner=_raise_runner,
+            smoke_test=lambda _py, _backend: True,
+            log_path=err_log_path,
+        )
+    assert list(root_alchemix.handlers) == handlers_before
+    assert "Lockfile check:" in err_log_path.read_text(encoding="utf-8")
+
+
+def test_bootstrap_redact_secrets_and_smoke_test_crlf_escaping(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import subprocess
+
+    from launcher.bootstrap import _default_smoke_test, _redact_secrets
+
+    raw = "Authorization: Bearer tok-boot-1; ?token=tok-boot-2; X-Session-Token: tok-boot-3"
+    redacted = _redact_secrets(raw)
+    for leaked in ("tok-boot-1", "tok-boot-2", "tok-boot-3"):
+        assert leaked not in redacted
+    assert redacted.count("[REDACTED]") == 3
+
+    fake_completed = subprocess.CompletedProcess(
+        args=["python", "-c", "..."],
+        returncode=1,
+        stdout="line1\r\nFAKE_STDOUT Authorization: Bearer secret-out",
+        stderr="err1\nFAKE_STDERR ?token=secret-err",
+    )
+    with (
+        patch("launcher.bootstrap.subprocess.run", return_value=fake_completed),
+        caplog.at_level(logging.WARNING, logger="alchemix.launcher.bootstrap"),
+    ):
+        assert _default_smoke_test(tmp_path / "python.exe", "cuda") is False
+
+    text = caplog.text
+    assert "line1\\nFAKE_STDOUT" in text
+    assert "err1\\nFAKE_STDERR" in text
+    assert "secret-out" not in text
+    assert "secret-err" not in text
+    assert "[REDACTED]" in text
+
+
+# ---------------------------------------------------------------------------
+# 9. E17.6 (C02): ModeManager logging
+# ---------------------------------------------------------------------------
+
+
+def test_mode_manager_logs_install_activate_and_delete(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import hashlib
+
+    from alchemix.installer.downloader import ResilientDownloader
+    from alchemix.installer.manager import ModeManager
+    from alchemix.installer.manifest import ModelSource
+
+    payload = b"model-bytes"
+    digest = hashlib.sha256(payload).hexdigest()
+    manifest = _make_test_manifest(
+        (ModelSource(type="url", filename="m.ckpt", url="https://example.com/m.ckpt"),),
+        sha256=digest,
+        size_bytes=len(payload),
+    )
+
+    def _ok_fetch(model, source, part_path, cancel_event, on_chunk) -> None:
+        part_path.write_bytes(payload)
+        on_chunk(len(payload))
+
+    models_dir = tmp_path / "models"
+    cfg_mgr = ConfigManager(config_path=tmp_path / "config.json")
+    downloader = ResilientDownloader(
+        manifest,
+        models_dir,
+        disk_free_fn=lambda _p: 10_000_000,
+        fetch_fn=_ok_fetch,
+    )
+    manager = ModeManager(
+        config_manager=cfg_mgr,
+        manifest=manifest,
+        models_dir=models_dir,
+        downloader=downloader,
+    )
+
+    with caplog.at_level(logging.INFO, logger="alchemix.installer.manager"):
+        manager.install_mode("light")
+        manager.activate_mode("light")
+        manager.delete_mode("light")
+
+    text = caplog.text
+    assert "Installing mode=light" in text
+    assert "Mode installed: mode=light" in text
+    assert "Mode activated:" in text
+    assert "Deleting mode=light" in text
+    assert "Mode deleted: mode=light" in text
