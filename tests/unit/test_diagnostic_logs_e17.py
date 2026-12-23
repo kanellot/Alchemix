@@ -67,6 +67,33 @@ def test_zero_io_when_disabled(tmp_path: Path) -> None:
         manager.close()
 
 
+def test_zero_io_when_config_explicitly_disables_logs(tmp_path: Path) -> None:
+    config_path = tmp_path / "config.json"
+    config_path.write_text(
+        json.dumps({"enable_diagnostic_logs": False}),
+        encoding="utf-8",
+    )
+    cfg = ConfigManager(config_path=config_path).load()
+    assert cfg.enable_diagnostic_logs is False
+
+    logs_dir = tmp_path / "logs"
+    manager = DiagnosticLogManager(logs_dir=logs_dir)
+    try:
+        assert manager.configure(cfg.enable_diagnostic_logs) is None
+        assert manager.enabled is False
+        assert manager.log_path is None
+
+        manager.log_event("system", "should not write when explicitly disabled")
+        manager.log_api_request("GET", "/api/v1/system/config", 200, 1.0)
+        manager.log_client_error("err", source="app.ts:1:1")
+
+        assert not logs_dir.exists()
+        assert list(logs_dir.glob("*")) == []
+        assert list(tmp_path.rglob(f"{LOG_FILE_PREFIX}*{LOG_FILE_SUFFIX}")) == []
+    finally:
+        manager.close()
+
+
 def test_rotation_keeps_strictly_max_log_files_and_preserves_non_logs(tmp_path: Path) -> None:
     logs_dir = tmp_path / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
@@ -180,6 +207,8 @@ def test_subprocess_file_handler_attach_redact_and_detach(tmp_path: Path) -> Non
 
 
 def test_app_config_backward_compat_and_persistence(tmp_path: Path) -> None:
+    assert AppConfig().enable_diagnostic_logs is True
+
     config_path = tmp_path / "config.json"
     old_payload = {
         "schema_version": "0.1.0",
@@ -195,14 +224,29 @@ def test_app_config_backward_compat_and_persistence(tmp_path: Path) -> None:
 
     manager = ConfigManager(config_path=config_path)
     loaded = manager.load()
-    assert loaded.enable_diagnostic_logs is False
+    assert loaded.enable_diagnostic_logs is True
+    assert AppConfig.from_dict(old_payload).enable_diagnostic_logs is True
+
+    null_payload = {**old_payload, "enable_diagnostic_logs": None}
+    assert AppConfig.from_dict(null_payload).enable_diagnostic_logs is True
+
+    false_payload = {**old_payload, "enable_diagnostic_logs": False}
+    assert AppConfig.from_dict(false_payload).enable_diagnostic_logs is False
+
+    disabled = manager.update(enable_diagnostic_logs=False)
+    assert disabled.enable_diagnostic_logs is False
+    assert manager.load().enable_diagnostic_logs is False
+
+    updated_other = manager.update(language="en")
+    assert updated_other.language == "en"
+    assert updated_other.enable_diagnostic_logs is False
+    assert manager.load().enable_diagnostic_logs is False
 
     updated = manager.update(enable_diagnostic_logs=True)
     assert updated.enable_diagnostic_logs is True
 
     reloaded = manager.load()
     assert reloaded.enable_diagnostic_logs is True
-    assert AppConfig.from_dict(old_payload).enable_diagnostic_logs is False
 
 
 # ---------------------------------------------------------------------------
@@ -353,6 +397,7 @@ def test_settings_modal_contract() -> None:
     assert 'role="switch"' in source
     assert 'data-toggle-diagnostic-logs' in source
     assert 'data-open-logs-folder' in source
+    assert "props.config.enable_diagnostic_logs ?? true" in source
     assert "enable_diagnostic_logs: draftDiagnosticLogs" in source
 
     # Verify toggle click handler updates in-place without rebuilding innerHTML
