@@ -826,12 +826,6 @@ input:focus-visible,
   pointer-events: none;
 }
 
-.bg2-win-btn .bg2-icon-slot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
 .bg2-win-btn .bg2-icon {
   width: 13px;
   height: 13px;
