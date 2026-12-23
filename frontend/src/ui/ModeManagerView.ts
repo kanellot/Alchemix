@@ -306,11 +306,9 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
 
   main.querySelectorAll<HTMLButtonElement>("[data-activate-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      if (btn.disabled) return;
+      if (btn.disabled || btn.classList.contains("selected")) return;
       const mode = btn.dataset.activateMode as ModeId | undefined;
       if (!mode) return;
-      const summary = props.modes.find((m) => m.mode === mode);
-      if (!summary || summary.status !== "installed" || summary.is_active) return;
       props.coordinator.stopAll();
       props.onActivateMode(mode);
     });

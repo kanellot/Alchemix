@@ -282,6 +282,8 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
   let isSeekingRes = false;
   let origPlayDesired: boolean | null = null;
   let resPlayDesired: boolean | null = null;
+  let origPlaySeq = 0;
+  let resPlaySeq = 0;
 
   const syncPlayButton = (
     btn: HTMLButtonElement | null,
@@ -382,15 +384,19 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
 
   origPlayBtn?.addEventListener("click", () => {
     const currentlyPlaying = origPlayDesired ?? props.coordinator.originalPlayer.isPlaying;
+    const seq = ++origPlaySeq;
     if (currentlyPlaying) {
       origPlayDesired = false;
       props.coordinator.pause("original");
       syncUi();
     } else {
       origPlayDesired = true;
+      resPlaySeq += 1;
       resPlayDesired = false;
       void props.coordinator.play("original").finally(() => {
-        origPlayDesired = null;
+        if (seq === origPlaySeq) {
+          origPlayDesired = null;
+        }
         if (!disposed) {
           syncUi();
           ensureLoop();
@@ -403,15 +409,19 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
 
   resPlayBtn?.addEventListener("click", () => {
     const currentlyPlaying = resPlayDesired ?? props.coordinator.resultPlayer.isPlaying;
+    const seq = ++resPlaySeq;
     if (currentlyPlaying) {
       resPlayDesired = false;
       props.coordinator.pause("result");
       syncUi();
     } else {
       resPlayDesired = true;
+      origPlaySeq += 1;
       origPlayDesired = false;
       void props.coordinator.play("result").finally(() => {
-        resPlayDesired = null;
+        if (seq === resPlaySeq) {
+          resPlayDesired = null;
+        }
         if (!disposed) {
           syncUi();
           ensureLoop();

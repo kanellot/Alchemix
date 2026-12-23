@@ -57,6 +57,9 @@ export class MultiTrackPlayer {
     if (!this.playing) {
       return this.pauseOffsetSec;
     }
+    if (this.pendingSeekSec !== null) {
+      return this.pendingSeekSec;
+    }
     const elapsed = Math.max(0, this.ctx.currentTime - this.startCtxTime);
     return Math.min(this.durationSec, this.pauseOffsetSec + elapsed);
   }
@@ -176,11 +179,12 @@ export class MultiTrackPlayer {
 
   public pause(): void {
     this.playToken += 1;
+    const pendingSeek = this.pendingSeekSec;
     this.clearPendingSeek();
     if (!this.playing) {
       return;
     }
-    this.pauseOffsetSec = this.currentTime;
+    this.pauseOffsetSec = pendingSeek !== null ? pendingSeek : this.currentTime;
     this.playing = false;
     this.stopSources();
   }
