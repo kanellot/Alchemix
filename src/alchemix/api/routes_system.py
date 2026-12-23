@@ -71,28 +71,51 @@ def _resolve_repo_root() -> Path:
 
 
 def _is_dev_checkout(repo_root: Path) -> bool:
-    return (repo_root / ".git").exists()
+    resolved = repo_root.resolve()
+    return any((candidate / ".git").exists() for candidate in (resolved, *resolved.parents))
 
 
-def _select_uninstall_python(data_dir: Path) -> str:
-    """Prefer a Python executable outside data_dir/.venv so Windows can remove .venv/."""
-    exe_path = Path(sys.executable).resolve()
-    venv_dir = (data_dir / ".venv").resolve()
+def _is_valid_external_python(candidate: str | Path | None, venv_dir: Path) -> str | None:
+    """Return a normalized path string if candidate is a real Python outside data_dir/.venv."""
+    if not candidate:
+        return None
+    raw = str(candidate).strip()
+    if not raw:
+        return None
+    if "microsoft\\windowsapps" in raw.lower().replace("/", "\\"):
+        return None
+    path = Path(raw)
     try:
-        inside_venv = exe_path.is_relative_to(venv_dir)
+        resolved = path.resolve(strict=False)
+    except OSError:
+        return None
+    if "microsoft\\windowsapps" in str(resolved).lower().replace("/", "\\"):
+        return None
+    if not resolved.is_file():
+        return None
+    try:
+        if resolved.is_relative_to(venv_dir):
+            return None
     except ValueError:
-        inside_venv = False
-    if not inside_venv:
-        return sys.executable
-    for candidate in ("python", "python3", "py"):
-        found = shutil.which(candidate)
-        if found:
-            try:
-                if not Path(found).resolve().is_relative_to(venv_dir):
-                    return found
-            except ValueError:
-                return found
-    return sys.executable
+        pass
+    return str(resolved)
+
+
+def _select_uninstall_python(data_dir: Path) -> str | None:
+    """Select an external Python executable outside data_dir/.venv, or None."""
+    venv_dir = (data_dir / ".venv").resolve(strict=False)
+
+    candidates: list[str | Path | None] = [
+        getattr(sys, "_base_executable", None),
+        Path(sys.base_prefix) / ("python.exe" if sys.platform == "win32" else "bin/python3"),
+        shutil.which("python3"),
+        shutil.which("python"),
+    ]
+    for candidate in candidates:
+        valid = _is_valid_external_python(candidate, venv_dir)
+        if valid is not None:
+            return valid
+    return None
 
 
 def _open_folder_in_os(path: Path) -> None:
@@ -328,15 +351,29 @@ def build_system_router(state: AppState) -> APIRouter:
         if not script_src.is_file():
             return {"ok": False, "supported": False, "reason": "missing_script"}
 
-        cfg = state.config_manager.load()
         data_dir = get_data_dir()
-        temp_script = Path(tempfile.gettempdir()) / f"alchemix_uninstall_{os.getpid()}.py"
+        config_dir = state.config_manager.config_path.parent
+        python_exe = _select_uninstall_python(data_dir)
+        if python_exe is None:
+            return {"ok": False, "supported": False, "reason": "no_external_python"}
+
+        output_dir: str | None = None
+        try:
+            cfg = state.config_manager.load()
+            if cfg.output_dir:
+                output_dir = str(cfg.output_dir)
+        except Exception:
+            output_dir = None
+
+        fd, temp_path_str = tempfile.mkstemp(prefix="alchemix_uninstall_", suffix=".py")
+        os.close(fd)
+        temp_script = Path(temp_path_str)
         try:
             shutil.copy2(script_src, temp_script)
         except OSError:
+            temp_script.unlink(missing_ok=True)
             return {"ok": False, "supported": False, "reason": "copy_failed"}
 
-        python_exe = _select_uninstall_python(data_dir)
         cmd = [
             python_exe,
             str(temp_script),
@@ -346,9 +383,11 @@ def build_system_router(state: AppState) -> APIRouter:
             "--remove-self",
             "--data-dir",
             str(data_dir),
-            "--output-dir",
-            str(cfg.output_dir),
+            "--config-dir",
+            str(config_dir),
         ]
+        if output_dir is not None:
+            cmd.extend(["--output-dir", output_dir])
 
         popen_kwargs: dict[str, Any] = {
             "stdin": subprocess.DEVNULL,

@@ -334,30 +334,102 @@ def _rmtree_with_retry(
             time.sleep(delay)
 
 
+def _normalize_unresolved(path: Path) -> Path:
+    """Make a path absolute without resolving symlinks or junctions."""
+    return Path(os.path.abspath(str(path.expanduser())))
+
+
+def _is_symlink_or_junction(path: Path) -> bool:
+    """Return True if path itself is a symlink or Windows junction (without following)."""
+    try:
+        if path.is_symlink():
+            return True
+    except OSError:
+        return False
+    is_junction = getattr(path, "is_junction", None)
+    if callable(is_junction):
+        try:
+            if is_junction():
+                return True
+        except OSError:
+            return False
+    return False
+
+
+def _remove_link_or_junction_with_retry(
+    path: Path,
+    *,
+    max_attempts: int = DEFAULT_RETRY_ATTEMPTS,
+    base_delay_s: float = DEFAULT_RETRY_BASE_DELAY_S,
+) -> None:
+    """Unlink a symlink or Windows junction without touching its target."""
+    is_junction = getattr(path, "is_junction", None)
+    use_rmdir = bool(callable(is_junction) and _safe_call_bool(is_junction))
+    for attempt in range(max_attempts):
+        try:
+            if use_rmdir:
+                os.rmdir(path)
+            else:
+                path.unlink()
+            return
+        except FileNotFoundError:
+            return
+        except (IsADirectoryError, PermissionError) as exc:
+            # Windows junctions and directory symlinks may require os.rmdir.
+            try:
+                os.rmdir(path)
+                return
+            except FileNotFoundError:
+                return
+            except OSError:
+                pass
+            winerror = getattr(exc, "winerror", None)
+            is_retryable = isinstance(exc, PermissionError) or winerror in (5, 32, 145)
+            if not is_retryable or attempt + 1 >= max_attempts:
+                raise
+            delay = min(base_delay_s * (attempt + 1), DEFAULT_RETRY_MAX_DELAY_S)
+            time.sleep(delay)
+        except OSError as exc:
+            winerror = getattr(exc, "winerror", None)
+            is_retryable = winerror in (5, 32, 145)
+            if not is_retryable or attempt + 1 >= max_attempts:
+                raise
+            delay = min(base_delay_s * (attempt + 1), DEFAULT_RETRY_MAX_DELAY_S)
+            time.sleep(delay)
+
+
+def _safe_call_bool(fn: Callable[[], Any]) -> bool:
+    try:
+        return bool(fn())
+    except OSError:
+        return False
+
+
 def _remove_directory_preserving(
     target: Path,
     protected: Path,
     result: UninstallResult,
 ) -> None:
     """Delete target contents while strictly preserving protected and its ancestors."""
+    # Check unresolved symlink/junction BEFORE calling _resolve_path so we never
+    # follow a link/junction and delete its target.
+    if _is_symlink_or_junction(target):
+        try:
+            _remove_link_or_junction_with_retry(target)
+            result.deleted_paths.append(target)
+        except OSError as exc:
+            result.failed_paths.append((target, str(exc)))
+        return
+
     target_res = _resolve_path(target)
     protected_res = _resolve_path(protected)
 
-    if not target_res.exists() and not target_res.is_symlink():
+    if not target_res.exists() and not _is_symlink_or_junction(target_res):
         return
 
     # If target itself IS inside or equal to protected, do not touch anything.
     if _is_same_or_inside(target_res, protected_res):
         result.output_inside_managed = True
-        return
-
-    # If target is a symlink, remove only the symlink itself.
-    if target_res.is_symlink():
-        try:
-            _remove_file_with_retry(target_res)
-            result.deleted_paths.append(target_res)
-        except OSError as exc:
-            result.failed_paths.append((target_res, str(exc)))
         return
 
     # Safe fast path: protected is completely outside target.
@@ -382,14 +454,15 @@ def _remove_directory_preserving(
         return
 
     for child in children:
-        if _is_same_or_inside(child, protected_res):
-            continue
-        if child.is_symlink():
+        # Check unresolved symlink/junction BEFORE resolving or recursing.
+        if _is_symlink_or_junction(child):
             try:
-                _remove_file_with_retry(child)
+                _remove_link_or_junction_with_retry(child)
                 result.deleted_paths.append(child)
             except OSError as exc:
                 result.failed_paths.append((child, str(exc)))
+        elif _is_same_or_inside(child, protected_res):
+            continue
         elif child.is_dir() and _is_strict_ancestor(child, protected_res):
             _remove_directory_preserving(child, protected_res, result)
         elif child.is_dir():
@@ -407,10 +480,12 @@ def _remove_directory_preserving(
 
 
 def has_git_checkout(target_dirs: list[Path]) -> Path | None:
-    """Return the first target directory that contains a .git checkout marker."""
+    """Return the first target directory that is or resides inside a .git checkout."""
     for target in target_dirs:
-        if (target / ".git").exists():
-            return target
+        resolved = _resolve_path(target)
+        for candidate in (resolved, *resolved.parents):
+            if (candidate / ".git").exists():
+                return target
     return None
 
 
@@ -422,11 +497,22 @@ def wait_for_pid(pid: int, timeout_s: float = DEFAULT_WAIT_TIMEOUT_S) -> bool:
     deadline = time.monotonic() + max(0.0, timeout_s)
 
     if sys.platform == "win32":
+        from ctypes import wintypes
+
         SYNCHRONIZE = 0x00100000
         WAIT_OBJECT_0 = 0x00000000
         ERROR_INVALID_PARAMETER = 87
 
         kernel32 = ctypes.windll.kernel32
+        kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel32.CloseHandle.restype = wintypes.BOOL
+        kernel32.GetLastError.argtypes = []
+        kernel32.GetLastError.restype = wintypes.DWORD
+
         handle = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
         if not handle:
             last_error = kernel32.GetLastError()
@@ -479,13 +565,25 @@ def schedule_self_removal(script_path: Path) -> None:
 
     if sys.platform == "win32":
         try:
-            cmd = (
-                f'cmd.exe /c ping -n 2 127.0.0.1 >NUL & del /f /q "{resolved}"'
-            )
+            comspec = os.environ.get("COMSPEC", "cmd.exe")
+            cmd = [
+                comspec,
+                "/c",
+                "ping",
+                "-n",
+                "2",
+                "127.0.0.1",
+                ">NUL",
+                "&",
+                "del",
+                "/f",
+                "/q",
+                str(resolved),
+            ]
             creationflags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
             subprocess.Popen(
                 cmd,
-                shell=True,
+                shell=False,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -561,7 +659,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--data-dir",
         type=Path,
         default=None,
-        help="Override managed data directory (skips OS config_dir for safety).",
+        help="Override managed data directory (skips OS config_dir unless --config-dir is set).",
+    )
+    parser.add_argument(
+        "--config-dir",
+        type=Path,
+        default=None,
+        help="Override managed config directory to remove (protecting output_dir).",
     )
     parser.add_argument(
         "--output-dir",
@@ -587,17 +691,28 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
 
     explicit_data_dir = args.data_dir is not None
-    data_dir = _resolve_path(args.data_dir) if explicit_data_dir else _resolve_path(get_default_data_dir())
+    explicit_config_dir = args.config_dir is not None
 
-    # Safety rule (§4.4): when --data-dir is explicitly supplied, never touch OS config_dir.
-    if explicit_data_dir:
-        config_dir: Path | None = None
-        target_dirs: list[Path] = [data_dir]
+    # Keep target paths unresolved here so _remove_directory_preserving can detect
+    # top-level symlinks/junctions before resolving.
+    data_dir = (
+        _normalize_unresolved(args.data_dir)
+        if explicit_data_dir
+        else _normalize_unresolved(get_default_data_dir())
+    )
+
+    if explicit_config_dir:
+        config_dir: Path | None = _normalize_unresolved(args.config_dir)
+    elif explicit_data_dir:
+        # Safety rule (§4.4): when --data-dir is explicitly supplied without --config-dir,
+        # never touch OS config_dir.
+        config_dir = None
     else:
-        config_dir = _resolve_path(get_default_config_dir())
-        target_dirs = [data_dir]
-        if config_dir != data_dir:
-            target_dirs.append(config_dir)
+        config_dir = _normalize_unresolved(get_default_config_dir())
+
+    target_dirs: list[Path] = [data_dir]
+    if config_dir is not None and _resolve_path(config_dir) != _resolve_path(data_dir):
+        target_dirs.append(config_dir)
 
     # Dev-checkout safety guard (§4.4): refuse to wipe a Git repository.
     git_target = has_git_checkout(target_dirs)
@@ -609,63 +724,61 @@ def main(argv: list[str] | None = None) -> int:
         )
         return EXIT_SAFETY_REFUSED
 
-    protected_output_dir = resolve_protected_output_dir(
-        explicit_output_dir=args.output_dir,
-        config_dir=config_dir,
-        data_dir=data_dir,
-    )
+    try:
+        protected_output_dir = resolve_protected_output_dir(
+            explicit_output_dir=args.output_dir,
+            config_dir=config_dir,
+            data_dir=data_dir,
+        )
 
-    if args.wait_pid is not None and not args.dry_run:
-        print(f"Waiting for process {args.wait_pid} to exit...")
-        exited = wait_for_pid(args.wait_pid, timeout_s=DEFAULT_WAIT_TIMEOUT_S)
-        if not exited:
-            print(
-                f"ERROR: Timed out waiting for process {args.wait_pid} to exit.",
-                file=sys.stderr,
-            )
+        if args.wait_pid is not None and not args.dry_run:
+            print(f"Waiting for process {args.wait_pid} to exit...")
+            exited = wait_for_pid(args.wait_pid, timeout_s=DEFAULT_WAIT_TIMEOUT_S)
+            if not exited:
+                print(
+                    f"ERROR: Timed out waiting for process {args.wait_pid} to exit.",
+                    file=sys.stderr,
+                )
+                return EXIT_DELETE_ERROR
+
+        breakdown = scan_managed_dirs(target_dirs, protected_output_dir)
+        print_summary(
+            target_dirs=target_dirs,
+            breakdown=breakdown,
+            protected_output_dir=protected_output_dir,
+            dry_run=bool(args.dry_run),
+        )
+
+        if args.dry_run:
+            return EXIT_OK
+
+        if not any(d.exists() or _is_symlink_or_junction(d) for d in target_dirs):
+            print("\nNothing to remove.")
+            return EXIT_OK
+
+        if not args.yes and not _confirm_prompt():
+            print("Uninstall cancelled by user. No files were deleted.")
+            return EXIT_OK
+
+        result = UninstallResult(
+            bytes_freed=breakdown.total_bytes,
+            protected_output_dir=protected_output_dir,
+        )
+        for target in target_dirs:
+            _remove_directory_preserving(target, protected_output_dir, result)
+
+        if result.failed_paths:
+            print("\nSome items could not be deleted:", file=sys.stderr)
+            for failed_path, reason in result.failed_paths:
+                print(f"  - {failed_path}: {reason}", file=sys.stderr)
             return EXIT_DELETE_ERROR
 
-    breakdown = scan_managed_dirs(target_dirs, protected_output_dir)
-    print_summary(
-        target_dirs=target_dirs,
-        breakdown=breakdown,
-        protected_output_dir=protected_output_dir,
-        dry_run=bool(args.dry_run),
-    )
-
-    if args.dry_run:
+        print(f"\nUninstall complete. Freed approximately {format_bytes(result.bytes_freed)}.")
+        print(f"Preserved output_dir: {protected_output_dir}")
         return EXIT_OK
-
-    if not any(d.exists() or d.is_symlink() for d in target_dirs):
-        print("\nNothing to remove.")
-        if args.remove_self:
+    finally:
+        if args.remove_self and not args.dry_run:
             schedule_self_removal(Path(__file__))
-        return EXIT_OK
-
-    if not args.yes and not _confirm_prompt():
-        print("Uninstall cancelled by user. No files were deleted.")
-        return EXIT_OK
-
-    result = UninstallResult(
-        bytes_freed=breakdown.total_bytes,
-        protected_output_dir=protected_output_dir,
-    )
-    for target in target_dirs:
-        _remove_directory_preserving(target, protected_output_dir, result)
-
-    if result.failed_paths:
-        print("\nSome items could not be deleted:", file=sys.stderr)
-        for failed_path, reason in result.failed_paths:
-            print(f"  - {failed_path}: {reason}", file=sys.stderr)
-        return EXIT_DELETE_ERROR
-
-    print(f"\nUninstall complete. Freed approximately {format_bytes(result.bytes_freed)}.")
-    print(f"Preserved output_dir: {protected_output_dir}")
-
-    if args.remove_self:
-        schedule_self_removal(Path(__file__))
-
-    return EXIT_OK
 
 
 if __name__ == "__main__":
