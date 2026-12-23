@@ -5,15 +5,27 @@ from __future__ import annotations
 import contextlib
 import gc
 import json
+import logging
 import os
 import re
+import sys
 import tempfile
+from collections.abc import Iterator
 from importlib import resources
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from alchemix.core.errors import InferenceOomError
 from alchemix.engines.base import BackendName, ModelSpec, ProgressCallback
+
+logger = logging.getLogger(__name__)
+
+_TQDM_PATCH_MODULES: tuple[str, ...] = (
+    "audio_separator.separator.architectures.mdxc_separator",
+    "audio_separator.separator.architectures.demucs_separator",
+    "audio_separator.separator.architectures.mdx_separator",
+    "audio_separator.separator.architectures.vr_separator",
+)
 
 _STEM_ALIASES: dict[str, str] = {
     "vocals": "vocals",
@@ -109,6 +121,105 @@ def _resolve_local_mdxc_yaml(model_dir: Path, model_filename: str) -> str | None
     return None
 
 
+def _verify_device_available(torch_mod: Any, device: str) -> None:
+    """Fail fast when a GPU/accelerator device is requested but unavailable in PyTorch."""
+    torch_version = getattr(torch_mod, "__version__", "unknown")
+    if device.startswith(("cuda", "rocm")):
+        cuda_mod = getattr(torch_mod, "cuda", None)
+        is_available = bool(cuda_mod is not None and cuda_mod.is_available())
+        if not is_available:
+            raise RuntimeError(
+                f"Requested device '{device}' is unavailable in active PyTorch ({torch_version}). "
+                "Reinstall the CUDA environment with 'uv sync --extra cuda'."
+            )
+        return
+    if device.startswith("xpu"):
+        xpu_mod = getattr(torch_mod, "xpu", None)
+        is_available = bool(xpu_mod is not None and xpu_mod.is_available())
+        if not is_available:
+            raise RuntimeError(
+                f"Requested device '{device}' is unavailable in active PyTorch ({torch_version})."
+            )
+        return
+    if device.startswith("mps"):
+        backends = getattr(torch_mod, "backends", None)
+        mps_mod = getattr(backends, "mps", None)
+        if mps_mod is not None and not mps_mod.is_available():
+            raise RuntimeError(
+                f"Requested device '{device}' is unavailable in active PyTorch ({torch_version})."
+            )
+
+
+@contextlib.contextmanager
+def _forward_tqdm_progress(on_progress: ProgressCallback | None) -> Iterator[None]:
+    """Forward audio-separator tqdm progress (0..1) monotonically to 10..95%."""
+    if on_progress is None:
+        yield
+        return
+
+    try:
+        from tqdm import tqdm as base_tqdm
+    except ImportError:
+        yield
+        return
+
+    last_pct = 10
+
+    def _emit_fraction(fraction: float) -> None:
+        nonlocal last_pct
+        with contextlib.suppress(Exception):
+            clamped = max(0.0, min(1.0, float(fraction)))
+            pct_int = int(round(10.0 + clamped * 85.0))
+            if pct_int > last_pct:
+                last_pct = pct_int
+                on_progress(float(pct_int), "inferring")
+
+    class _ForwardingTqdm(base_tqdm):  # type: ignore[misc]
+        def __iter__(self) -> Iterator[Any]:
+            total: float | None = None
+            with contextlib.suppress(Exception):
+                raw_total = getattr(self, "total", None)
+                if raw_total is not None:
+                    total = float(raw_total)
+                elif getattr(self, "iterable", None) is not None:
+                    total = float(len(self.iterable))
+            for idx, item in enumerate(super().__iter__(), start=1):
+                if total is not None and total > 0:
+                    _emit_fraction(idx / total)
+                yield item
+
+        def update(self, n: float | None = 1) -> Any:
+            result = super().update(n)
+            with contextlib.suppress(Exception):
+                raw_total = getattr(self, "total", None)
+                raw_current = getattr(self, "n", None)
+                if raw_total is not None and raw_current is not None:
+                    total = float(raw_total)
+                    if total > 0:
+                        _emit_fraction(float(raw_current) / total)
+            return result
+
+    patched: list[tuple[Any, Any]] = []
+    candidate_names = set(_TQDM_PATCH_MODULES)
+    for mod_name in list(sys.modules):
+        if mod_name.startswith("audio_separator."):
+            candidate_names.add(mod_name)
+
+    try:
+        for mod_name in candidate_names:
+            mod = sys.modules.get(mod_name)
+            if mod is None or not hasattr(mod, "tqdm"):
+                continue
+            original = mod.tqdm
+            patched.append((mod, original))
+            mod.tqdm = _ForwardingTqdm
+        yield
+    finally:
+        for mod, original in reversed(patched):
+            with contextlib.suppress(Exception):
+                mod.tqdm = original
+
+
 class PyTorchBackend:
     """Lazy-loading PyTorch backend supporting FP16 autocast on GPU and CPU threading."""
 
@@ -156,6 +267,15 @@ class PyTorchBackend:
                 torch.set_num_threads(physical)
         except ImportError as exc:
             raise RuntimeError("PyTorch is not installed in the active environment.") from exc
+
+        _verify_device_available(torch, self._device)
+        use_autocast = self._device.startswith(("cuda", "rocm", "xpu"))
+        logger.info(
+            "PyTorchBackend verified device=%s torch=%s use_autocast=%s",
+            self._device,
+            getattr(torch, "__version__", "unknown"),
+            use_autocast,
+        )
 
         try:
             from audio_separator.separator import Separator
@@ -208,7 +328,7 @@ class PyTorchBackend:
                 sample_rate=spec.sample_rate,
                 output_format="WAV",
                 use_soundfile=True,
-                use_autocast=self._device.startswith(("cuda", "rocm", "xpu")),
+                use_autocast=use_autocast,
             )
             separator.load_model(model_filename=spec.local_path.name)
             self._separator = separator
@@ -238,7 +358,9 @@ class PyTorchBackend:
             if hasattr(self._separator, "separate_audio_array"):
                 output = self._separator.separate_audio_array(audio, sample_rate)
             else:
-                output = self._separate_via_tempfile(audio, sample_rate)
+                output = self._separate_via_tempfile(
+                    audio, sample_rate, on_progress=on_progress
+                )
         except Exception as exc:
             if _is_oom_error(exc):
                 raise InferenceOomError(
@@ -252,7 +374,12 @@ class PyTorchBackend:
             return output
         return {stem: audio for stem in self._spec.stems}
 
-    def _separate_via_tempfile(self, audio: Any, sample_rate: int) -> dict[str, Any]:
+    def _separate_via_tempfile(
+        self,
+        audio: Any,
+        sample_rate: int,
+        on_progress: ProgressCallback | None = None,
+    ) -> dict[str, Any]:
         """Invoke audio-separator's file-based separate() API via a temporary folder."""
         import numpy as np
         import soundfile as sf
@@ -274,7 +401,8 @@ class PyTorchBackend:
             self._separator.output_dir = str(out_dir)
             if getattr(self._separator, "model_instance", None) is not None:
                 self._separator.model_instance.output_dir = str(out_dir)
-            generated = self._separator.separate(str(input_path))
+            with _forward_tqdm_progress(on_progress):
+                generated = self._separator.separate(str(input_path))
 
             result: dict[str, Any] = {}
             for item in generated or []:
