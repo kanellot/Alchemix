@@ -165,7 +165,20 @@
     "modelsDirHelp": "Gestionat automàticament per l'aplicació a v0.1",
     "modelsDirManagedPlaceholder": "Directori gestionat automàticament",
     "languageLabel": "Idioma de la interfície",
-    "footerMeta": "Alchemix v{version} · 100% Open Source"
+    "footerMeta": "Alchemix v{version} · 100% Open Source",
+    "uninstall": {
+      "button": "Desinstal·lar Alchemix…",
+      "confirmTitle": "Desinstal·lar Alchemix",
+      "confirmBody": "Es tancarà Alchemix i s'eliminarà la instal·lació local completa.",
+      "willDeleteTitle": "S'eliminarà:",
+      "willDelete": "L'aplicació, models descarregats (models/), motors d'inferència (.venv/), registres (logs/) i configuració (config.json).",
+      "willPreserveTitle": "Es conservarà:",
+      "willPreserve": "Els teus arxius d'àudio exportats a {outputDir}.",
+      "confirmAction": "Confirmar desinstal·lació",
+      "cancelAction": "Cancel·lar",
+      "unsupportedNotice": "La desinstal·lació automàtica des de la interfície no està disponible en aquest entorn (navegador o build sense script).",
+      "devCheckoutNotice": "Mode desenvolupament detectat (.git). La desinstal·lació automàtica està bloquejada per protegir el repositori."
+    }
   },
   "errors": {
     "kicker": "Sistema d'alertes",

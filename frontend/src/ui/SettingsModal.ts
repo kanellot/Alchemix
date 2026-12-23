@@ -18,7 +18,15 @@ export interface SettingsModalProps {
   onSelectFolder: () => Promise<string | null>;
   onSave: (patch: { output_dir: string; language: LanguageCode }) => Promise<void>;
   onClose: () => void;
+  onRequestUninstall?: () => void;
   onDomUpdated?: () => void;
+}
+
+export interface UninstallConfirmModalProps {
+  coordinator: AudioTransportCoordinator;
+  outputDir: string;
+  onConfirm: () => Promise<{ ok: boolean; supported: boolean; reason?: string }>;
+  onCancel: () => void;
 }
 
 export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
@@ -86,6 +94,12 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
         </div>
       </div>
 
+      <div class="bg2-uninstall-row">
+        <button class="bg2-btn bg2-btn-danger" type="button" data-request-uninstall>
+          <span>${escapeHtml(t("settings.uninstall.button"))}</span>
+        </button>
+      </div>
+
       <div class="bg2-modal-footer space-between" style="margin-top:16px;">
         <span style="font-size:15px;color:var(--bg2-text-carved-mid);text-shadow:1.5px 2px 2px #000;">
           ${escapeHtml(t("settings.footerMeta", { version: props.version }))}
@@ -141,6 +155,98 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
     const saveBtn = backdrop.querySelector<HTMLButtonElement>("[data-save]");
     if (saveBtn) saveBtn.disabled = true;
     await props.onSave({ output_dir: draftOutputDir, language: draftLanguage });
+  });
+
+  backdrop.querySelector<HTMLButtonElement>("[data-request-uninstall]")?.addEventListener("click", () => {
+    props.coordinator.stopAll();
+    props.onRequestUninstall?.();
+  });
+
+  return backdrop;
+}
+
+export function renderUninstallConfirmModal(props: UninstallConfirmModalProps): HTMLElement {
+  props.coordinator.stopAll();
+
+  const backdrop = document.createElement("div");
+  backdrop.className = "bg2-modal-backdrop";
+
+  backdrop.innerHTML = `
+    <section class="bg2-modal-slab" role="dialog" aria-modal="true" aria-labelledby="bg2-uninstall-title" style="width:600px;max-width:95vw;">
+      <div class="bg2-modal-header">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <h1 id="bg2-uninstall-title" class="bg2-modal-title">${escapeHtml(t("settings.uninstall.confirmTitle"))}</h1>
+        </div>
+        <button class="bg2-medallion-btn close-sm bg2-gold-btn" type="button" data-cancel aria-label="${escapeHtml(t("common.close"))}">
+          ${ICONS.close}
+        </button>
+      </div>
+
+      <p class="bg2-field-help" style="margin:0 0 14px 0;font-size:15.5px;">
+        ${escapeHtml(t("settings.uninstall.confirmBody"))}
+      </p>
+
+      <div class="bg2-stone-recessed bg2-uninstall-summary">
+        <div class="bg2-uninstall-section">
+          <div class="bg2-uninstall-heading danger">${escapeHtml(t("settings.uninstall.willDeleteTitle"))}</div>
+          <div class="bg2-uninstall-copy">${escapeHtml(t("settings.uninstall.willDelete"))}</div>
+        </div>
+        <div class="bg2-uninstall-divider"></div>
+        <div class="bg2-uninstall-section">
+          <div class="bg2-uninstall-heading safe">${escapeHtml(t("settings.uninstall.willPreserveTitle"))}</div>
+          <div class="bg2-uninstall-copy">${escapeHtml(t("settings.uninstall.willPreserve", { outputDir: props.outputDir }))}</div>
+        </div>
+      </div>
+
+      <div class="bg2-uninstall-notice" data-uninstall-notice role="status" hidden></div>
+
+      <div class="bg2-modal-footer" style="margin-top:18px;">
+        <button class="bg2-btn" type="button" data-cancel>
+          <span>${escapeHtml(t("settings.uninstall.cancelAction"))}</span>
+        </button>
+        <button class="bg2-btn bg2-btn-danger" type="button" data-confirm-uninstall>
+          <span>${escapeHtml(t("settings.uninstall.confirmAction"))}</span>
+        </button>
+      </div>
+    </section>
+  `;
+
+  backdrop.querySelectorAll<HTMLButtonElement>("[data-cancel]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      props.coordinator.stopAll();
+      props.onCancel();
+    });
+  });
+
+  const noticeEl = backdrop.querySelector<HTMLElement>("[data-uninstall-notice]");
+  const confirmBtn = backdrop.querySelector<HTMLButtonElement>("[data-confirm-uninstall]");
+
+  confirmBtn?.addEventListener("click", async () => {
+    props.coordinator.stopAll();
+    if (confirmBtn) confirmBtn.disabled = true;
+    if (noticeEl) {
+      noticeEl.hidden = true;
+      noticeEl.textContent = "";
+    }
+    try {
+      const result = await props.onConfirm();
+      if (!result.supported || !result.ok) {
+        if (noticeEl) {
+          noticeEl.textContent =
+            result.reason === "dev_checkout"
+              ? t("settings.uninstall.devCheckoutNotice")
+              : t("settings.uninstall.unsupportedNotice");
+          noticeEl.hidden = false;
+        }
+        if (confirmBtn) confirmBtn.disabled = false;
+      }
+    } catch {
+      if (noticeEl) {
+        noticeEl.textContent = t("settings.uninstall.unsupportedNotice");
+        noticeEl.hidden = false;
+      }
+      if (confirmBtn) confirmBtn.disabled = false;
+    }
   });
 
   return backdrop;

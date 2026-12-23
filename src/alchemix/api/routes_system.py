@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 from pathlib import Path
 from typing import Any, Literal
@@ -14,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from alchemix.api.server import AppState
+from alchemix.core.config import get_data_dir
 from alchemix.window_bounds import (
     apply_maximized_bounds,
     apply_restored_bounds,
@@ -61,6 +64,35 @@ class WindowMinSizeRequest(BaseModel):
 
     min_width: int = Field(ge=320, le=7680)
     min_height: int = Field(ge=240, le=4320)
+
+
+def _resolve_repo_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
+def _is_dev_checkout(repo_root: Path) -> bool:
+    return (repo_root / ".git").exists()
+
+
+def _select_uninstall_python(data_dir: Path) -> str:
+    """Prefer a Python executable outside data_dir/.venv so Windows can remove .venv/."""
+    exe_path = Path(sys.executable).resolve()
+    venv_dir = (data_dir / ".venv").resolve()
+    try:
+        inside_venv = exe_path.is_relative_to(venv_dir)
+    except ValueError:
+        inside_venv = False
+    if not inside_venv:
+        return sys.executable
+    for candidate in ("python", "python3", "py"):
+        found = shutil.which(candidate)
+        if found:
+            try:
+                if not Path(found).resolve().is_relative_to(venv_dir):
+                    return found
+            except ValueError:
+                return found
+    return sys.executable
 
 
 def _open_folder_in_os(path: Path) -> None:
@@ -281,6 +313,74 @@ def build_system_router(state: AppState) -> APIRouter:
         timer.daemon = True
         timer.start()
         return {"ok": True}
+
+    @router.post("/uninstall")
+    async def uninstall_app() -> dict[str, Any]:
+        window = state.window
+        if window is None:
+            return {"ok": False, "supported": False, "reason": "headless"}
+
+        repo_root = _resolve_repo_root()
+        if _is_dev_checkout(repo_root):
+            return {"ok": False, "supported": False, "reason": "dev_checkout"}
+
+        script_src = repo_root / "scripts" / "uninstall.py"
+        if not script_src.is_file():
+            return {"ok": False, "supported": False, "reason": "missing_script"}
+
+        cfg = state.config_manager.load()
+        data_dir = get_data_dir()
+        temp_script = Path(tempfile.gettempdir()) / f"alchemix_uninstall_{os.getpid()}.py"
+        try:
+            shutil.copy2(script_src, temp_script)
+        except OSError:
+            return {"ok": False, "supported": False, "reason": "copy_failed"}
+
+        python_exe = _select_uninstall_python(data_dir)
+        cmd = [
+            python_exe,
+            str(temp_script),
+            "--wait-pid",
+            str(os.getpid()),
+            "--yes",
+            "--remove-self",
+            "--data-dir",
+            str(data_dir),
+            "--output-dir",
+            str(cfg.output_dir),
+        ]
+
+        popen_kwargs: dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "close_fds": True,
+        }
+        if sys.platform == "win32":
+            detached = getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+            new_group = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+            popen_kwargs["creationflags"] = detached | new_group
+        else:
+            popen_kwargs["start_new_session"] = True
+
+        try:
+            subprocess.Popen(cmd, **popen_kwargs)
+        except OSError:
+            temp_script.unlink(missing_ok=True)
+            return {"ok": False, "supported": False, "reason": "spawn_failed"}
+
+        state.cancel_all_operations()
+
+        def _destroy() -> None:
+            try:
+                window.destroy()
+            except Exception:
+                pass
+
+        timer = threading.Timer(0.08, _destroy)
+        timer.daemon = True
+        timer.start()
+        return {"ok": True, "supported": True}
 
     return router
 

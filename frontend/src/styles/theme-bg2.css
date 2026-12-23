@@ -1555,6 +1555,64 @@ input:focus-visible,
   gap: 14px;
 }
 
+.bg2-uninstall-row {
+  display: flex;
+  justify-content: flex-start;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 224, 178, 0.14);
+}
+
+.bg2-uninstall-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.bg2-uninstall-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bg2-uninstall-divider {
+  height: 1px;
+  background: rgba(255, 224, 178, 0.14);
+}
+
+.bg2-uninstall-heading {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.bg2-uninstall-heading.danger {
+  color: #f6c4bc;
+}
+
+.bg2-uninstall-heading.safe {
+  color: #b7e2be;
+}
+
+.bg2-uninstall-copy {
+  font-size: 14.5px;
+  line-height: 1.4;
+  color: var(--bg2-text-carved-mid);
+  word-break: break-word;
+}
+
+.bg2-uninstall-notice {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(246, 196, 188, 0.35);
+  background: rgba(96, 28, 22, 0.45);
+  color: #f6c4bc;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
 .bg2-lang-card .bg2-parchment-content {
   display: flex;
   align-items: center;

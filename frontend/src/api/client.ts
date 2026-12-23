@@ -354,6 +354,13 @@ export const api = {
     });
   },
 
+  uninstallApp(): Promise<{ ok: boolean; supported: boolean; reason?: string }> {
+    return request<{ ok: boolean; supported: boolean; reason?: string }>(
+      "/api/v1/system/uninstall",
+      { method: "POST" },
+    );
+  },
+
   getCatalog(): Promise<CatalogResponse> {
     return request<CatalogResponse>("/api/v1/models/catalog");
   },

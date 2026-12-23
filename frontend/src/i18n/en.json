@@ -165,7 +165,20 @@
     "modelsDirHelp": "Automatically managed by the application in v0.1",
     "modelsDirManagedPlaceholder": "Automatically managed directory",
     "languageLabel": "Interface language",
-    "footerMeta": "Alchemix v{version} · 100% Open Source"
+    "footerMeta": "Alchemix v{version} · 100% Open Source",
+    "uninstall": {
+      "button": "Uninstall Alchemix…",
+      "confirmTitle": "Uninstall Alchemix",
+      "confirmBody": "Alchemix will close and remove the complete local installation.",
+      "willDeleteTitle": "Will be deleted:",
+      "willDelete": "The application, downloaded models (models/), inference engines (.venv/), logs (logs/), and settings (config.json).",
+      "willPreserveTitle": "Will be preserved:",
+      "willPreserve": "Your exported audio files in {outputDir}.",
+      "confirmAction": "Confirm Uninstall",
+      "cancelAction": "Cancel",
+      "unsupportedNotice": "Automatic in-app uninstall is not available in this environment (browser or build without uninstall script).",
+      "devCheckoutNotice": "Development checkout detected (.git). Automatic uninstall is blocked to protect the repository."
+    }
   },
   "errors": {
     "kicker": "Alert System",

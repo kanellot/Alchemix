@@ -51,7 +51,7 @@ import {
   updateOnboardingPlanSummary,
   updateOnboardingSelection,
 } from "./ui/OnboardingWizard";
-import { renderSettingsModal } from "./ui/SettingsModal";
+import { renderSettingsModal, renderUninstallConfirmModal } from "./ui/SettingsModal";
 import { type TaskProgressModalHandle, createTaskProgressModal } from "./ui/TaskProgressModal";
 import { measureTopBarMinWidth, renderTopBar, updateTopBarMaximizeButton } from "./ui/TopBar";
 import { createWindowResizeHandles } from "./ui/WindowResizeHandles";
@@ -62,6 +62,7 @@ type ActiveModal =
   | { kind: "none" }
   | { kind: "extract" }
   | { kind: "settings" }
+  | { kind: "uninstall-confirm" }
   | { kind: "error"; error: ApiErrorPayload; retryAction?: () => void; repairMode?: ModeId }
   | { kind: "job-progress"; jobId: string; task: TaskType; mode: ModeId }
   | { kind: "download-progress"; downloadId: string; mode: ModeId; isRepair: boolean; fromOnboarding: boolean };
@@ -895,6 +896,20 @@ function renderModalLayer(): void {
           }
         },
         onClose: closeModal,
+        onRequestUninstall: () => setModal({ kind: "uninstall-confirm" }),
+      }),
+    );
+    syncModalGraphics();
+    return;
+  }
+
+  if (m.kind === "uninstall-confirm" && state.config) {
+    modalContainer.appendChild(
+      renderUninstallConfirmModal({
+        coordinator,
+        outputDir: state.config.output_dir,
+        onConfirm: async () => api.uninstallApp(),
+        onCancel: () => setModal({ kind: "settings" }),
       }),
     );
     syncModalGraphics();
@@ -993,6 +1008,11 @@ function escapeHtmlText(text: string): string {
 
 window.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;
+  if (state.modal.kind === "uninstall-confirm") {
+    coordinator.stopAll();
+    setModal({ kind: "settings" });
+    return;
+  }
   if (state.modal.kind === "extract" || state.modal.kind === "settings" || state.modal.kind === "error") {
     coordinator.stopAll();
     closeModal();
