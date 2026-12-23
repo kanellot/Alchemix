@@ -108,6 +108,9 @@ export function renderTopBar(props: TopBarProps): HTMLElement {
   `;
 
   if (props.nativeDrag) {
+    const DRAG_THRESHOLD_PX = 4;
+    let cleanupDragListeners: (() => void) | null = null;
+
     header.addEventListener("mousedown", (ev) => {
       if (ev.button !== 0) return;
       const target = ev.target as HTMLElement | null;
@@ -118,18 +121,49 @@ export function renderTopBar(props: TopBarProps): HTMLElement {
       ) {
         return;
       }
+      if (cleanupDragListeners) {
+        cleanupDragListeners();
+      }
       if (ev.detail >= 2) {
         ev.preventDefault();
         props.onToggleMaximizeWindow?.();
         return;
       }
-      const currentlyMaximized = props.isWindowMaximizedGetter
-        ? props.isWindowMaximizedGetter()
-        : Boolean(props.isWindowMaximized);
-      if (ev.detail === 1 && !currentlyMaximized) {
-        ev.preventDefault();
-        props.onStartWindowDrag?.();
-      }
+      if (ev.detail !== 1) return;
+      const startX = ev.clientX;
+      const startY = ev.clientY;
+      const isMax = () =>
+        props.isWindowMaximizedGetter
+          ? props.isWindowMaximizedGetter()
+          : Boolean(props.isWindowMaximized);
+      if (isMax()) return;
+
+      const onMouseMove = (moveEv: MouseEvent) => {
+        if ((moveEv.buttons & 1) === 0 || isMax()) {
+          cleanup();
+          return;
+        }
+        if (Math.hypot(moveEv.clientX - startX, moveEv.clientY - startY) >= DRAG_THRESHOLD_PX) {
+          cleanup();
+          props.onStartWindowDrag?.();
+        }
+      };
+
+      const onMouseUp = () => {
+        cleanup();
+      };
+
+      const cleanup = () => {
+        window.removeEventListener("mousemove", onMouseMove);
+        window.removeEventListener("mouseup", onMouseUp);
+        window.removeEventListener("blur", onMouseUp);
+        cleanupDragListeners = null;
+      };
+
+      cleanupDragListeners = cleanup;
+      window.addEventListener("mousemove", onMouseMove);
+      window.addEventListener("mouseup", onMouseUp);
+      window.addEventListener("blur", onMouseUp);
     });
   } else {
     header.addEventListener("dblclick", (ev) => {

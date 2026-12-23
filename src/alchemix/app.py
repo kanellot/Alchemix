@@ -105,8 +105,7 @@ def main() -> None:
                 target_w = max(1, round(state.restore_width * scale))
                 target_h = max(1, round(state.restore_height * scale))
                 state.restore_bounds = compute_centered_bounds(*work_area, target_w, target_h)
-        apply_maximized_bounds(window)
-        state.is_maximized = True
+        state.is_maximized = apply_maximized_bounds(window) is not None
 
     def _on_maximized() -> None:
         state.is_maximized = True

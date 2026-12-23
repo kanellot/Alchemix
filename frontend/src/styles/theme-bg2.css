@@ -832,10 +832,6 @@ input:focus-visible,
   justify-content: center;
 }
 
-.bg2-win-btn .bg2-icon-slot[hidden] {
-  display: none;
-}
-
 .bg2-win-btn .bg2-icon {
   width: 13px;
   height: 13px;

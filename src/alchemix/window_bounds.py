@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import sys
+import threading
 from typing import Any
 
 MONITOR_DEFAULTTONEAREST = 2
@@ -12,6 +13,10 @@ SWP_FRAMECHANGED = 0x0020
 SWP_SHOWWINDOW = 0x0040
 WM_NCLBUTTONDOWN = 0x00A1
 HTCAPTION = 2
+VK_LBUTTON = 0x01
+
+_WIN32_LOCK = threading.Lock()
+_win32_cache: tuple[Any, Any, Any, Any] | None = None
 
 
 def is_windows() -> bool:
@@ -55,22 +60,69 @@ def get_window_hwnd(window: Any) -> int | None:
     return hwnd if hwnd > 0 else None
 
 
-def _get_user32() -> Any:
-    return ctypes.windll.user32  # type: ignore[attr-defined]
+def _get_win32_api() -> tuple[Any, Any, Any, Any]:
+    """Lazily initialize cached Win32 user32 bindings and struct classes once."""
+    global _win32_cache
+    if _win32_cache is not None:
+        return _win32_cache
+    with _WIN32_LOCK:
+        if _win32_cache is not None:
+            return _win32_cache
+        from ctypes import wintypes
 
+        class _MONITORINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD),
+                ("rcMonitor", wintypes.RECT),
+                ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD),
+            ]
 
-def _make_rect_and_monitor_info() -> tuple[Any, Any]:
-    from ctypes import wintypes
+        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
+        user32.MonitorFromWindow.restype = wintypes.HANDLE
 
-    class _MONITORINFO(ctypes.Structure):
-        _fields_ = [
-            ("cbSize", wintypes.DWORD),
-            ("rcMonitor", wintypes.RECT),
-            ("rcWork", wintypes.RECT),
-            ("dwFlags", wintypes.DWORD),
+        user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(_MONITORINFO)]
+        user32.GetMonitorInfoW.restype = wintypes.BOOL
+
+        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+        user32.GetWindowRect.restype = wintypes.BOOL
+
+        get_dpi = getattr(user32, "GetDpiForWindow", None)
+        if get_dpi is not None:
+            get_dpi.argtypes = [wintypes.HWND]
+            get_dpi.restype = wintypes.UINT
+
+        user32.SetWindowPos.argtypes = [
+            wintypes.HWND,
+            wintypes.HWND,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            ctypes.c_int,
+            wintypes.UINT,
         ]
+        user32.SetWindowPos.restype = wintypes.BOOL
 
-    return wintypes.RECT, _MONITORINFO
+        user32.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        user32.GetAsyncKeyState.restype = ctypes.c_short
+
+        user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+        user32.GetCursorPos.restype = wintypes.BOOL
+
+        user32.ReleaseCapture.argtypes = []
+        user32.ReleaseCapture.restype = wintypes.BOOL
+
+        user32.PostMessageW.argtypes = [
+            wintypes.HWND,
+            wintypes.UINT,
+            wintypes.WPARAM,
+            wintypes.LPARAM,
+        ]
+        user32.PostMessageW.restype = wintypes.BOOL
+
+        _win32_cache = (user32, wintypes.RECT, _MONITORINFO, wintypes.POINT)
+        return _win32_cache
 
 
 def get_monitor_work_area(hwnd: int) -> tuple[int, int, int, int] | None:
@@ -80,14 +132,7 @@ def get_monitor_work_area(hwnd: int) -> tuple[int, int, int, int] | None:
     try:
         from ctypes import wintypes
 
-        user32 = _get_user32()
-        user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
-        user32.MonitorFromWindow.restype = wintypes.HANDLE
-
-        _, monitor_info_cls = _make_rect_and_monitor_info()
-        user32.GetMonitorInfoW.argtypes = [wintypes.HANDLE, ctypes.POINTER(monitor_info_cls)]
-        user32.GetMonitorInfoW.restype = wintypes.BOOL
-
+        user32, _, monitor_info_cls, _ = _get_win32_api()
         monitor = user32.MonitorFromWindow(wintypes.HWND(hwnd), MONITOR_DEFAULTTONEAREST)
         if not monitor:
             return None
@@ -108,11 +153,7 @@ def get_window_rect(hwnd: int) -> tuple[int, int, int, int] | None:
     try:
         from ctypes import wintypes
 
-        user32 = _get_user32()
-        rect_cls, _ = _make_rect_and_monitor_info()
-        user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(rect_cls)]
-        user32.GetWindowRect.restype = wintypes.BOOL
-
+        user32, rect_cls, _, _ = _get_win32_api()
         rect = rect_cls()
         if not user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect)):
             return None
@@ -132,12 +173,10 @@ def get_window_dpi_scale(hwnd: int) -> float:
     try:
         from ctypes import wintypes
 
-        user32 = _get_user32()
+        user32, _, _, _ = _get_win32_api()
         get_dpi = getattr(user32, "GetDpiForWindow", None)
         if get_dpi is None:
             return 1.0
-        get_dpi.argtypes = [wintypes.HWND]
-        get_dpi.restype = wintypes.UINT
         dpi = int(get_dpi(wintypes.HWND(hwnd)))
         return dpi / 96.0 if dpi > 0 else 1.0
     except Exception:
@@ -151,17 +190,7 @@ def set_window_bounds(hwnd: int, x: int, y: int, width: int, height: int) -> boo
     try:
         from ctypes import wintypes
 
-        user32 = _get_user32()
-        user32.SetWindowPos.argtypes = [
-            wintypes.HWND,
-            wintypes.HWND,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            ctypes.c_int,
-            wintypes.UINT,
-        ]
-        user32.SetWindowPos.restype = wintypes.BOOL
+        user32, _, _, _ = _get_win32_api()
         ok = user32.SetWindowPos(
             wintypes.HWND(hwnd),
             None,
@@ -226,36 +255,39 @@ def start_native_drag(window: Any) -> bool:
     if hwnd is None:
         return False
 
-    def _begin_drag() -> None:
+    def _begin_drag() -> bool:
         from ctypes import wintypes
 
-        user32 = _get_user32()
-        user32.ReleaseCapture.argtypes = []
-        user32.ReleaseCapture.restype = wintypes.BOOL
-        user32.PostMessageW.argtypes = [
-            wintypes.HWND,
-            wintypes.UINT,
-            wintypes.WPARAM,
-            wintypes.LPARAM,
-        ]
-        user32.PostMessageW.restype = wintypes.BOOL
+        user32, _, _, point_cls = _get_win32_api()
+        if (user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0:
+            return False
+        pt = point_cls()
+        if user32.GetCursorPos(ctypes.byref(pt)):
+            lparam = ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
+        else:
+            lparam = 0
         user32.ReleaseCapture()
-        user32.PostMessageW(wintypes.HWND(hwnd), WM_NCLBUTTONDOWN, HTCAPTION, 0)
+        return bool(user32.PostMessageW(wintypes.HWND(hwnd), WM_NCLBUTTONDOWN, HTCAPTION, lparam))
 
     try:
         native = getattr(window, "native", None)
         if native is not None and getattr(native, "InvokeRequired", False):
             invoke = getattr(native, "Invoke", None)
-            if callable(invoke):
-                try:
-                    from System import Action  # type: ignore[import-not-found]
+            if not callable(invoke):
+                return False
+            result = [False]
 
-                    invoke(Action(_begin_drag))
-                    return True
-                except Exception:
-                    pass
-        _begin_drag()
-        return True
+            def _run() -> None:
+                result[0] = _begin_drag()
+
+            try:
+                from System import Action  # type: ignore[import-not-found]
+
+                invoke(Action(_run))
+                return bool(result[0])
+            except Exception:
+                return False
+        return _begin_drag()
     except Exception:
         return False
 
@@ -266,6 +298,7 @@ __all__ = [
     "SWP_FRAMECHANGED",
     "SWP_NOZORDER",
     "SWP_SHOWWINDOW",
+    "VK_LBUTTON",
     "WM_NCLBUTTONDOWN",
     "apply_maximized_bounds",
     "apply_restored_bounds",

@@ -208,7 +208,7 @@ def build_system_router(state: AppState) -> APIRouter:
         if not state.use_native_drag:
             return {"ok": False, "supported": False}
         try:
-            ok = start_native_drag(window)
+            ok = await asyncio.to_thread(start_native_drag, window)
             return {"ok": bool(ok), "supported": True}
         except Exception:
             return {"ok": False, "supported": True}
