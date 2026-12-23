@@ -14,7 +14,7 @@ from alchemix.core.jobs import cleanup_tmp_jobs
 from alchemix.installer.downloader import cleanup_part_files
 from alchemix.window_bounds import (
     apply_maximized_bounds,
-    compute_centered_bounds,
+    compute_default_restored_bounds,
     get_monitor_work_area,
     get_window_dpi_scale,
     get_window_hwnd,
@@ -105,7 +105,7 @@ def main() -> None:
                 scale = get_window_dpi_scale(hwnd)
                 target_w = max(1, round(state.restore_width * scale))
                 target_h = max(1, round(state.restore_height * scale))
-                state.restore_bounds = compute_centered_bounds(*work_area, target_w, target_h)
+                state.restore_bounds = compute_default_restored_bounds(*work_area, target_w, target_h)
         state.is_maximized = apply_maximized_bounds(window) is not None
 
     def _on_maximized() -> None:

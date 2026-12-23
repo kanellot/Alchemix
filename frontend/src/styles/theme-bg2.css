@@ -68,7 +68,7 @@ body {
   font-family: var(--bg2-font-body);
   font-size: 16.5px;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: auto;
 }
 
 button:focus-visible,
@@ -135,6 +135,7 @@ input:focus-visible,
 .bg2-app-shell {
   position: relative;
   width: 100%;
+  min-width: min-content;
   min-height: 100vh;
   display: flex;
   flex-direction: column;

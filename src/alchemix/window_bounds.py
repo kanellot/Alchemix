@@ -8,6 +8,7 @@ import threading
 from typing import Any, Literal
 
 MONITOR_DEFAULTTONEAREST = 2
+DEFAULT_RESTORE_MAX_RATIO = 0.80
 SWP_NOZORDER = 0x0004
 SWP_FRAMECHANGED = 0x0020
 SWP_SHOWWINDOW = 0x0040
@@ -70,6 +71,33 @@ def compute_centered_bounds(
     x = int(work_left) + (work_w - clamped_w) // 2
     y = int(work_top) + (work_h - clamped_h) // 2
     return (x, y, clamped_w, clamped_h)
+
+
+def compute_default_restored_bounds(
+    work_left: int,
+    work_top: int,
+    work_right: int,
+    work_bottom: int,
+    width_px: int,
+    height_px: int,
+    max_ratio: float = DEFAULT_RESTORE_MAX_RATIO,
+) -> tuple[int, int, int, int]:
+    """Cap default restored size to at most max_ratio of rcWork and center it."""
+    work_w = max(1, int(work_right) - int(work_left))
+    work_h = max(1, int(work_bottom) - int(work_top))
+    ratio = max(0.0, min(float(max_ratio), 1.0))
+    max_w = max(1, int(round(work_w * ratio)))
+    max_h = max(1, int(round(work_h * ratio)))
+    capped_w = min(max(1, int(width_px)), max_w)
+    capped_h = min(max(1, int(height_px)), max_h)
+    return compute_centered_bounds(
+        work_left,
+        work_top,
+        work_right,
+        work_bottom,
+        capped_w,
+        capped_h,
+    )
 
 
 def get_window_hwnd(window: Any) -> int | None:
@@ -273,7 +301,7 @@ def apply_restored_bounds(
     scale = get_window_dpi_scale(hwnd)
     target_w = max(1, round(int(default_width_logical) * scale))
     target_h = max(1, round(int(default_height_logical) * scale))
-    x, y, width, height = compute_centered_bounds(*work_area, target_w, target_h)
+    x, y, width, height = compute_default_restored_bounds(*work_area, target_w, target_h)
     return set_window_bounds(hwnd, x, y, width, height)
 
 
@@ -336,6 +364,7 @@ def start_native_resize(window: Any, edge: str) -> bool:
 
 
 __all__ = [
+    "DEFAULT_RESTORE_MAX_RATIO",
     "HTBOTTOM",
     "HTBOTTOMLEFT",
     "HTBOTTOMRIGHT",
@@ -356,6 +385,7 @@ __all__ = [
     "apply_maximized_bounds",
     "apply_restored_bounds",
     "compute_centered_bounds",
+    "compute_default_restored_bounds",
     "get_monitor_work_area",
     "get_window_dpi_scale",
     "get_window_hwnd",
