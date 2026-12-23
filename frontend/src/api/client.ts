@@ -286,6 +286,30 @@ export const api = {
     });
   },
 
+  getWindowState(): Promise<{ is_maximized: boolean }> {
+    return request<{ is_maximized: boolean }>("/api/v1/system/window/state");
+  },
+
+  minimizeWindow(): Promise<{ ok: boolean; is_maximized: boolean }> {
+    return request<{ ok: boolean; is_maximized: boolean }>(
+      "/api/v1/system/window/minimize",
+      { method: "POST" },
+    );
+  },
+
+  toggleMaximizeWindow(): Promise<{ ok: boolean; is_maximized: boolean }> {
+    return request<{ ok: boolean; is_maximized: boolean }>(
+      "/api/v1/system/window/toggle-maximize",
+      { method: "POST" },
+    );
+  },
+
+  closeWindow(): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>("/api/v1/system/window/close", {
+      method: "POST",
+    });
+  },
+
   getCatalog(): Promise<CatalogResponse> {
     return request<CatalogResponse>("/api/v1/models/catalog");
   },

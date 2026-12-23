@@ -6,6 +6,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -134,6 +135,57 @@ def build_system_router(state: AppState) -> APIRouter:
     @router.post("/open-folder", status_code=204, response_class=Response)
     async def open_folder(body: OpenFolderRequest) -> None:
         _open_folder_in_os(Path(body.path))
+
+    @router.get("/window/state")
+    async def get_window_state() -> dict[str, bool]:
+        if state.window is None:
+            return {"is_maximized": False}
+        return {"is_maximized": bool(state.is_maximized)}
+
+    @router.post("/window/minimize")
+    async def minimize_window() -> dict[str, bool]:
+        window = state.window
+        if window is None:
+            return {"ok": False, "is_maximized": False}
+        try:
+            window.minimize()
+            return {"ok": True, "is_maximized": bool(state.is_maximized)}
+        except Exception:
+            return {"ok": False, "is_maximized": bool(state.is_maximized)}
+
+    @router.post("/window/toggle-maximize")
+    async def toggle_maximize_window() -> dict[str, bool]:
+        window = state.window
+        if window is None:
+            return {"ok": False, "is_maximized": False}
+        try:
+            if state.is_maximized:
+                window.restore()
+                state.is_maximized = False
+            else:
+                window.maximize()
+                state.is_maximized = True
+            return {"ok": True, "is_maximized": bool(state.is_maximized)}
+        except Exception:
+            return {"ok": False, "is_maximized": bool(state.is_maximized)}
+
+    @router.post("/window/close")
+    async def close_window() -> dict[str, bool]:
+        window = state.window
+        if window is None:
+            return {"ok": False}
+        state.cancel_all_operations()
+
+        def _destroy() -> None:
+            try:
+                window.destroy()
+            except Exception:
+                pass
+
+        timer = threading.Timer(0.05, _destroy)
+        timer.daemon = True
+        timer.start()
+        return {"ok": True}
 
     return router
 

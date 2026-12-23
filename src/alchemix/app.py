@@ -75,13 +75,29 @@ def main() -> None:
         url=target_url,
         width=config.ui_preferences.window_width,
         height=config.ui_preferences.window_height,
+        frameless=True,
+        easy_drag=False,
+        maximized=True,
     )
     state.window = window
+    state.is_maximized = True
+
+    def _on_maximized() -> None:
+        state.is_maximized = True
+
+    def _on_restored() -> None:
+        state.is_maximized = False
 
     def _on_closed() -> None:
         state.cancel_all_operations()
         server.should_exit = True
 
+    maximized_event = getattr(window.events, "maximized", None)
+    if maximized_event is not None:
+        maximized_event += _on_maximized
+    restored_event = getattr(window.events, "restored", None)
+    if restored_event is not None:
+        restored_event += _on_restored
     window.events.closed += _on_closed
     webview.start(debug=bool(dev_url))
 

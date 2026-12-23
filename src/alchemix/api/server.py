@@ -49,6 +49,7 @@ class AppState:
     event_hub: EventHub = field(default_factory=EventHub)
     frontend_dist: Path = field(default_factory=lambda: DEFAULT_FRONTEND_DIST)
     window: Any = None
+    is_maximized: bool = False
     _mode_manager: ModeManager | None = field(default=None, init=False, repr=False)
     _job_manager: JobManager | None = field(default=None, init=False, repr=False)
     _downloads_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
