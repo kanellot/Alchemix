@@ -59,7 +59,7 @@ def main() -> None:
     data_dir = get_data_dir()
     models_dir = get_models_dir()
 
-    run_startup_hygiene(Path(config.output_dir), models_dir)
+    removed_tmp, removed_part = run_startup_hygiene(Path(config.output_dir), models_dir)
 
     diagnostic_logger = DiagnosticLogManager(logs_dir=get_logs_dir(data_dir))
     session_header = (
@@ -72,6 +72,12 @@ def main() -> None:
         else None
     )
     diagnostic_logger.configure(config.enable_diagnostic_logs, session_header=session_header)
+    diagnostic_logger.log_event(
+        "startup",
+        "Startup hygiene completed",
+        removed_tmp=removed_tmp,
+        removed_part=removed_part,
+    )
 
     state = AppState(
         config_manager=config_manager,

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import threading
 from pathlib import Path
 from typing import Any, Literal
+
+logger = logging.getLogger("alchemix.installer.manager")
 
 from alchemix.core.config import VALID_MODES, ConfigManager, ModeId
 from alchemix.core.errors import ModeIncompleteError
@@ -126,6 +129,7 @@ class ModeManager:
         self._check_mode_id(mode_id)
         config = self.config_manager.load()
         is_new_mode = mode_id not in config.installed_modes and not self.mode_dir(mode_id).exists()
+        logger.info("Installing mode=%s is_new_mode=%s", mode_id, is_new_mode)
 
         plan = self.downloader.download_mode(
             mode_id,
@@ -141,6 +145,12 @@ class ModeManager:
             installed.append(mode_id)
         active = latest.active_mode if latest.active_mode is not None else mode_id
         self.config_manager.update(installed_modes=installed, active_mode=active)
+        logger.info(
+            "Mode installed: mode=%s active_mode=%s installed_modes=%s",
+            mode_id,
+            active,
+            installed,
+        )
         return plan
 
     def activate_mode(self, mode_id: ModeId) -> dict[str, Any]:
@@ -148,6 +158,12 @@ class ModeManager:
         self._check_mode_id(mode_id)
         status, missing_assets = self.validate_mode_integrity(mode_id)
         if status != "installed":
+            logger.warning(
+                "Cannot activate mode=%s: status=%s missing_assets=%s",
+                mode_id,
+                status,
+                missing_assets,
+            )
             raise ModeIncompleteError(
                 f"Mode {mode_id!r} cannot be activated (status={status})",
                 details={
@@ -157,10 +173,17 @@ class ModeManager:
                 },
             )
         config = self.config_manager.load()
+        prev_active = config.active_mode
         installed = list(config.installed_modes)
         if mode_id not in installed:
             installed.append(mode_id)
         updated = self.config_manager.update(installed_modes=installed, active_mode=mode_id)
+        logger.info(
+            "Mode activated: %s -> %s (installed_modes=%s)",
+            prev_active,
+            updated.active_mode,
+            list(updated.installed_modes),
+        )
         return {
             "active_mode": updated.active_mode,
             "installed_modes": list(updated.installed_modes),
@@ -175,6 +198,13 @@ class ModeManager:
     ) -> ModeDownloadPlan:
         """Redownload only missing or corrupt files for mode_id."""
         self._check_mode_id(mode_id)
+        status, missing = self.validate_mode_integrity(mode_id)
+        logger.info(
+            "Repairing mode=%s current_status=%s missing_assets=%s",
+            mode_id,
+            status,
+            missing,
+        )
         plan = self.downloader.download_mode(
             mode_id,
             is_new_mode=False,
@@ -187,6 +217,12 @@ class ModeManager:
             installed.append(mode_id)
         active = config.active_mode if config.active_mode is not None else mode_id
         self.config_manager.update(installed_modes=installed, active_mode=active)
+        logger.info(
+            "Mode repaired: mode=%s active_mode=%s installed_modes=%s",
+            mode_id,
+            active,
+            installed,
+        )
         return plan
 
     def delete_mode(self, mode_id: ModeId) -> dict[str, Any]:
@@ -194,10 +230,12 @@ class ModeManager:
         self._check_mode_id(mode_id)
         mode_path = self.mode_dir(mode_id)
         freed_bytes = _dir_size_bytes(mode_path)
+        logger.info("Deleting mode=%s path=%s freed_bytes=%d", mode_id, mode_path, freed_bytes)
         if mode_path.exists():
             shutil.rmtree(mode_path, ignore_errors=False)
 
         config = self.config_manager.load()
+        prev_active = config.active_mode
         remaining = [m for m in config.installed_modes if m != mode_id]
         next_active: ModeId | None
         if not remaining:
@@ -210,6 +248,13 @@ class ModeManager:
         updated = self.config_manager.update(
             installed_modes=remaining,
             active_mode=next_active,
+        )
+        logger.info(
+            "Mode deleted: mode=%s active_mode=%s->%s installed_modes=%s",
+            mode_id,
+            prev_active,
+            updated.active_mode,
+            list(updated.installed_modes),
         )
         return {
             "mode": mode_id,

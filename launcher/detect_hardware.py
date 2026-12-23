@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ctypes
 import json
+import logging
 import os
 import platform
 import re
@@ -12,6 +13,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
+
+logger = logging.getLogger("alchemix.launcher.detect_hardware")
 
 ModeId = Literal["light", "normal", "studio"]
 BackendId = Literal["cuda", "rocm", "xpu", "directml", "macos", "cpu"]
@@ -171,7 +174,12 @@ def _make_adapter(
 def _select_best_gpu(
     gpus: Sequence[GPUAdapter],
 ) -> tuple[tuple[GPUAdapter, ...], GPUAdapter | None]:
-    filtered = [gpu for gpu in gpus if not is_ignored_adapter(gpu.name)]
+    filtered: list[GPUAdapter] = []
+    for gpu in gpus:
+        if is_ignored_adapter(gpu.name):
+            logger.debug("Ignoring software/fallback GPU adapter: %r", gpu.name)
+            continue
+        filtered.append(gpu)
     normalized = [
         GPUAdapter(
             name=gpu.name,
@@ -295,6 +303,27 @@ def _evaluate_macos_modes(
     return "macos", ("light", "normal", "studio"), "studio", restrictions
 
 
+def _log_profile_summary(profile: HardwareProfile) -> None:
+    gpu_summary = [
+        f"{g.name} ({g.vendor}, {g.vram_gb:.1f}GB, discrete={g.is_discrete}, driver={g.driver_version})"
+        for g in profile.gpus
+    ]
+    selected_name = profile.selected_gpu.name if profile.selected_gpu is not None else None
+    logger.info(
+        "Hardware detected: os=%s arch=%s gpus=%s selected_gpu=%r recommended_backend=%s "
+        "allowed_modes=%s recommended_mode=%s warnings=%s mode_restrictions=%s",
+        profile.os_name,
+        profile.arch,
+        gpu_summary,
+        selected_name,
+        profile.recommended_backend,
+        list(profile.allowed_modes),
+        profile.recommended_mode,
+        [w.get("code") for w in profile.warnings],
+        profile.mode_restrictions,
+    )
+
+
 def evaluate_hardware_profile(
     *,
     os_name: OsName,
@@ -317,7 +346,7 @@ def evaluate_hardware_profile(
             os_version=os_version,
             ram_total_gb=ram_gb,
         )
-        return HardwareProfile(
+        profile = HardwareProfile(
             os_name=os_name,
             arch=arch,
             os_version=os_version,
@@ -331,6 +360,8 @@ def evaluate_hardware_profile(
             warnings=tuple(warnings),
             mode_restrictions=restrictions,
         )
+        _log_profile_summary(profile)
+        return profile
 
     backend = "cpu"
     if selected_gpu is not None:
@@ -386,7 +417,7 @@ def evaluate_hardware_profile(
         is_discrete=is_discrete,
     )
 
-    return HardwareProfile(
+    profile = HardwareProfile(
         os_name=os_name,
         arch=arch,
         os_version=os_version,
@@ -400,6 +431,8 @@ def evaluate_hardware_profile(
         warnings=tuple(warnings),
         mode_restrictions=restrictions,
     )
+    _log_profile_summary(profile)
+    return profile
 
 
 def _run_cmd(args: Sequence[str], timeout: float = 5.0) -> str | None:
@@ -411,9 +444,19 @@ def _run_cmd(args: Sequence[str], timeout: float = 5.0) -> str | None:
             timeout=timeout,
             check=False,
         )
-    except (OSError, subprocess.SubprocessError):
+    except subprocess.TimeoutExpired:
+        logger.warning("Hardware probe command timed out after %.1fs: %s", timeout, list(args))
+        return None
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.debug("Hardware probe command failed: %s (%s)", list(args), exc)
         return None
     if completed.returncode != 0:
+        logger.debug(
+            "Hardware probe command exited %d: %s (stderr=%s)",
+            completed.returncode,
+            list(args),
+            (completed.stderr or "").strip()[:240],
+        )
         return None
     output = completed.stdout.strip()
     return output or None
@@ -514,7 +557,8 @@ def _probe_windows_cim_gpus() -> list[GPUAdapter]:
         return []
     try:
         parsed = json.loads(out)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        logger.warning("Invalid JSON from Win32_VideoController probe: %s", exc)
         return []
     entries = parsed if isinstance(parsed, list) else [parsed]
     adapters: list[GPUAdapter] = []
@@ -522,7 +566,10 @@ def _probe_windows_cim_gpus() -> list[GPUAdapter]:
         if not isinstance(entry, dict):
             continue
         name = str(entry.get("Name") or "")
-        if not name or is_ignored_adapter(name):
+        if not name:
+            continue
+        if is_ignored_adapter(name):
+            logger.debug("Ignoring Win32_VideoController adapter: %r (software/fallback)", name)
             continue
         low = name.lower()
         vendor: GpuVendor

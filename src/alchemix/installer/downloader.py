@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import os
 import shutil
 import socket
@@ -14,6 +15,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
+
+logger = logging.getLogger("alchemix.installer.downloader")
 
 from alchemix.core.config import ModeId
 from alchemix.core.errors import (
@@ -101,6 +105,19 @@ def verify_file_integrity(path: Path, expected_sha256: str) -> bool:
     return actual.lower() == expected_sha256.strip().lower()
 
 
+def _safe_url_for_log(url: str) -> str:
+    """Strip userinfo and query/fragment parameters before writing URLs to logs."""
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if parts.port is not None:
+            host = f"{host}:{parts.port}"
+        netloc = host if parts.username or parts.password else parts.netloc
+        return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
+    except Exception:
+        return "<invalid-url>"
+
+
 def cleanup_part_files(models_dir: Path) -> int:
     """Remove any orphaned *.part files under models_dir (startup hygiene)."""
     root = Path(models_dir)
@@ -114,6 +131,8 @@ def cleanup_part_files(models_dir: Path) -> int:
                 removed += 1
             except OSError:
                 pass
+    if removed > 0:
+        logger.info("Cleaned up %d orphaned .part file(s) under %s", removed, root)
     return removed
 
 
@@ -309,6 +328,18 @@ class ResilientDownloader:
         disk_free = self._disk_free_fn(self.models_dir / mode_id)
         sufficient = disk_free >= required_bytes
 
+        logger.info(
+            "Download plan: mode=%s assets=%s skipped=%s total_bytes=%d required_bytes=%d "
+            "disk_free_bytes=%d sufficient_space=%s",
+            mode_id,
+            [item.model.id for item in assets],
+            skipped,
+            total_bytes,
+            required_bytes,
+            disk_free,
+            sufficient,
+        )
+
         if check_disk_space and not sufficient:
             raise InsufficientDiskSpaceError(
                 f"Insufficient disk space for mode {mode_id!r}: "
@@ -387,8 +418,17 @@ class ResilientDownloader:
             on_progress(payload)
 
         if not plan.assets_to_download:
+            logger.info("Download mode %r: all assets already valid, nothing to download", mode_id)
             _emit("completed", force=True)
             return plan
+
+        logger.info(
+            "Starting download: mode=%s assets=%d total_bytes=%d is_new_mode=%s",
+            mode_id,
+            len(plan.assets_to_download),
+            plan.total_bytes,
+            is_new_mode,
+        )
 
         try:
             for asset in plan.assets_to_download:
@@ -405,18 +445,40 @@ class ResilientDownloader:
                     bytes_downloaded += int(n_bytes)
                     _emit("downloading", model_id=_mid)
 
-                for source in asset.model.sources:
+                for source_idx, source in enumerate(asset.model.sources):
                     if event.is_set():
                         raise DownloadCancelledError()
                     asset.part_path.unlink(missing_ok=True)
+                    try:
+                        source_label = _safe_url_for_log(_resolve_source_url(source))
+                    except AssetUnreachableError:
+                        source_label = f"{source.type}:{source.filename}"
+                    logger.info(
+                        "Downloading model=%s source=%d/%d url=%s",
+                        asset.model.id,
+                        source_idx + 1,
+                        len(asset.model.sources),
+                        source_label,
+                    )
                     try:
                         self._fetch_fn(asset.model, source, asset.part_path, event, _on_chunk)
                     except DownloadCancelledError:
                         raise
                     except NoInternetError:
+                        logger.warning(
+                            "No internet connection downloading model=%s from %s",
+                            asset.model.id,
+                            source_label,
+                        )
                         asset.part_path.unlink(missing_ok=True)
                         raise
                     except AssetUnreachableError as exc:
+                        logger.warning(
+                            "Source unreachable for model=%s (%s): %s; trying next source",
+                            asset.model.id,
+                            source_label,
+                            exc,
+                        )
                         asset.part_path.unlink(missing_ok=True)
                         last_error = exc
                         continue
@@ -425,7 +487,19 @@ class ResilientDownloader:
                         raise DownloadCancelledError()
 
                     _emit("verifying", force=True, model_id=asset.model.id)
+                    logger.info("Verifying SHA-256 for model=%s file=%s", asset.model.id, asset.dest_path.name)
                     if not verify_file_integrity(asset.part_path, asset.model.sha256):
+                        actual_sha256 = (
+                            compute_sha256(asset.part_path)
+                            if asset.part_path.is_file()
+                            else "<missing>"
+                        )
+                        logger.warning(
+                            "SHA-256 mismatch for model=%s: expected=%s actual=%s; trying next source",
+                            asset.model.id,
+                            asset.model.sha256,
+                            actual_sha256,
+                        )
                         asset.part_path.unlink(missing_ok=True)
                         last_error = ChecksumMismatchError(
                             f"SHA-256 mismatch for model {asset.model.id!r}",
@@ -437,6 +511,7 @@ class ResilientDownloader:
                         )
                         continue
 
+                    logger.info("SHA-256 verified for model=%s", asset.model.id)
                     os.replace(asset.part_path, asset.dest_path)
                     succeeded = True
                     break
@@ -449,14 +524,34 @@ class ResilientDownloader:
                         details={"model_id": asset.model.id},
                     )
         except DownloadCancelledError:
+            logger.info(
+                "Download cancelled: mode=%s rolling back %d .part file(s) (is_new_mode=%s)",
+                mode_id,
+                len(touched_parts),
+                is_new_mode,
+            )
             self._cleanup_cancelled(mode_id, touched_parts, is_new_mode=is_new_mode)
             _emit("cancelled", force=True)
             raise
         except BaseException:
+            logger.warning(
+                "Download failed: mode=%s cleaning up %d .part file(s)",
+                mode_id,
+                len(touched_parts),
+            )
             for part_path in touched_parts:
                 part_path.unlink(missing_ok=True)
             raise
 
+        elapsed = max(time.monotonic() - start_time, 1e-6)
+        avg_speed_bps = bytes_downloaded / elapsed
+        logger.info(
+            "Download completed: mode=%s bytes=%d duration_sec=%.2f avg_speed_bps=%.0f",
+            mode_id,
+            bytes_downloaded,
+            elapsed,
+            avg_speed_bps,
+        )
         _emit("completed", force=True)
         return plan
 

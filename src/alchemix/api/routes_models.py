@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 import uuid
 from typing import Any, cast
+
+logger = logging.getLogger("alchemix.api.models")
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -49,6 +52,12 @@ def build_models_router(state: AppState) -> APIRouter:
                 state.event_hub.publish("download.progress", event_payload)
 
         def _worker() -> None:
+            logger.info(
+                "Download job started: download_id=%s mode=%s repair=%s",
+                download_id,
+                mode_id,
+                repair,
+            )
             try:
                 if repair:
                     state.mode_manager.repair_mode(
@@ -63,13 +72,29 @@ def build_models_router(state: AppState) -> APIRouter:
                         on_progress=_on_progress,
                     )
             except DownloadCancelledError:
-                pass
+                logger.info(
+                    "Download job cancelled: download_id=%s mode=%s",
+                    download_id,
+                    mode_id,
+                )
             except AlchemixError as exc:
+                logger.warning(
+                    "Download job failed: download_id=%s mode=%s code=%s message=%s",
+                    download_id,
+                    mode_id,
+                    exc.error_code,
+                    exc,
+                )
                 err = exc.to_dict()
                 err["download_id"] = download_id
                 err["mode"] = mode_id
                 state.event_hub.publish("download.error", err)
             except Exception as exc:
+                logger.exception(
+                    "Unexpected error in download job: download_id=%s mode=%s",
+                    download_id,
+                    mode_id,
+                )
                 state.event_hub.publish(
                     "download.error",
                     {
@@ -119,6 +144,7 @@ def build_models_router(state: AppState) -> APIRouter:
             event = state.active_downloads.get(download_id)
         if event is None:
             raise HTTPException(status_code=404, detail=f"Unknown download_id: {download_id}")
+        logger.info("Download cancellation requested: download_id=%s", download_id)
         event.set()
         return {"status": "cancelled"}
 
