@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import importlib.util
 import re
 import sys
@@ -22,7 +23,9 @@ from alchemix.api.server import AppState, create_app  # noqa: E402
 from alchemix.core.config import ConfigManager  # noqa: E402
 from alchemix.installer.manifest import load_manifest  # noqa: E402
 from alchemix.window_bounds import (  # noqa: E402
+    apply_restored_bounds,
     compute_centered_bounds,
+    compute_default_restored_bounds,
     get_window_hwnd,
     start_native_drag,
 )
@@ -65,6 +68,82 @@ class TestWindowBoundsHelpers(unittest.TestCase):
             compute_centered_bounds(100, 50, 1100, 650, 1280, 820),
             (100, 50, 1000, 600),
         )
+
+    def test_compute_default_restored_bounds_4k_300dpi_caps_to_80pct_centered(self) -> None:
+        # 4K 3840x2160 @ 300% DPI (rcWork=(0, 0, 3840, 2000), 1280*3=3840, 820*3=2460)
+        self.assertEqual(
+            compute_default_restored_bounds(0, 0, 3840, 2000, 1280 * 3, 820 * 3),
+            (384, 200, 3072, 1600),
+        )
+
+    def test_compute_default_restored_bounds_1080p_100dpi_preserves_exact_size(self) -> None:
+        # 1080p @ 100% DPI (rcWork=(0, 0, 1920, 1040), 1280x820 < 80% of 1920x1040)
+        self.assertEqual(
+            compute_default_restored_bounds(0, 0, 1920, 1040, 1280, 820),
+            (320, 110, 1280, 820),
+        )
+
+    def test_compute_default_restored_bounds_nonzero_and_negative_monitor_origin(self) -> None:
+        # Secondary 4K monitor to the right with top offset
+        self.assertEqual(
+            compute_default_restored_bounds(1920, 40, 5760, 2040, 1280 * 3, 820 * 3),
+            (2304, 240, 3072, 1600),
+        )
+        # Secondary 4K monitor to the left / above primary (negative origin)
+        self.assertEqual(
+            compute_default_restored_bounds(-3840, -2000, 0, 0, 1280 * 3, 820 * 3),
+            (-3456, -1800, 3072, 1600),
+        )
+
+    def test_apply_restored_bounds_uses_default_when_none_and_preserves_explicit(self) -> None:
+        window = _make_fake_window(77777)
+
+        # When restore_bounds is None -> computes default restored bounds via helper
+        with (
+            mock.patch("alchemix.window_bounds.get_monitor_work_area", return_value=(0, 0, 3840, 2000)),
+            mock.patch("alchemix.window_bounds.get_window_dpi_scale", return_value=3.0),
+            mock.patch(
+                "alchemix.window_bounds.compute_default_restored_bounds",
+                wraps=compute_default_restored_bounds,
+            ) as mock_default_bounds,
+            mock.patch("alchemix.window_bounds.set_window_bounds", return_value=True) as mock_set,
+        ):
+            self.assertTrue(apply_restored_bounds(window, None, 1280, 820))
+            mock_default_bounds.assert_called_once_with(0, 0, 3840, 2000, 3840, 2460)
+            mock_set.assert_called_once_with(77777, 384, 200, 3072, 1600)
+
+        # When explicit user restore_bounds is provided -> preserves it directly
+        explicit = (120, 90, 1400, 900)
+        with (
+            mock.patch(
+                "alchemix.window_bounds.compute_default_restored_bounds"
+            ) as mock_default_bounds,
+            mock.patch("alchemix.window_bounds.set_window_bounds", return_value=True) as mock_set,
+        ):
+            self.assertTrue(apply_restored_bounds(window, explicit, 1280, 820))
+            mock_default_bounds.assert_not_called()
+            mock_set.assert_called_once_with(77777, 120, 90, 1400, 900)
+
+    def test_app_on_shown_calls_compute_default_restored_bounds(self) -> None:
+        app_py = ROOT / "src" / "alchemix" / "app.py"
+        tree = ast.parse(app_py.read_text(encoding="utf-8"), filename=str(app_py))
+
+        on_shown_fn = next(
+            (
+                node
+                for node in ast.walk(tree)
+                if isinstance(node, ast.FunctionDef) and node.name == "_on_shown"
+            ),
+            None,
+        )
+        self.assertIsNotNone(on_shown_fn, "_on_shown function not found in src/alchemix/app.py")
+
+        calls = [
+            node.func.id
+            for node in ast.walk(on_shown_fn)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        ]
+        self.assertIn("compute_default_restored_bounds", calls)
 
     def test_get_window_hwnd_valid_and_graceful_none(self) -> None:
         self.assertEqual(get_window_hwnd(_make_fake_window(67890)), 67890)

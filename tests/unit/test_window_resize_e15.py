@@ -321,6 +321,26 @@ def test_theme_css_resize_handles_contract() -> None:
         assert re.search(pattern, css, re.DOTALL), f"Missing cursor {cursor} for .bg2-resize-{edge}"
 
 
+def test_theme_css_overflow_and_resize_handles_positioning_contract() -> None:
+    css = re.sub(r"/\*.*?\*/", "", THEME_CSS.read_text(encoding="utf-8"), flags=re.DOTALL)
+
+    html_body_match = re.search(r"html,\s*body\s*\{([^}]*)\}", css)
+    assert html_body_match is not None, "Missing html, body CSS rule"
+    html_body_body = html_body_match.group(1)
+    assert re.search(r"(?<![\w-])overflow-x\s*:\s*auto\s*;", html_body_body)
+    assert not re.search(r"(?<![\w-])overflow-x\s*:\s*hidden\s*;", html_body_body)
+
+    shell_match = re.search(r"\.bg2-app-shell\s*\{([^}]*)\}", css)
+    assert shell_match is not None, "Missing .bg2-app-shell CSS rule"
+    assert re.search(r"(?<![\w-])min-width\s*:\s*min-content\s*;", shell_match.group(1))
+
+    handles_match = re.search(r"\.bg2-resize-handles\s*\{([^}]*)\}", css)
+    assert handles_match is not None, "Missing .bg2-resize-handles CSS rule"
+    handles_body = handles_match.group(1)
+    assert re.search(r"(?<![\w-])position\s*:\s*fixed\s*;", handles_body)
+    assert re.search(r"(?<![\w-])inset\s*:\s*0\s*;", handles_body)
+
+
 def test_main_ts_resize_handles_lifecycle_contract() -> None:
     src = MAIN_TS.read_text(encoding="utf-8")
     assert "const resizeHandles = createWindowResizeHandles({" in src
