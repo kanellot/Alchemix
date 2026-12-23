@@ -73,7 +73,16 @@ export function createTaskProgressModal(props: TaskProgressModalProps): TaskProg
 
       <div class="bg2-parchment-card is-static">
         <div class="bg2-parchment-content">
-          <div class="bg2-phase-list" data-phases></div>
+          <div class="bg2-phase-list" data-phases>
+            ${ORDERED_STAGES.map(
+              (stageKey) => `
+              <div class="bg2-phase-item pending" data-phase="${stageKey}">
+                <span class="bg2-phase-glyph" aria-hidden="true" data-phase-glyph>○</span>
+                <span class="bg2-phase-item-text">${escapeHtml(t(`tasks.stages.${stageKey}`))}</span>
+              </div>
+            `,
+            ).join("")}
+          </div>
           <div class="bg2-parchment-notice">
             <span class="bg2-quill-drawing" style="margin-top:2px;">${ICONS.shieldCheck}</span>
             <span>${escapeHtml(t("tasks.cancelNotice"))}</span>
@@ -93,40 +102,56 @@ export function createTaskProgressModal(props: TaskProgressModalProps): TaskProg
   const barEl = backdrop.querySelector<HTMLElement>("[data-bar-role]");
   const pctEl = backdrop.querySelector<HTMLElement>("[data-pct]");
   const statusEl = backdrop.querySelector<HTMLElement>("[data-status-line]");
-  const phasesEl = backdrop.querySelector<HTMLElement>("[data-phases]");
+  const phaseRefs = ORDERED_STAGES.map((stageKey) => {
+    const row = backdrop.querySelector<HTMLElement>(`[data-phase="${stageKey}"]`);
+    const glyph = row?.querySelector<HTMLElement>("[data-phase-glyph]") ?? null;
+    return { row, glyph };
+  });
   const cancelBtns = backdrop.querySelectorAll<HTMLButtonElement>("[data-cancel]");
+
+  let lastPct = -1;
+  let lastStatus = "";
+  let lastStageIdx = -1;
+  let lastCancelDisabled: boolean | null = null;
 
   const update = (next: TaskProgressState): void => {
     const pct = Math.max(0, Math.min(100, Math.round(next.progress)));
-    if (fillEl) fillEl.style.width = `${pct}%`;
-    if (barEl) barEl.setAttribute("aria-valuenow", String(pct));
-    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (pct !== lastPct) {
+      lastPct = pct;
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (barEl) barEl.setAttribute("aria-valuenow", String(pct));
+      if (pctEl) pctEl.textContent = `${pct}%`;
+    }
 
     const stageIdx = resolveStageIndex(next.stage);
     const knownKey = `tasks.stages.${next.stage}`;
     const localized = t(knownKey);
     const stageText = localized !== knownKey ? localized : t(`tasks.stages.${ORDERED_STAGES[Math.min(stageIdx, 2)] ?? "separating"}`);
-    if (statusEl) {
-      statusEl.textContent = t("tasks.progressLabel", { stage: stageText, percent: pct });
+    const nextStatus = t("tasks.progressLabel", { stage: stageText, percent: pct });
+    if (statusEl && nextStatus !== lastStatus) {
+      lastStatus = nextStatus;
+      statusEl.textContent = nextStatus;
     }
 
-    if (phasesEl) {
-      phasesEl.innerHTML = ORDERED_STAGES.map((stageKey, idx) => {
+    if (stageIdx !== lastStageIdx) {
+      lastStageIdx = stageIdx;
+      phaseRefs.forEach(({ row, glyph }, idx) => {
         const cls = idx < stageIdx ? "done" : idx === stageIdx ? "current" : "pending";
-        const glyph = idx < stageIdx ? "✓" : idx === stageIdx ? "✦" : "○";
-        const glyphStyle = idx === stageIdx ? ' style="color:#7d180c;"' : "";
-        return `
-          <div class="bg2-phase-item ${cls}">
-            <span${glyphStyle}>${glyph}</span>
-            <span>${escapeHtml(t(`tasks.stages.${stageKey}`))}</span>
-          </div>
-        `;
-      }).join("");
+        if (row) row.className = `bg2-phase-item ${cls}`;
+        if (glyph) {
+          glyph.textContent = idx < stageIdx ? "✓" : idx === stageIdx ? "✦" : "○";
+          glyph.style.color = idx === stageIdx ? "#7d180c" : "";
+        }
+      });
     }
 
-    cancelBtns.forEach((btn) => {
-      btn.disabled = Boolean(next.cancelling);
-    });
+    const nextDisabled = Boolean(next.cancelling);
+    if (nextDisabled !== lastCancelDisabled) {
+      lastCancelDisabled = nextDisabled;
+      cancelBtns.forEach((btn) => {
+        btn.disabled = nextDisabled;
+      });
+    }
   };
 
   cancelBtns.forEach((btn) => {

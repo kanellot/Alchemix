@@ -67,7 +67,20 @@ export function createDownloadProgressModal(
 
       <div class="bg2-parchment-card is-static">
         <div class="bg2-parchment-content">
-          <div class="bg2-phase-list" data-phases></div>
+          <div class="bg2-phase-list" data-phases>
+            <div class="bg2-phase-item done">
+              <span class="bg2-phase-glyph" aria-hidden="true">✓</span>
+              <span class="bg2-phase-item-text">${escapeHtml(t("download.stageSpace"))}</span>
+            </div>
+            <div class="bg2-phase-item current-blue" data-phase="download">
+              <span class="bg2-phase-glyph" aria-hidden="true" data-phase-glyph style="color:#1b3b6f;">✦</span>
+              <span class="bg2-phase-item-text" data-phase-text></span>
+            </div>
+            <div class="bg2-phase-item pending" data-phase="verify">
+              <span class="bg2-phase-glyph" aria-hidden="true" data-phase-glyph>○</span>
+              <span class="bg2-phase-item-text">${escapeHtml(t("download.stageVerify"))}</span>
+            </div>
+          </div>
           <div class="bg2-parchment-notice">
             <span class="bg2-quill-drawing" style="margin-top:2px;">${ICONS.shieldCheck}</span>
             <span>${escapeHtml(t("download.cancelNotice"))}</span>
@@ -88,8 +101,20 @@ export function createDownloadProgressModal(
   const barEl = backdrop.querySelector<HTMLElement>("[data-bar-role]");
   const pctEl = backdrop.querySelector<HTMLElement>("[data-pct]");
   const statusEl = backdrop.querySelector<HTMLElement>("[data-status-line]");
-  const phasesEl = backdrop.querySelector<HTMLElement>("[data-phases]");
+  const dlRowEl = backdrop.querySelector<HTMLElement>('[data-phase="download"]');
+  const dlGlyphEl = dlRowEl?.querySelector<HTMLElement>("[data-phase-glyph]") ?? null;
+  const dlTextEl = dlRowEl?.querySelector<HTMLElement>("[data-phase-text]") ?? null;
+  const verRowEl = backdrop.querySelector<HTMLElement>('[data-phase="verify"]');
+  const verGlyphEl = verRowEl?.querySelector<HTMLElement>("[data-phase-glyph]") ?? null;
   const cancelBtns = backdrop.querySelectorAll<HTMLButtonElement>("[data-cancel]");
+
+  let lastPct = -1;
+  let lastSubtitle = "";
+  let lastStatus = "";
+  let lastDlState = "";
+  let lastDlText = "";
+  let lastVerState = "";
+  let lastCancelDisabled: boolean | null = null;
 
   const update = (next: DownloadProgressState): void => {
     const total = Math.max(0, next.totalBytes);
@@ -101,55 +126,76 @@ export function createDownloadProgressModal(
           ? Math.max(0, Math.min(100, Math.round((downloaded / total) * 100)))
           : 0;
 
-    if (fillEl) fillEl.style.width = `${pct}%`;
-    if (barEl) barEl.setAttribute("aria-valuenow", String(pct));
-    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (pct !== lastPct) {
+      lastPct = pct;
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (barEl) barEl.setAttribute("aria-valuenow", String(pct));
+      if (pctEl) pctEl.textContent = `${pct}%`;
+    }
 
     const dlText = formatBytes(downloaded);
     const totalText = formatBytes(total);
-    if (subtitleEl) {
-      subtitleEl.textContent = t("download.subtitle", {
-        downloaded: dlText,
-        total: totalText,
-        speed: formatSpeed(next.speedBps),
-      });
+    const nextSubtitle = t("download.subtitle", {
+      downloaded: dlText,
+      total: totalText,
+      speed: formatSpeed(next.speedBps),
+    });
+    if (subtitleEl && nextSubtitle !== lastSubtitle) {
+      lastSubtitle = nextSubtitle;
+      subtitleEl.textContent = nextSubtitle;
     }
 
-    if (statusEl) {
-      statusEl.textContent =
-        next.stage === "verifying"
-          ? t("download.statusVerifying", { percent: pct })
-          : next.stage === "completed"
-            ? t("download.statusCompleted", { percent: pct })
-            : t("download.statusDownloading", { percent: pct });
+    const nextStatus =
+      next.stage === "verifying"
+        ? t("download.statusVerifying", { percent: pct })
+        : next.stage === "completed"
+          ? t("download.statusCompleted", { percent: pct })
+          : t("download.statusDownloading", { percent: pct });
+    if (statusEl && nextStatus !== lastStatus) {
+      lastStatus = nextStatus;
+      statusEl.textContent = nextStatus;
     }
 
     const verifying = next.stage === "verifying";
     const completed = next.stage === "completed";
-    if (phasesEl) {
-      const dlClass = verifying || completed ? "done" : "current-blue";
-      const dlGlyph = verifying || completed ? "✓" : "✦";
-      const verClass = completed ? "done" : verifying ? "current-blue" : "pending";
-      const verGlyph = completed ? "✓" : verifying ? "✦" : "○";
-      phasesEl.innerHTML = `
-        <div class="bg2-phase-item done">
-          <span>✓</span>
-          <span>${escapeHtml(t("download.stageSpace"))}</span>
-        </div>
-        <div class="bg2-phase-item ${dlClass}">
-          <span${dlClass === "current-blue" ? ' style="color:#1b3b6f;"' : ""}>${dlGlyph}</span>
-          <span>${escapeHtml(t("download.stageDownload", { mode: modeLabel, downloaded: dlText, total: totalText }))}</span>
-        </div>
-        <div class="bg2-phase-item ${verClass}">
-          <span${verClass === "current-blue" ? ' style="color:#1b3b6f;"' : ""}>${verGlyph}</span>
-          <span>${escapeHtml(t("download.stageVerify"))}</span>
-        </div>
-      `;
+
+    const dlState = verifying || completed ? "done" : "current-blue";
+    if (dlState !== lastDlState) {
+      lastDlState = dlState;
+      if (dlRowEl) dlRowEl.className = `bg2-phase-item ${dlState}`;
+      if (dlGlyphEl) {
+        dlGlyphEl.textContent = dlState === "done" ? "✓" : "✦";
+        dlGlyphEl.style.color = dlState === "current-blue" ? "#1b3b6f" : "";
+      }
     }
 
-    cancelBtns.forEach((btn) => {
-      btn.disabled = Boolean(next.cancelling) || completed;
+    const nextDlText = t("download.stageDownload", {
+      mode: modeLabel,
+      downloaded: dlText,
+      total: totalText,
     });
+    if (dlTextEl && nextDlText !== lastDlText) {
+      lastDlText = nextDlText;
+      dlTextEl.textContent = nextDlText;
+    }
+
+    const verState = completed ? "done" : verifying ? "current-blue" : "pending";
+    if (verState !== lastVerState) {
+      lastVerState = verState;
+      if (verRowEl) verRowEl.className = `bg2-phase-item ${verState}`;
+      if (verGlyphEl) {
+        verGlyphEl.textContent = completed ? "✓" : verifying ? "✦" : "○";
+        verGlyphEl.style.color = verState === "current-blue" ? "#1b3b6f" : "";
+      }
+    }
+
+    const nextDisabled = Boolean(next.cancelling) || completed;
+    if (nextDisabled !== lastCancelDisabled) {
+      lastCancelDisabled = nextDisabled;
+      cancelBtns.forEach((btn) => {
+        btn.disabled = nextDisabled;
+      });
+    }
   };
 
   cancelBtns.forEach((btn) => {
