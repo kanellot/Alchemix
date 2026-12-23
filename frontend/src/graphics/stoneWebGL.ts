@@ -79,6 +79,7 @@ interface FboTarget {
 
 interface ElemState {
   press: number;
+  active: boolean;
   seed: number;
 }
 
@@ -360,8 +361,13 @@ function createStoneSurface(
         h = trackH;
       }
 
-      const st = elemState.get(el) ?? { press: 0, seed: 0 };
-      const activeToggle = el.classList.contains("active") ? 0.85 : 0.0;
+      const isActive = el.classList.contains("active");
+      const existing = elemState.get(el);
+      const st = existing ?? { press: 0, active: isActive, seed: 0 };
+      if (existing) {
+        existing.active = isActive;
+      }
+      const activeToggle = isActive ? 0.85 : 0.0;
       const pressVal = Math.max(st.press, activeToggle);
 
       const pad = elemType === TYPE_BTN_ORNATE ? 26 : 12;
@@ -441,7 +447,7 @@ function createStoneSurface(
 
     trackedElements.forEach((el, idx) => {
       if (!elemState.has(el)) {
-        elemState.set(el, { press: 0, seed: idx * 7.13 });
+        elemState.set(el, { press: 0, active: el.classList.contains("active"), seed: idx * 7.13 });
       }
       const elemType = getElemType(el);
       if (
@@ -459,15 +465,29 @@ function createStoneSurface(
         };
         const onDown = (): void => setPressed(1);
         const onUp = (): void => setPressed(0);
+        const onClick = (): void => {
+          queueMicrotask(() => {
+            if (destroyed || !el.isConnected) return;
+            const st = elemState.get(el);
+            if (!st) return;
+            const nextActive = el.classList.contains("active");
+            if (nextActive !== st.active) {
+              st.active = nextActive;
+              requestRender();
+            }
+          });
+        };
         el.addEventListener("pointerdown", onDown);
         el.addEventListener("pointerup", onUp);
         el.addEventListener("pointerleave", onUp);
         el.addEventListener("pointercancel", onUp);
+        el.addEventListener("click", onClick);
         boundCleanups.set(el, () => {
           el.removeEventListener("pointerdown", onDown);
           el.removeEventListener("pointerup", onUp);
           el.removeEventListener("pointerleave", onUp);
           el.removeEventListener("pointercancel", onUp);
+          el.removeEventListener("click", onClick);
         });
       }
     });

@@ -69,7 +69,7 @@ export function renderTopBar(props: TopBarProps): HTMLElement {
 
   const langButtonsHtml = LANGUAGE_ORDER.map((code) => {
     const active = code === currentLang ? "active" : "";
-    return `<button class="bg2-btn bg2-btn-mini bg2-gold-btn ${active}" type="button" data-lang="${code}" aria-pressed="${code === currentLang}">${LANGUAGE_LABELS[code].short}</button>`;
+    return `<button class="bg2-btn bg2-btn-mini bg2-gold-btn ${active}" type="button" data-lang="${code}" aria-pressed="${code === currentLang}"><span>${LANGUAGE_LABELS[code].short}</span></button>`;
   }).join("");
 
   header.innerHTML = `

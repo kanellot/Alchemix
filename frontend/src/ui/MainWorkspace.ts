@@ -12,6 +12,7 @@
 import type { AudioRecord, JobTrackResult, TaskType } from "../api/client";
 import type { AudioTransportCoordinator } from "../audio/coordinator";
 import { STEM_COLORS, WaveformView } from "../audio/waveform";
+import { stoneWebGL } from "../graphics/stoneWebGL";
 import { formatDuration, t } from "../i18n";
 import { ICONS, escapeHtml } from "./icons";
 
@@ -483,18 +484,36 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
     const states = new Map(
       props.coordinator.resultPlayer.getTrackStates().map((s) => [s.stem, s]),
     );
+    let changed = false;
     main.querySelectorAll<HTMLButtonElement>("[data-solo]").forEach((btn) => {
       const stem = btn.dataset.solo ?? "";
       const active = Boolean(states.get(stem)?.solo);
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-pressed", String(active));
+      const wasActive = btn.classList.contains("active");
+      if (wasActive !== active) {
+        btn.classList.toggle("active", active);
+        changed = true;
+      }
+      const nextPressed = String(active);
+      if (btn.getAttribute("aria-pressed") !== nextPressed) {
+        btn.setAttribute("aria-pressed", nextPressed);
+      }
     });
     main.querySelectorAll<HTMLButtonElement>("[data-mute]").forEach((btn) => {
       const stem = btn.dataset.mute ?? "";
       const active = Boolean(states.get(stem)?.muted);
-      btn.classList.toggle("active", active);
-      btn.setAttribute("aria-pressed", String(active));
+      const wasActive = btn.classList.contains("active");
+      if (wasActive !== active) {
+        btn.classList.toggle("active", active);
+        changed = true;
+      }
+      const nextPressed = String(active);
+      if (btn.getAttribute("aria-pressed") !== nextPressed) {
+        btn.setAttribute("aria-pressed", nextPressed);
+      }
     });
+    if (changed) {
+      stoneWebGL.requestRender();
+    }
   };
 
   main.querySelectorAll<HTMLButtonElement>("[data-solo]").forEach((btn) => {
@@ -563,8 +582,8 @@ function buildResultPanelHtml(result: ResultViewData, volPct: number): string {
             <div class="bg2-stem-controls">
               <span class="bg2-stem-name">${escapeHtml(label)}</span>
               <div class="bg2-stem-btns">
-                <button class="bg2-btn bg2-btn-mini bg2-stem-btn-solo" type="button" data-solo="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.soloTitle"))}">${escapeHtml(t("player.solo"))}</button>
-                <button class="bg2-btn bg2-btn-mini bg2-stem-btn-mute" type="button" data-mute="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.muteTitle"))}">${escapeHtml(t("player.mute"))}</button>
+                <button class="bg2-btn bg2-btn-mini bg2-stem-btn-solo" type="button" data-solo="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.soloTitle"))}"><span>${escapeHtml(t("player.solo"))}</span></button>
+                <button class="bg2-btn bg2-btn-mini bg2-stem-btn-mute" type="button" data-mute="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.muteTitle"))}"><span>${escapeHtml(t("player.mute"))}</span></button>
               </div>
             </div>
             <div class="bg2-stone-recessed bg2-stem-wave-well" data-result-wave="${idx}"></div>
