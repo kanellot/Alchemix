@@ -628,6 +628,28 @@ input:focus-visible,
     contrast(0.93);
 }
 
+.bg2-parchment-card.is-switching {
+  cursor: progress;
+  filter:
+    drop-shadow(7px 11px 10px rgba(0, 0, 0, 0.95))
+    brightness(1.03);
+}
+
+.bg2-switching-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--bg2-font-body);
+  font-size: 13.5px;
+  font-weight: 700;
+  font-style: italic;
+  color: var(--bg2-text-ink-sapphire);
+}
+
+.bg2-switching-label[hidden] {
+  display: none;
+}
+
 .bg2-parchment-title {
   font-family: var(--bg2-font-carved);
   font-size: 16px;

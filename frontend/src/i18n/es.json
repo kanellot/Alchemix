@@ -140,7 +140,8 @@
     "taskCountInstrumental": "Instrumental:",
     "taskCountStems": "Stems ({count}p):",
     "lockedNotInstalled": "No instalado · {size}",
-    "lockedHw": "No disponible en este equipo"
+    "lockedHw": "No disponible en este equipo",
+    "switchingMode": "Cambiando de modo…"
   },
   "download": {
     "title": "Descargando assets: {mode}",

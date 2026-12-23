@@ -20,11 +20,77 @@ export interface ModeManagerViewProps {
   modes: ModeSummary[];
   activeBackend: string | null;
   showZeroModesBanner: boolean;
+  switchingMode?: ModeId | null;
   onBack: () => void;
   onActivateMode: (mode: ModeId) => void;
   onDownloadMode: (mode: ModeId) => void;
   onRepairMode: (mode: ModeId) => void;
   onDeleteMode: (mode: ModeId) => void;
+}
+
+function buildModeStatusBadgeHtml(summary: ModeSummary, isSwitching: boolean): string {
+  if (isSwitching) {
+    return `<span class="bg2-inset-box is-warning" style="font-size:11.5px;padding:3px 10px;"><span class="bg2-status-dot warn"></span>${escapeHtml(t("modes.switchingMode"))}</span>`;
+  }
+  const isInstalled = summary.status === "installed";
+  const isIncomplete = summary.status === "incomplete";
+  if (isInstalled && summary.is_active) {
+    return `<span class="bg2-inset-box" style="font-size:11.5px;padding:3px 10px;"><span class="bg2-status-dot"></span>${escapeHtml(t("modes.statusActive"))}</span>`;
+  }
+  if (isInstalled) {
+    return `<span class="bg2-inset-box" style="font-size:11.5px;padding:3px 10px;"><span class="bg2-status-dot cyan"></span>${escapeHtml(t("modes.statusInstalled"))}</span>`;
+  }
+  if (isIncomplete) {
+    return `<span class="bg2-inset-box is-warning" style="font-size:11.5px;padding:3px 10px;"><span class="bg2-status-dot warn"></span>${escapeHtml(t("modes.statusIncomplete"))}</span>`;
+  }
+  return `<span class="bg2-inset-box" style="font-size:11.5px;padding:3px 10px;color:var(--bg2-text-carved-muted);">${escapeHtml(t("modes.statusNotInstalled"))}</span>`;
+}
+
+export function updateModeSwitchingState(
+  root: ParentNode,
+  switchingMode: ModeId | null,
+  modes: ModeSummary[],
+): void {
+  const modeMap = new Map(modes.map((m) => [m.mode, m]));
+  const busy = switchingMode !== null;
+
+  root.querySelectorAll<HTMLButtonElement>("[data-activate-mode]").forEach((btn) => {
+    const mode = btn.dataset.activateMode as ModeId | undefined;
+    if (!mode) return;
+    const summary = modeMap.get(mode);
+    if (!summary) return;
+    const isInstalled = summary.status === "installed";
+    const isSwitchingThis = busy && mode === switchingMode;
+    const isSelected = summary.is_active && isInstalled;
+
+    btn.classList.toggle("is-switching", isSwitchingThis);
+    btn.classList.toggle("selected", isSelected);
+    btn.disabled = busy || !isInstalled;
+    if (busy) {
+      btn.setAttribute("aria-disabled", "true");
+      btn.setAttribute("aria-busy", String(isSwitchingThis));
+    } else if (!isInstalled) {
+      btn.setAttribute("aria-disabled", "true");
+      btn.removeAttribute("aria-busy");
+    } else {
+      btn.removeAttribute("aria-disabled");
+      btn.removeAttribute("aria-busy");
+      btn.setAttribute("aria-pressed", String(isSelected));
+    }
+
+    const noteEl = btn.querySelector<HTMLElement>("[data-switching-note]");
+    if (noteEl) {
+      noteEl.hidden = !isSwitchingThis;
+    }
+  });
+
+  root.querySelectorAll<HTMLElement>("[data-mode-status]").forEach((cell) => {
+    const mode = cell.dataset.modeStatus as ModeId | undefined;
+    if (!mode) return;
+    const summary = modeMap.get(mode);
+    if (!summary) return;
+    cell.innerHTML = buildModeStatusBadgeHtml(summary, busy && mode === switchingMode);
+  });
 }
 
 function renderTaskBreakdown(summary: ModeSummary): string {
@@ -80,6 +146,9 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
     `
     : "";
 
+  const switchingMode = props.switchingMode ?? null;
+  const isBusySwitching = switchingMode !== null;
+
   const cardsHtml = props.modes
     .map((summary, idx) => {
       const isInstalled = summary.status === "installed";
@@ -87,6 +156,8 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
       const isAllowed = allowedSet.has(summary.mode);
       const canSelect = isInstalled;
       const isSelected = summary.is_active && isInstalled;
+      const isSwitchingThis = isBusySwitching && summary.mode === switchingMode;
+      const isDisabled = isBusySwitching || !canSelect;
       const sizeBytes = summary.expected_bytes > 0 ? summary.expected_bytes : summary.disk_bytes;
       const sizeText = formatBytes(sizeBytes);
 
@@ -103,10 +174,11 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
       return `
         <button
           type="button"
-          class="bg2-parchment-card ${isSelected ? "selected" : ""} ${!canSelect ? "disabled" : ""}"
+          class="bg2-parchment-card ${isSelected ? "selected" : ""} ${!canSelect ? "disabled" : ""} ${isSwitchingThis ? "is-switching" : ""}"
           data-activate-mode="${summary.mode}"
           data-parchment-idx="${idx % 3}"
-          ${!canSelect ? 'disabled aria-disabled="true"' : `aria-pressed="${isSelected}"`}
+          ${isDisabled ? 'disabled aria-disabled="true"' : `aria-pressed="${isSelected}"`}
+          ${isBusySwitching ? `aria-busy="${isSwitchingThis}"` : ""}
           style="text-align:left;width:100%;"
         >
           <div class="bg2-parchment-content">
@@ -118,8 +190,9 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
                   : `<span class="bg2-quill-drawing" style="color:#69150a;">${ICONS.lockInk}</span>`
               }
             </div>
-            <div style="margin-bottom:8px;">
+            <div style="margin-bottom:8px;display:flex;align-items:center;flex-wrap:wrap;gap:4px;">
               <span class="bg2-parchment-pill ${pillClass}">${escapeHtml(pillText)}</span>
+              <span class="bg2-switching-label" data-switching-note ${isSwitchingThis ? "" : "hidden"}>${escapeHtml(t("modes.switchingMode"))}</span>
             </div>
             <p class="bg2-parchment-desc" style="font-size:14.5px;">${escapeHtml(t(`common.modeDescriptions.${summary.mode}`))}</p>
             ${renderTaskBreakdown(summary)}
@@ -134,18 +207,12 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
       const isInstalled = summary.status === "installed";
       const isIncomplete = summary.status === "incomplete";
       const isAllowed = allowedSet.has(summary.mode);
+      const isSwitchingThis = isBusySwitching && summary.mode === switchingMode;
       const sizeBytes =
         isInstalled && summary.disk_bytes > 0 ? summary.disk_bytes : summary.expected_bytes;
       const sizeLabel = formatBytes(sizeBytes);
 
-      const statusBadge =
-        isInstalled && summary.is_active
-          ? `<span class="bg2-inset-box" style="font-size:11.5px;padding:3px 10px;"><span class="bg2-status-dot"></span>${escapeHtml(t("modes.statusActive"))}</span>`
-          : isInstalled
-            ? `<span class="bg2-inset-box" style="font-size:11.5px;padding:3px 10px;"><span class="bg2-status-dot cyan"></span>${escapeHtml(t("modes.statusInstalled"))}</span>`
-            : isIncomplete
-              ? `<span class="bg2-inset-box is-warning" style="font-size:11.5px;padding:3px 10px;"><span class="bg2-status-dot warn"></span>${escapeHtml(t("modes.statusIncomplete"))}</span>`
-              : `<span class="bg2-inset-box" style="font-size:11.5px;padding:3px 10px;color:var(--bg2-text-carved-muted);">${escapeHtml(t("modes.statusNotInstalled"))}</span>`;
+      const statusBadge = buildModeStatusBadgeHtml(summary, isSwitchingThis);
 
       let actionBtns = "";
       if (isInstalled) {
@@ -179,10 +246,10 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
       }
 
       return `
-        <div class="bg2-stone-panel bg2-models-row">
+        <div class="bg2-stone-panel bg2-models-row" data-mode-row="${summary.mode}">
           <div style="font-size:17px;font-weight:700;text-shadow:1.5px 2px 2px #000;">${escapeHtml(t(`common.modeNames.${summary.mode}`))}</div>
           <div class="bg2-timecode bg2-inset-box" style="justify-self:start;font-size:12.5px;">${escapeHtml(sizeLabel)}</div>
-          <div>${statusBadge}</div>
+          <div data-mode-status="${summary.mode}">${statusBadge}</div>
           <div style="justify-self:end;">${actionBtns}</div>
         </div>
       `;
@@ -242,6 +309,8 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
       if (btn.disabled) return;
       const mode = btn.dataset.activateMode as ModeId | undefined;
       if (!mode) return;
+      const summary = props.modes.find((m) => m.mode === mode);
+      if (!summary || summary.status !== "installed" || summary.is_active) return;
       props.coordinator.stopAll();
       props.onActivateMode(mode);
     });

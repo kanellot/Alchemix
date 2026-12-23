@@ -38,7 +38,7 @@ import {
 import { renderErrorModal } from "./ui/ErrorModal";
 import { renderExtractTaskModal } from "./ui/ExtractTaskModal";
 import { type MainWorkspaceHandle, type ResultViewData, createMainWorkspace } from "./ui/MainWorkspace";
-import { renderModeManagerView } from "./ui/ModeManagerView";
+import { renderModeManagerView, updateModeSwitchingState } from "./ui/ModeManagerView";
 import { renderOnboardingWizard } from "./ui/OnboardingWizard";
 import { renderSettingsModal } from "./ui/SettingsModal";
 import { type TaskProgressModalHandle, createTaskProgressModal } from "./ui/TaskProgressModal";
@@ -64,6 +64,7 @@ interface AppState {
   originalAudio: AudioRecord | null;
   result: ResultViewData | null;
   zeroModesBanner: boolean;
+  switchingMode: ModeId | null;
   isWindowMaximized: boolean;
   modal: ActiveModal;
 }
@@ -80,6 +81,7 @@ const state: AppState = {
   originalAudio: null,
   result: null,
   zeroModesBanner: false,
+  switchingMode: null,
   isWindowMaximized: false,
   modal: { kind: "none" },
 };
@@ -412,12 +414,36 @@ async function startModeDownload(
 }
 
 async function handleActivateMode(mode: ModeId): Promise<void> {
+  if (state.switchingMode !== null) return;
+  const targetSummary = state.modes.find((m) => m.mode === mode);
+  if (!targetSummary || targetSummary.status !== "installed" || targetSummary.is_active) return;
+
   coordinator.stopAll();
+  state.switchingMode = mode;
+  updateModeSwitchingState(viewContainer, state.switchingMode, state.modes);
+
   try {
-    await api.activateMode(mode);
-    await refreshBackendState();
+    const resp = await api.activateMode(mode);
+    const nextActive = (resp.active_mode as ModeId | null | undefined) ?? mode;
+    const nextInstalled = Array.isArray(resp.installed_modes)
+      ? (resp.installed_modes as ModeId[])
+      : (state.config?.installed_modes ?? []);
+    if (state.config) {
+      state.config = {
+        ...state.config,
+        active_mode: nextActive,
+        installed_modes: nextInstalled,
+      };
+    }
+    state.modes = state.modes.map((m) => ({
+      ...m,
+      is_active: m.mode === nextActive && m.status === "installed",
+    }));
+    state.switchingMode = null;
     renderView();
   } catch (err) {
+    state.switchingMode = null;
+    updateModeSwitchingState(viewContainer, null, state.modes);
     const payload = toApiErrorPayload(err);
     showError(payload, payload.error_code === "ERR_MODE_INCOMPLETE" ? { repairMode: mode } : undefined);
   }
@@ -680,6 +706,7 @@ function renderView(): void {
         modes: state.modes,
         activeBackend: config.active_backend,
         showZeroModesBanner: state.zeroModesBanner || !hasAnyInstalledMode(),
+        switchingMode: state.switchingMode,
         onBack: () => {
           navigate("workspace");
         },
