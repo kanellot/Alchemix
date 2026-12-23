@@ -170,6 +170,94 @@ input:focus-visible,
 }
 
 /* ==========================================================================
+   Frameless Window Resize Handles (E15.2 — active only when restored)
+   ========================================================================== */
+.bg2-resize-handles {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+}
+
+.bg2-resize-handles:not(.is-active) {
+  display: none;
+}
+
+.bg2-resize-handle {
+  position: fixed;
+  pointer-events: none;
+}
+
+.bg2-resize-handles.is-active .bg2-resize-handle {
+  pointer-events: auto;
+}
+
+.bg2-resize-top {
+  top: 0;
+  left: 10px;
+  right: 10px;
+  height: 5px;
+  cursor: ns-resize;
+}
+
+.bg2-resize-bottom {
+  bottom: 0;
+  left: 10px;
+  right: 10px;
+  height: 5px;
+  cursor: ns-resize;
+}
+
+.bg2-resize-left {
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 5px;
+  cursor: ew-resize;
+}
+
+.bg2-resize-right {
+  top: 10px;
+  bottom: 10px;
+  right: 0;
+  width: 5px;
+  cursor: ew-resize;
+}
+
+.bg2-resize-top-left,
+.bg2-resize-top-right,
+.bg2-resize-bottom-left,
+.bg2-resize-bottom-right {
+  width: 10px;
+  height: 10px;
+  z-index: 61;
+}
+
+.bg2-resize-top-left {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.bg2-resize-top-right {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.bg2-resize-bottom-left {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.bg2-resize-bottom-right {
+  bottom: 0;
+  right: 0;
+  cursor: nwse-resize;
+}
+
+/* ==========================================================================
    Chiseled Stone Typography (Gold vs. Silver)
    ========================================================================== */
 .bg2-engraved-label {

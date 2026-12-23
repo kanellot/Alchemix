@@ -54,6 +54,7 @@ import {
 import { renderSettingsModal } from "./ui/SettingsModal";
 import { type TaskProgressModalHandle, createTaskProgressModal } from "./ui/TaskProgressModal";
 import { renderTopBar, updateTopBarMaximizeButton } from "./ui/TopBar";
+import { createWindowResizeHandles } from "./ui/WindowResizeHandles";
 
 type Route = "workspace" | "modes" | "onboarding";
 
@@ -108,7 +109,15 @@ const viewContainer = document.createElement("div");
 viewContainer.className = "bg2-view-root";
 const modalContainer = document.createElement("div");
 modalContainer.className = "bg2-modal-layer";
-appRoot.append(viewContainer, modalContainer);
+const resizeHandles = createWindowResizeHandles({
+  onResizeStart: (edge) => {
+    if (!state.nativeDrag || state.isWindowMaximized) return;
+    void api.startWindowResize(edge).catch(() => {
+      // Ignore when running outside pywebview.
+    });
+  },
+});
+appRoot.append(viewContainer, modalContainer, resizeHandles.element);
 
 injectGlobalSVGDefs();
 stoneWebGL.mountShell(appRoot);
@@ -624,6 +633,10 @@ function replayPendingWsEvents(): void {
   }
 }
 
+function syncResizeHandlesState(): void {
+  resizeHandles.setActive(!state.isWindowMaximized && state.nativeDrag);
+}
+
 function syncMaximizeButtonInPlace(): void {
   const header = viewContainer.querySelector<HTMLElement>(".bg2-topbar");
   updateTopBarMaximizeButton(header, state.isWindowMaximized);
@@ -642,6 +655,7 @@ function handleToggleMaximizeWindow(): void {
       if (res.ok) {
         state.isWindowMaximized = res.is_maximized;
         syncMaximizeButtonInPlace();
+        syncResizeHandlesState();
       }
     })
     .catch(() => {
@@ -972,6 +986,7 @@ window.addEventListener("resize", () => {
         if (state.isWindowMaximized !== res.is_maximized) {
           state.isWindowMaximized = res.is_maximized;
           syncMaximizeButtonInPlace();
+          syncResizeHandlesState();
         }
       })
       .catch(() => {
@@ -1001,6 +1016,7 @@ async function bootstrap(): Promise<void> {
     state.modes = catalog.modes;
     state.isWindowMaximized = windowState.is_maximized;
     state.nativeDrag = Boolean(windowState.native_drag);
+    syncResizeHandlesState();
     setLanguage(normalizeLanguage(config.language ?? DEFAULT_LANGUAGE));
     coordinator.setVolume(config.ui_preferences.volume);
 
