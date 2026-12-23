@@ -438,29 +438,41 @@ function buildResultPanelHtml(result: ResultViewData, volPct: number): string {
     isSingle && firstTrack ? firstTrack.file_path.split(/[\\/]/).pop() ?? firstTrack.file_path : "";
   const resultBadge = (firstTrack ? getFormatBadge(firstTrack) : "") || t("workspace.wav24Badge");
 
-  const tracksHtml = isSingle
-    ? `<div class="bg2-stone-recessed bg2-wave-well" data-result-wave="0"></div>`
-    : `
-      <div class="bg2-stem-list ${result.tracks.length >= 6 ? "is-scrollable" : ""}">
-        ${result.tracks
-          .map((track, idx) => {
-            const label = resolveStemLabel(track.stem);
-            return `
-              <div class="bg2-stem-row">
-                <div class="bg2-stem-controls">
-                  <span class="bg2-stem-name">${escapeHtml(label)}</span>
-                  <div class="bg2-stem-btns">
-                    <button class="bg2-btn bg2-btn-mini bg2-stem-btn-solo" type="button" data-solo="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.soloTitle"))}">${escapeHtml(t("player.solo"))}</button>
-                    <button class="bg2-btn bg2-btn-mini bg2-stem-btn-mute" type="button" data-mute="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.muteTitle"))}">${escapeHtml(t("player.mute"))}</button>
-                  </div>
-                </div>
-                <div class="bg2-stone-recessed bg2-stem-wave-well" data-result-wave="${idx}"></div>
+  let tracksHtml: string;
+  if (isSingle) {
+    tracksHtml = `<div class="bg2-stone-recessed bg2-wave-well" data-result-wave="0"></div>`;
+  } else {
+    const rowsHtml = result.tracks
+      .map((track, idx) => {
+        const label = resolveStemLabel(track.stem);
+        return `
+          <div class="bg2-stem-row">
+            <div class="bg2-stem-controls">
+              <span class="bg2-stem-name">${escapeHtml(label)}</span>
+              <div class="bg2-stem-btns">
+                <button class="bg2-btn bg2-btn-mini bg2-stem-btn-solo" type="button" data-solo="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.soloTitle"))}">${escapeHtml(t("player.solo"))}</button>
+                <button class="bg2-btn bg2-btn-mini bg2-stem-btn-mute" type="button" data-mute="${escapeHtml(track.stem)}" title="${escapeHtml(t("player.muteTitle"))}">${escapeHtml(t("player.mute"))}</button>
               </div>
-            `;
-          })
-          .join("")}
-      </div>
-    `;
+            </div>
+            <div class="bg2-stone-recessed bg2-stem-wave-well" data-result-wave="${idx}"></div>
+          </div>
+        `;
+      })
+      .join("");
+
+    tracksHtml =
+      result.tracks.length >= 6
+        ? `
+          <div class="bg2-stone-recessed bg2-stem-scroll-frame">
+            <div class="bg2-stem-list is-scrollable">
+              <div class="bg2-stem-scroll-inner" data-stem-stone-surface>
+                ${rowsHtml}
+              </div>
+            </div>
+          </div>
+        `
+        : `<div class="bg2-stem-list">${rowsHtml}</div>`;
+  }
 
   return `
     <section class="bg2-stone-panel bg2-panel-pad">

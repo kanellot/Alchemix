@@ -6,8 +6,10 @@
  * Performance & GPU discipline:
  * - ZERO `requestAnimationFrame` idle loop — 0% GPU in idle.
  * - Renders 1 single frame on: mount, view/modal refresh, pointer down/up/leave/cancel
- *   on carved stone buttons, internal container scroll (coalesced rAF + scissor clip),
- *   debounced window/ResizeObserver resize, and font load.
+ *   on carved stone buttons, debounced window/ResizeObserver resize, and font load.
+ * - Scrollable stem lists use a dedicated inner scoped stone surface
+ *   (`[data-stem-stone-surface]`) so the carved slab moves rigidly via browser
+ *   compositing with ZERO WebGL re-renders during scroll.
  * - Renders at `window.devicePixelRatio` (clamped to [1, 2] and GPU max texture size)
  *   so 720p, 1080p, 1440p, and 4K TV displays look razor-sharp with zero tiling.
  * - Automatic CSS fallback (`bg2-webgl-fallback`) when WebGL is unavailable.
@@ -278,7 +280,6 @@ function createStoneSurface(
   let trackedElements: HTMLElement[] = [];
   const elemState = new WeakMap<HTMLElement, ElemState>();
   const elemClipAncestors = new WeakMap<HTMLElement, HTMLElement[]>();
-  const scrollContainers = new Set<HTMLElement>();
   const boundCleanups: Array<() => void> = [];
 
   let rockFbo: FboTarget | null = null;
@@ -287,7 +288,6 @@ function createStoneSurface(
   let lastH = 0;
   let lastDpr = 0;
   let microtaskQueued = false;
-  let scrollRafId: number | null = null;
   let resizeTimer: number | null = null;
   let destroyed = false;
 
@@ -496,22 +496,18 @@ function createStoneSurface(
     }, RESIZE_DEBOUNCE_MS);
   };
 
-  const scheduleScrollRender = (): void => {
-    if (destroyed || scrollRafId !== null) return;
-    scrollRafId = window.requestAnimationFrame(() => {
-      scrollRafId = null;
-      renderNow();
-    });
-  };
+  const isScopedSurface = rootEl.hasAttribute("data-stem-stone-surface");
 
   const syncElements = (): void => {
     clearBindings();
-    scrollContainers.clear();
     trackedElements = Array.from(rootEl.querySelectorAll<HTMLElement>(TRACKED_SELECTOR)).filter(
       (el) => {
         if (el.closest(".bg2-modal-layer") && !isModal) return false;
         const closestModal = el.closest(".bg2-modal-slab");
-        return isModal ? closestModal === rootEl : !closestModal;
+        if (isModal) return closestModal === rootEl;
+        if (closestModal) return false;
+        const closestSub = el.closest("[data-stem-stone-surface]");
+        return isScopedSurface ? closestSub === rootEl : !closestSub;
       },
     );
 
@@ -522,9 +518,6 @@ function createStoneSurface(
       }
       const ancestors = getScrollableAncestors(el, rootEl);
       elemClipAncestors.set(el, ancestors);
-      for (const anc of ancestors) {
-        scrollContainers.add(anc);
-      }
       const elemType = getElemType(el);
       if (elemType === TYPE_BTN || elemType === TYPE_BTN_ORNATE || elemType === TYPE_MEDALLION) {
         const setPressed = (val: number): void => {
@@ -577,23 +570,10 @@ function createStoneSurface(
   };
   window.addEventListener("resize", onWindowResize);
 
-  const onScroll = (ev: Event): void => {
-    if (destroyed || scrollContainers.size === 0) return;
-    const target = ev.target;
-    if (!(target instanceof HTMLElement) || !scrollContainers.has(target)) return;
-    scheduleScrollRender();
-  };
-  rootEl.addEventListener("scroll", onScroll, { capture: true, passive: true });
-
   const destroy = (): void => {
     destroyed = true;
     clearBindings();
     window.removeEventListener("resize", onWindowResize);
-    rootEl.removeEventListener("scroll", onScroll, { capture: true });
-    if (scrollRafId !== null) {
-      window.cancelAnimationFrame(scrollRafId);
-      scrollRafId = null;
-    }
     if (resizeTimer !== null) {
       window.clearTimeout(resizeTimer);
       resizeTimer = null;
@@ -630,13 +610,17 @@ function createStoneSurface(
  * Falls back cleanly to CSS styling (`bg2-webgl-fallback`) if WebGL is unavailable.
  */
 export class StoneWebGLEngine {
+  private shellEl: HTMLElement | null = null;
   private mainSurface: StoneSurfaceHandle | null = null;
+  private stemSurfaces: StoneSurfaceHandle[] = [];
   private modalSurfaces: StoneSurfaceHandle[] = [];
   private fontsHooked = false;
   private isFallback = false;
 
   public mountShell(shellEl: HTMLElement): void {
+    this.disposeStemSurfaces();
     this.disposeMain();
+    this.shellEl = shellEl;
     const surface = createStoneSurface(shellEl, false, 0.0);
     if (!surface) {
       this.enableFallback();
@@ -656,7 +640,17 @@ export class StoneWebGLEngine {
 
   public syncMainView(): void {
     if (this.isFallback) return;
+    this.disposeStemSurfaces();
     this.mainSurface?.syncElements();
+    if (this.shellEl) {
+      const stemEls = this.shellEl.querySelectorAll<HTMLElement>("[data-stem-stone-surface]");
+      stemEls.forEach((el, idx) => {
+        const surface = createStoneSurface(el, false, 4.2 + idx * 1.7);
+        if (surface) {
+          this.stemSurfaces.push(surface);
+        }
+      });
+    }
   }
 
   public syncModals(modalLayerEl: HTMLElement): void {
@@ -674,6 +668,9 @@ export class StoneWebGLEngine {
   public requestRender(): void {
     if (this.isFallback) return;
     this.mainSurface?.requestRender();
+    for (const s of this.stemSurfaces) {
+      s.requestRender();
+    }
     for (const s of this.modalSurfaces) {
       s.requestRender();
     }
@@ -681,7 +678,9 @@ export class StoneWebGLEngine {
 
   public destroy(): void {
     this.disposeModals();
+    this.disposeStemSurfaces();
     this.disposeMain();
+    this.shellEl = null;
   }
 
   private enableFallback(): void {
@@ -694,6 +693,13 @@ export class StoneWebGLEngine {
       this.mainSurface.destroy();
       this.mainSurface = null;
     }
+  }
+
+  private disposeStemSurfaces(): void {
+    for (const s of this.stemSurfaces) {
+      s.destroy();
+    }
+    this.stemSurfaces = [];
   }
 
   private disposeModals(): void {
