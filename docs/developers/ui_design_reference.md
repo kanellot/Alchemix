@@ -1,12 +1,12 @@
 ---
 doc_id: DOC-DEV-UI
-version: "0.1.1"
+version: "0.1.2"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-18"
+last_updated: "2026-12-23"
 ---
 
-# Referencia Oficial de Diseño UI — Alchemix (v0.1.1)
+# Referencia Oficial de Diseño UI — Alchemix (v0.1.2)
 
 > **Propósito:** Fuente de verdad visual de **Alchemix** (estilo **RPG de finales de los 90** — piedra tallada, pergamino envejecido con tinta rojiza/sepia, jerarquía metálica Oro Luminoso vs. Plata Bruñida y barras de mármol veteado) para implementar el módulo de interfaz de usuario (`F1.5`: `FastAPI` + `pywebview` + Vite/TS + `wavesurfer.js` + assets precocinados vía `ADR-011`) sin ambigüedades.
 
@@ -30,9 +30,10 @@ last_updated: "2026-12-18"
    * **Modos no descargados bloqueados:** Los modos no descargados (con candado) **no se pueden seleccionar** en el pergamino hasta descargarlos desde `↓ DESCARGAR`.
    * **Sin opción «conservar vs. eliminar modo anterior»:** El usuario decide libremente qué instala y qué elimina en la tabla.
    * **Estados obligatorios:** *0 modos instalados* (banner de aviso al llegar redirigido desde el botón principal) y *Modo incompleto* (botón `REPARAR`).
-6. **Carpeta de guardado siempre visible + Scroll BG2 en Stems (6+ pistas):**
+6. **Carpeta de guardado siempre visible + Scroll tallado BG2 global (no solo Stems):**
    * La barra inferior de piedra hundida `Carpeta de guardado` **siempre muestra una ruta**: la ruta por defecto (`%USERPROFILE%\Music\Alchemix` / `~/Music/Alchemix`) o la configurada por el usuario cuando no hay resultados (`01a` y estado inicial sin canción cargada), y la subcarpeta concreta generada cuando hay resultado (`01b`/`01c`).
-   * En `01c` (Stems con 6 o más pistas), cuando las pistas no quepan en pantalla, el contenedor de resultados habilita **scroll vertical interno** con barra de desplazamiento e iconos estilizados con la misma estética de piedra tallada BG2.
+   * En `01c` (Stems con 6 o más pistas), cuando las pistas no quepan en pantalla, el contenedor de resultados habilita **scroll vertical interno**.
+   * **Scrollbar BG2 global (`M02`):** El estilo de barra de desplazamiento tallada BG2 (carril de piedra oscura, pulgar metálico biselado, `::-webkit-scrollbar-button` y `::-webkit-scrollbar-corner` ocultos/estilizados y compatibilidad en fallback `html.bg2-webgl-fallback`) se aplica **de forma global** a toda la interfaz (`html`/`body`, modales `.bg2-modal-backdrop`, `.bg2-stem-list.is-scrollable` y cualquier contenedor con scroll), evitando cualquier barra de scroll nativa de Windows.
 7. **Detención automática de audio (`AudioTransportCoordinator.stopAll()`):**
    * El audio solo puede sonar mientras el usuario permanece en la vista principal interactuando con controles de reproducción (*Play/Pausa*, *seek*, *volumen*, *Solo*, *Mute*).
    * Cualquier otra acción o cambio de pantalla/modal (pulsar el botón principal, abrir `03`, `05`, `06`, cargar nuevo archivo, iniciar tarea o abrir cualquier modal) **detiene inmediatamente la reproducción activa**.
@@ -45,6 +46,12 @@ last_updated: "2026-12-18"
 
 > **Adenda Fase 3 (`F3.1` — Evolución a SVG Vectorial Nativo + WebGL 3-Pass *Event-Driven*):**
 > En Fase 3 se sustituyen las 15 losetas raster estáticas (`stone_bg_tile.webp`, `*_9s.png`, `medallion_*.png`, `marble_*_tile.webp`) por **SVG vectorial nativo** (3 pergaminos rasgados `idx 0/1/2`, `#bg2-ink-bleed`, mármol rojo `04` y azul `08`, iconos a pluma) y un motor **WebGL 3-Pass *event-driven*** (piedra tallada 3D continua a `devicePixelRatio` nativo con **0 % GPU en reposo**, **0 mosaicos/*tiling***, **paridad 720p–4K** y fallback automático a CSS). El pipeline `scripts/bake_ui_assets.py` opera en modo `vector_svg_and_webgl` (iconos SVG + `bake_manifest.json` + `--check` `< 0.1 s` sin Playwright). Las reglas normativas funcionales 1–8 y el catálogo de 10 pantallas siguen plenamente vigentes.
+
+> **Adenda Ventana *Frameless* e Inicio Maximizado (`E07` — v0.1.2):**
+> * **Sin barra de título nativa:** La ventana de escritorio arranca con `frameless=True`, `easy_drag=False` y `maximized=True` (preservando `window_width`/`window_height` como tamaño restaurado al desmaximizar).
+> * **Controles integrados en `TopBar`:** A la derecha del selector **`CAT | ES | EN`** se ubican los 3 botones de ventana integrados con estética BG2 (**Minimizar**, **Maximizar/Restaurar** reflejando el estado real de la ventana y **Cerrar**), visibles en todas las rutas y con tooltips/etiquetas trilingües (`CAT | ES | EN`).
+> * **Arrastre y doble clic:** El espacio libre de `.bg2-topbar` actúa como región de arrastre (`pywebview-drag-region`) sin interceptar clics sobre los botones ni sobre `CAT | ES | EN`; el doble clic en ese espacio libre alterna maximizar/restaurar.
+> * **Scroll global BG2:** La barra de scroll tallada (carril oscuro `#0b1010` y pulgar metálico biselado BG2, sin botones/flechas ni esquinas nativas blancas) se aplica globalmente a toda la UI, incluyendo `html`/`body`, `.bg2-modal-backdrop`, `.bg2-stem-list.is-scrollable` y `html.bg2-webgl-fallback`.
 
 ---
 

@@ -1,14 +1,14 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.1"
+version: "0.1.2"
 spec_series: "0.1"
 implements_functional: "0.1.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-18"
+last_updated: "2026-12-23"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.1)
+# Especificación Técnica — Alchemix (v0.1.2)
 
 > **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.1`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
 
@@ -342,11 +342,17 @@ class HardwareProfile:
 
 **Responsabilidad:** Ofrecer una experiencia de escritorio nativa con la identidad visual oficial **Alchemix** (estilo RPG de finales de los 90, `DOC-DEV-UI v0.1.1`), guiada y trilingüe (**`CAT | ES | EN`**, Español por defecto), conectada de forma segura al backend local FastAPI.
 
-#### Seguridad y Ciclo de Vida de Ventana (`src/alchemix/app.py`, `src/alchemix/api/server.py`)
+#### Seguridad y Ciclo de Vida de Ventana (`src/alchemix/app.py`, `src/alchemix/api/server.py`, `src/alchemix/api/routes_system.py`)
 
 * FastAPI se inicia en `127.0.0.1` con puerto efímero (`port=0`) asignado por el SO.
 * En cada arranque se genera un token aleatorio criptográfico (`secrets.token_urlsafe(32)`) inyectado en el `pywebview` y requerido en toda petición `/api/v1/*` (`Header: X-Session-Token`) y `/ws/events?token=...`.
-* Al cerrar la ventana de `pywebview`, el proceso principal cancela limpiamente cualquier descarga o tarea activa (ejecutando la limpieza transaccional ADR-008) y detiene `uvicorn`.
+* **Ventana *frameless* e inicio maximizado (`M01`, `M03`):**
+  * `webview.create_window(...)` se crea con **`frameless=True`**, **`easy_drag=False`** y **`maximized=True`**, eliminando la barra de título nativa del SO (icono, título y botones de sistema de Windows) y abriendo la aplicación maximizada por defecto (respetando la barra de tareas / área de trabajo del SO).
+  * `width=config.ui_preferences.window_width` y `height=config.ui_preferences.window_height` (por defecto `1280×820`) se preservan como el **tamaño restaurado (desmaximizado)** de la ventana.
+  * Al usar `easy_drag=False`, el arrastre de ventana queda restringido exclusivamente a la región libre marcada con `pywebview-drag-region` en `TopBar`, evitando interferencias con botones, selectores de idioma y controles interactivos.
+  * El estado maximizado real (`is_maximized`) se rastrea en backend (inicializado a `True` cuando la ventana arranca maximizada y sincronizado ante transiciones maximizar/restaurar) para que el botón *Maximizar/Restaurar* de `TopBar` muestre siempre el icono y tooltip correctos.
+* **Cierre limpio desde la ventana o el botón Cerrar integrado:**
+  * Tanto el evento nativo de cierre de la ventana como el botón personalizado *Cerrar* (`POST /api/v1/system/window/close`) ejecutan el ciclo de vida limpio `_on_closed`: cancelan cualquier descarga o tarea activa (`state.cancel_all_operations()`, limpieza transaccional ADR-008) y detienen `uvicorn` (`server.should_exit = True`, seguido de `server_thread.join(timeout=2.0)`) sin dejar procesos huérfanos.
 
 #### Pipeline de Gráficos UI Precocinados (`ui_graphics/` + `scripts/bake_ui_assets.py`, ADR-011)
 
@@ -362,7 +368,11 @@ class HardwareProfile:
    * **Selección de Modo (sin checkboxes de tareas):** 3 pergaminos para **Ligero**, **Normal** y **Estudio**. Cada modo incluye automáticamente las **3 tareas** (**Acapella**, **Instrumental** y **Stems**) y muestra su tamaño en disco. Los modos fuera de capacidad del hardware aparecen **deshabilitados** con explicación contextual exacta de la memoria requerida vs. detectada.
    * **Confirmación y Descarga:** Botón *Confirmar e Instalar* que abre el diálogo modal de descarga **`08`** con **barra de progreso en mármol azul**, fases de descarga + verificación SHA-256 en pergamino y botón *Cancelar descarga* (0 residuos).
 2. **Vista Principal de Trabajo (`MainWorkspace` — `01a`, `01b`, `01c`):**
-   * **Cabecera:** Marca `Alchemix` + caldero humeante, indicador visible del **Modo Activo** (o aviso *«Sin modo instalado»* cuando `active_mode == null`), acceso a **Gestión de Modos**, **Ajustes** (`06`) y selector de **Idioma (`CAT | ES | EN`)**.
+   * **Cabecera (`TopBar`):**
+     * Izquierda: Marca `Alchemix` + caldero humeante e indicador visible del **Modo Activo** (o aviso *«Sin modo instalado»* cuando `active_mode == null`).
+     * Derecha: acceso a **Gestión de Modos**, **Ajustes** (`06`), selector de **Idioma (`CAT | ES | EN`)** y, **a su derecha**, los **3 controles de ventana integrados en estética BG2** (**Minimizar**, **Maximizar/Restaurar** reflejando el estado real `is_maximized` y **Cerrar**) con iconos SVG y tooltips/etiquetas accesibles trilingües (`CAT | ES | EN`). Estos controles permanecen visibles en todas las rutas (`onboarding`, `modes`, `workspace`).
+     * **Zona de arrastre y doble clic:** El espacio libre de `.bg2-topbar` actúa como **`pywebview-drag-region`** sin interceptar clics sobre los controles interactivos (marca clicable, insignia de modo, navegación, `CAT | ES | EN` ni botones de ventana); hacer doble clic en esa área libre alterna *maximizar/restaurar*.
+   * **Scrollbar tallado BG2 global (`M02`):** El estilo de barra de desplazamiento tallada BG2 (carril de piedra oscura, pulgar metálico biselado, `::-webkit-scrollbar-button` y `::-webkit-scrollbar-corner` integrados/ocultos, soporte estándar `scrollbar-width`/`scrollbar-color` y compatibilidad bajo `html.bg2-webgl-fallback`) se aplica **globalmente** a toda la interfaz (`html`/`body`, `.bg2-modal-backdrop`, `.bg2-stem-list.is-scrollable` y cualquier contenedor con scroll), sin limitarse únicamente a la lista de stems.
    * **Zona de Carga y Reproductor Original:** Área *Drag & Drop* + botón selector de archivos nativo (`pywebview` dialog, filtro `WAV`/`FLAC`/`MP3`). Al cargar, muestra la forma de onda y controles completos.
    * **Botón Principal de Acción centrado (`✦ FOT-LI` | `✦ DALE VA` | `✦ JUST DO IT`):**
      * **Detención de audio:** Pulsarlo invoca inmediatamente `AudioTransportCoordinator.stopAll()`.
@@ -388,6 +398,10 @@ class HardwareProfile:
 | `PATCH /api/v1/system/config` | Actualiza idioma (`cat`/`es`/`en`), `output_dir` o preferencias (escritura atómica). | `{ language?, output_dir? }` → `200 OK` |
 | `POST /api/v1/system/select-folder` | Abre diálogo nativo del SO vía `pywebview` para elegir `output_dir`. | `{ path: string \| null }` |
 | `POST /api/v1/system/open-folder` | Abre en el explorador del SO la carpeta de resultados indicada. | `{ path: string }` → `204 No Content` |
+| `GET /api/v1/system/window/state` | Devuelve el estado actual de la ventana nativa (para sincronizar icono y tooltip de *Maximizar/Restaurar* al iniciar y tras cambios). | `{ is_maximized: boolean }` *(devuelve `false` si no hay ventana nativa)* |
+| `POST /api/v1/system/window/minimize` | Minimiza la ventana nativa `pywebview` (requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
+| `POST /api/v1/system/window/toggle-maximize` | Alterna entre maximizar y restaurar la ventana nativa (respetando `window_width`/`window_height` al restaurar; requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
+| `POST /api/v1/system/window/close` | Cancela operaciones activas y solicita cierre limpio de la ventana (`_on_closed`: detiene `uvicorn` sin procesos huérfanos; requiere `X-Session-Token`). | `{ ok: boolean }` |
 | `GET /api/v1/models/catalog` | Catálogo completo por modo con estado de integridad (`installed` / `incomplete` / `not_installed`), desglose de modelos por tarea, tamaño por modo y requisitos de memoria. | `{ manifest_version, modes, models }` |
 | `POST /api/v1/models/plan` | Calcula descarga y espacio necesario para las 3 tareas de `mode` antes de confirmar. | Req: `{ mode }` → `{ mode, assets_to_download, total_bytes, disk_free_bytes, sufficient_space }` |
 | `POST /api/v1/models/download` | Inicia descarga transaccional atómica de todos los assets de `mode` en `<models_dir>/<mode>/` sin modificar otros modos. | Req: `{ mode }` → `{ download_id }` |
@@ -519,10 +533,11 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
 }
 ```
 
-> **Invariantes de `language`, `active_mode` e `installed_modes`:**
+> **Invariantes de `language`, `active_mode`, `installed_modes` y `ui_preferences`:**
 > * `language`: `"cat" | "es" | "en"`. El valor por defecto en el primer arranque es `"es"` (Español), y el orden visual de selección es siempre **`CAT | ES | EN`**.
 > * `installed_modes`: lista de modos instalados (`ModeId[]`); **puede ser `[]`** si el usuario elimina todos los modos instalados.
 > * `active_mode`: `"light" | "normal" | "studio" | null`. Es **`null`** exclusivamente cuando `installed_modes` está vacío (`[]`). Si se elimina el modo activo y quedan otros modos instalados, el backend reasigna automáticamente `active_mode` al primer modo disponible en `installed_modes`.
+> * `ui_preferences.window_width` / `window_height`: definen el tamaño **restaurado (desmaximizado)** de la ventana (`1280×820` por defecto). La aplicación arranca siempre **maximizada por defecto** (`maximized=True`) sin requerir nuevos campos en `config.json`.
 
 ### 4.3. Esquema Completo de `manifests/models_manifest.json`
 
