@@ -74,6 +74,7 @@ class TestWindowControlsApi(unittest.TestCase):
                 ("GET", "/api/v1/system/window/state"),
                 ("POST", "/api/v1/system/window/minimize"),
                 ("POST", "/api/v1/system/window/toggle-maximize"),
+                ("POST", "/api/v1/system/window/start-drag"),
                 ("POST", "/api/v1/system/window/close"),
             )
             for method, path in endpoints:
@@ -91,7 +92,7 @@ class TestWindowControlsApi(unittest.TestCase):
 
             self.assertEqual(
                 client.get("/api/v1/system/window/state", headers=headers).json(),
-                {"is_maximized": False},
+                {"is_maximized": False, "native_drag": False},
             )
             self.assertEqual(
                 client.post("/api/v1/system/window/minimize", headers=headers).json(),
@@ -116,7 +117,7 @@ class TestWindowControlsApi(unittest.TestCase):
             # GET /state reflects True
             resp = client.get("/api/v1/system/window/state", headers=headers)
             self.assertEqual(resp.status_code, 200)
-            self.assertEqual(resp.json(), {"is_maximized": True})
+            self.assertEqual(resp.json(), {"is_maximized": True, "native_drag": False})
 
             # POST /minimize calls window.minimize() and leaves is_maximized unchanged
             resp = client.post("/api/v1/system/window/minimize", headers=headers)
@@ -135,7 +136,7 @@ class TestWindowControlsApi(unittest.TestCase):
 
             # GET /state reflects False
             resp = client.get("/api/v1/system/window/state", headers=headers)
-            self.assertEqual(resp.json(), {"is_maximized": False})
+            self.assertEqual(resp.json(), {"is_maximized": False, "native_drag": False})
 
             # POST /minimize while restored leaves is_maximized False
             resp = client.post("/api/v1/system/window/minimize", headers=headers)
@@ -218,10 +219,12 @@ class TestWindowControlsAndScrollbarContracts(unittest.TestCase):
         app_py = (ROOT / "src" / "alchemix" / "app.py").read_text(encoding="utf-8")
         self.assertIn("frameless=True", app_py)
         self.assertIn("easy_drag=False", app_py)
-        self.assertIn("maximized=True", app_py)
+        self.assertIn("maximized=not native_drag", app_py)
         self.assertIn("state.is_maximized = True", app_py)
+        self.assertIn('getattr(window.events, "shown", None)', app_py)
         self.assertIn('getattr(window.events, "maximized", None)', app_py)
         self.assertIn('getattr(window.events, "restored", None)', app_py)
+        self.assertIn("shown_event += _on_shown", app_py)
         self.assertIn("maximized_event += _on_maximized", app_py)
         self.assertIn("restored_event += _on_restored", app_py)
 
@@ -231,8 +234,11 @@ class TestWindowControlsAndScrollbarContracts(unittest.TestCase):
         # Exports updateTopBarMaximizeButton
         self.assertIn("export function updateTopBarMaximizeButton(", topbar_ts)
 
-        # Drag region is a separate element from interactive controls
-        self.assertIn('class="bg2-topbar-drag pywebview-drag-region"', topbar_ts)
+        # Drag region is a separate element from interactive controls and omits pywebview-drag-region when nativeDrag
+        self.assertIn(
+            'class="bg2-topbar-drag${props.nativeDrag ? "" : " pywebview-drag-region"}"',
+            topbar_ts,
+        )
 
         # Window controls are rendered outside navHtml (visible on all routes)
         nav_match = re.search(r"const navHtml\s*=\s*props\.showNavButtons\s*\?.*?:\s*\"\";", topbar_ts, re.S)
@@ -242,6 +248,10 @@ class TestWindowControlsAndScrollbarContracts(unittest.TestCase):
         self.assertIn('data-window-action="minimize"', topbar_ts)
         self.assertIn('data-window-action="toggle-maximize"', topbar_ts)
         self.assertIn('data-window-action="close"', topbar_ts)
+        self.assertEqual(
+            topbar_ts.count('class="bg2-btn bg2-btn-mini bg2-gold-btn bg2-win-btn'),
+            3,
+        )
 
         # Double-click handler guards interactive elements
         dblclick_match = re.search(r'header\.addEventListener\("dblclick".*?\}\);', topbar_ts, re.S)
@@ -265,6 +275,7 @@ class TestWindowControlsAndScrollbarContracts(unittest.TestCase):
         client_ts = (ROOT / "frontend" / "src" / "api" / "client.ts").read_text(encoding="utf-8")
         for fn, path in (
             ("getWindowState", "/api/v1/system/window/state"),
+            ("startWindowDrag", "/api/v1/system/window/start-drag"),
             ("minimizeWindow", "/api/v1/system/window/minimize"),
             ("toggleMaximizeWindow", "/api/v1/system/window/toggle-maximize"),
             ("closeWindow", "/api/v1/system/window/close"),
@@ -308,10 +319,13 @@ class TestWindowControlsAndScrollbarContracts(unittest.TestCase):
             self.assertNotIn("scrollbar-color", block)
         self.assertNotIn(".bg2-stem-list.is-scrollable::-webkit-scrollbar", css)
 
-        # .bg2-win-btn does not mutate padding on :active
+        # .bg2-win-btn does not mutate padding on :active (inherits WebGL stone button behavior)
         win_active_matches = re.findall(r"\.bg2-win-btn[^{]*:active[^{]*\{[^}]*\}", css)
-        self.assertTrue(win_active_matches, "Expected .bg2-win-btn:active rule")
         for block in win_active_matches:
+            self.assertNotIn("padding", block)
+        btn_active_matches = re.findall(r"\.bg2-btn(?:\.is-pressing|:active)[^{]*\{[^}]*\}", css)
+        self.assertTrue(btn_active_matches, "Expected .bg2-btn:active / .is-pressing rule")
+        for block in btn_active_matches:
             self.assertNotIn("padding", block)
 
 
