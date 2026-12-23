@@ -19,12 +19,15 @@ export interface TopBarProps {
   showNavButtons: boolean;
   activeRoute: "workspace" | "modes" | "onboarding";
   isWindowMaximized?: boolean;
+  isWindowMaximizedGetter?: () => boolean;
+  nativeDrag?: boolean;
   onOpenHome?: () => void;
   onOpenModes: () => void;
   onOpenSettings: () => void;
   onSelectLanguage: (lang: LanguageCode) => void;
   onMinimizeWindow?: () => void;
   onToggleMaximizeWindow?: () => void;
+  onStartWindowDrag?: () => void;
   onCloseWindow?: () => void;
 }
 
@@ -80,7 +83,7 @@ export function renderTopBar(props: TopBarProps): HTMLElement {
       </div>
       ${modeBadgeHtml}
     </div>
-    <div class="bg2-topbar-drag pywebview-drag-region" aria-hidden="true"></div>
+    <div class="bg2-topbar-drag${props.nativeDrag ? "" : " pywebview-drag-region"}" aria-hidden="true"></div>
     <div class="bg2-topbar-right">
       ${navHtml}
       <div class="bg2-segmented" role="group" aria-label="${escapeHtml(t("common.languageLabel"))}">
@@ -100,17 +103,43 @@ export function renderTopBar(props: TopBarProps): HTMLElement {
     </div>
   `;
 
-  header.addEventListener("dblclick", (ev) => {
-    const target = ev.target as HTMLElement | null;
-    if (
-      target?.closest(
-        "button, a, [data-nav], [data-lang], [data-window-action], .bg2-segmented, .bg2-window-controls",
-      )
-    ) {
-      return;
-    }
-    props.onToggleMaximizeWindow?.();
-  });
+  if (props.nativeDrag) {
+    header.addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0) return;
+      const target = ev.target as HTMLElement | null;
+      if (
+        target?.closest(
+          "button, a, [data-nav], [data-lang], [data-window-action], .bg2-segmented, .bg2-window-controls, .bg2-plaque-stone.is-clickable, .bg2-inset-box.is-clickable",
+        )
+      ) {
+        return;
+      }
+      if (ev.detail >= 2) {
+        ev.preventDefault();
+        props.onToggleMaximizeWindow?.();
+        return;
+      }
+      const currentlyMaximized = props.isWindowMaximizedGetter
+        ? props.isWindowMaximizedGetter()
+        : Boolean(props.isWindowMaximized);
+      if (ev.detail === 1 && !currentlyMaximized) {
+        ev.preventDefault();
+        props.onStartWindowDrag?.();
+      }
+    });
+  } else {
+    header.addEventListener("dblclick", (ev) => {
+      const target = ev.target as HTMLElement | null;
+      if (
+        target?.closest(
+          "button, a, [data-nav], [data-lang], [data-window-action], .bg2-segmented, .bg2-window-controls",
+        )
+      ) {
+        return;
+      }
+      props.onToggleMaximizeWindow?.();
+    });
+  }
 
   header.querySelector<HTMLElement>('[data-nav="home"]')?.addEventListener("click", () => {
     if (props.onOpenHome) {

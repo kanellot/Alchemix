@@ -286,8 +286,17 @@ export const api = {
     });
   },
 
-  getWindowState(): Promise<{ is_maximized: boolean }> {
-    return request<{ is_maximized: boolean }>("/api/v1/system/window/state");
+  getWindowState(): Promise<{ is_maximized: boolean; native_drag?: boolean }> {
+    return request<{ is_maximized: boolean; native_drag?: boolean }>(
+      "/api/v1/system/window/state",
+    );
+  },
+
+  startWindowDrag(): Promise<{ ok: boolean; supported: boolean }> {
+    return request<{ ok: boolean; supported: boolean }>(
+      "/api/v1/system/window/start-drag",
+      { method: "POST" },
+    );
   },
 
   minimizeWindow(): Promise<{ ok: boolean; is_maximized: boolean }> {

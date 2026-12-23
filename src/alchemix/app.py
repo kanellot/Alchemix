@@ -12,6 +12,14 @@ from alchemix.api.server import AppState, create_app
 from alchemix.core.config import ConfigManager, get_models_dir
 from alchemix.core.jobs import cleanup_tmp_jobs
 from alchemix.installer.downloader import cleanup_part_files
+from alchemix.window_bounds import (
+    apply_maximized_bounds,
+    compute_centered_bounds,
+    get_monitor_work_area,
+    get_window_dpi_scale,
+    get_window_hwnd,
+    is_windows,
+)
 
 HOST = "127.0.0.1"
 WINDOW_TITLE = "Alchemix"
@@ -70,6 +78,7 @@ def main() -> None:
     base_url = dev_url.rstrip("/") if dev_url else f"http://{HOST}:{port}"
     target_url = f"{base_url}?token={state.session_token}"
 
+    native_drag = is_windows()
     window = webview.create_window(
         WINDOW_TITLE,
         url=target_url,
@@ -77,10 +86,27 @@ def main() -> None:
         height=config.ui_preferences.window_height,
         frameless=True,
         easy_drag=False,
-        maximized=True,
+        maximized=not native_drag,
     )
     state.window = window
     state.is_maximized = True
+    state.use_native_drag = native_drag
+    state.restore_width = config.ui_preferences.window_width
+    state.restore_height = config.ui_preferences.window_height
+
+    def _on_shown() -> None:
+        if not native_drag:
+            return
+        hwnd = get_window_hwnd(window)
+        if hwnd is not None:
+            work_area = get_monitor_work_area(hwnd)
+            if work_area is not None:
+                scale = get_window_dpi_scale(hwnd)
+                target_w = max(1, round(state.restore_width * scale))
+                target_h = max(1, round(state.restore_height * scale))
+                state.restore_bounds = compute_centered_bounds(*work_area, target_w, target_h)
+        apply_maximized_bounds(window)
+        state.is_maximized = True
 
     def _on_maximized() -> None:
         state.is_maximized = True
@@ -92,12 +118,16 @@ def main() -> None:
         state.cancel_all_operations()
         server.should_exit = True
 
-    maximized_event = getattr(window.events, "maximized", None)
-    if maximized_event is not None:
-        maximized_event += _on_maximized
-    restored_event = getattr(window.events, "restored", None)
-    if restored_event is not None:
-        restored_event += _on_restored
+    shown_event = getattr(window.events, "shown", None)
+    if shown_event is not None:
+        shown_event += _on_shown
+    if not native_drag:
+        maximized_event = getattr(window.events, "maximized", None)
+        if maximized_event is not None:
+            maximized_event += _on_maximized
+        restored_event = getattr(window.events, "restored", None)
+        if restored_event is not None:
+            restored_event += _on_restored
     window.events.closed += _on_closed
     webview.start(debug=bool(dev_url))
 

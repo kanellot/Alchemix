@@ -50,6 +50,10 @@ class AppState:
     frontend_dist: Path = field(default_factory=lambda: DEFAULT_FRONTEND_DIST)
     window: Any = None
     is_maximized: bool = False
+    restore_bounds: tuple[int, int, int, int] | None = None
+    restore_width: int = 1280
+    restore_height: int = 820
+    use_native_drag: bool = False
     _mode_manager: ModeManager | None = field(default=None, init=False, repr=False)
     _job_manager: JobManager | None = field(default=None, init=False, repr=False)
     _downloads_lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)

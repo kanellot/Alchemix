@@ -77,6 +77,7 @@ interface AppState {
   zeroModesBanner: boolean;
   switchingMode: ModeId | null;
   isWindowMaximized: boolean;
+  nativeDrag: boolean;
   modal: ActiveModal;
 }
 
@@ -94,6 +95,7 @@ const state: AppState = {
   zeroModesBanner: false,
   switchingMode: null,
   isWindowMaximized: false,
+  nativeDrag: false,
   modal: { kind: "none" },
 };
 
@@ -647,6 +649,13 @@ function handleToggleMaximizeWindow(): void {
     });
 }
 
+function handleStartWindowDrag(): void {
+  if (!state.nativeDrag || state.isWindowMaximized) return;
+  void api.startWindowDrag().catch(() => {
+    // Ignore when running outside pywebview.
+  });
+}
+
 function handleCloseWindow(): void {
   coordinator.stopAll();
   void api.closeWindow().catch(() => {
@@ -678,6 +687,8 @@ function renderView(): void {
     showNavButtons: state.route !== "onboarding",
     activeRoute: state.route,
     isWindowMaximized: state.isWindowMaximized,
+    isWindowMaximizedGetter: () => state.isWindowMaximized,
+    nativeDrag: state.nativeDrag,
     onOpenHome:
       state.route === "modes"
         ? () => {
@@ -695,6 +706,7 @@ function renderView(): void {
     },
     onMinimizeWindow: handleMinimizeWindow,
     onToggleMaximizeWindow: handleToggleMaximizeWindow,
+    onStartWindowDrag: handleStartWindowDrag,
     onCloseWindow: handleCloseWindow,
   });
   viewContainer.appendChild(topBar);
@@ -982,12 +994,13 @@ async function bootstrap(): Promise<void> {
       api.getConfig(),
       api.getHardware(),
       api.getCatalog(),
-      api.getWindowState().catch(() => ({ is_maximized: false })),
+      api.getWindowState().catch(() => ({ is_maximized: false, native_drag: false })),
     ]);
     state.config = config;
     state.hardware = hardware;
     state.modes = catalog.modes;
     state.isWindowMaximized = windowState.is_maximized;
+    state.nativeDrag = Boolean(windowState.native_drag);
     setLanguage(normalizeLanguage(config.language ?? DEFAULT_LANGUAGE));
     coordinator.setVolume(config.ui_preferences.volume);
 

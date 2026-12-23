@@ -14,6 +14,13 @@ from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
 from alchemix.api.server import AppState
+from alchemix.window_bounds import (
+    apply_maximized_bounds,
+    apply_restored_bounds,
+    get_window_hwnd,
+    get_window_rect,
+    start_native_drag,
+)
 
 
 class ConfigPatch(BaseModel):
@@ -139,8 +146,11 @@ def build_system_router(state: AppState) -> APIRouter:
     @router.get("/window/state")
     async def get_window_state() -> dict[str, bool]:
         if state.window is None:
-            return {"is_maximized": False}
-        return {"is_maximized": bool(state.is_maximized)}
+            return {"is_maximized": False, "native_drag": bool(state.use_native_drag)}
+        return {
+            "is_maximized": bool(state.is_maximized),
+            "native_drag": bool(state.use_native_drag),
+        }
 
     @router.post("/window/minimize")
     async def minimize_window() -> dict[str, bool]:
@@ -159,6 +169,27 @@ def build_system_router(state: AppState) -> APIRouter:
         if window is None:
             return {"ok": False, "is_maximized": False}
         try:
+            if state.use_native_drag:
+                if state.is_maximized:
+                    ok = apply_restored_bounds(
+                        window,
+                        state.restore_bounds,
+                        state.restore_width,
+                        state.restore_height,
+                    )
+                    if ok:
+                        state.is_maximized = False
+                    return {"ok": bool(ok), "is_maximized": bool(state.is_maximized)}
+                hwnd = get_window_hwnd(window)
+                if hwnd is not None:
+                    current_rect = get_window_rect(hwnd)
+                    if current_rect is not None:
+                        state.restore_bounds = current_rect
+                bounds = apply_maximized_bounds(window)
+                if bounds is not None:
+                    state.is_maximized = True
+                return {"ok": bounds is not None, "is_maximized": bool(state.is_maximized)}
+
             if state.is_maximized:
                 window.restore()
                 state.is_maximized = False
@@ -168,6 +199,19 @@ def build_system_router(state: AppState) -> APIRouter:
             return {"ok": True, "is_maximized": bool(state.is_maximized)}
         except Exception:
             return {"ok": False, "is_maximized": bool(state.is_maximized)}
+
+    @router.post("/window/start-drag")
+    async def start_drag_window() -> dict[str, bool]:
+        window = state.window
+        if window is None or state.is_maximized:
+            return {"ok": False, "supported": bool(state.use_native_drag)}
+        if not state.use_native_drag:
+            return {"ok": False, "supported": False}
+        try:
+            ok = start_native_drag(window)
+            return {"ok": bool(ok), "supported": True}
+        except Exception:
+            return {"ok": False, "supported": True}
 
     @router.post("/window/close")
     async def close_window() -> dict[str, bool]:
