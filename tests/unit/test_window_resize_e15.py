@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import re
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -23,6 +24,7 @@ RESIZE_HANDLES_TS = REPO_ROOT / "frontend" / "src" / "ui" / "WindowResizeHandles
 THEME_CSS = REPO_ROOT / "frontend" / "src" / "styles" / "theme-bg2.css"
 MAIN_TS = REPO_ROOT / "frontend" / "src" / "main.ts"
 CLIENT_TS = REPO_ROOT / "frontend" / "src" / "api" / "client.ts"
+TOPBAR_TS = REPO_ROOT / "frontend" / "src" / "ui" / "TopBar.ts"
 
 
 def _make_fake_window(hwnd: int = 12345, *, invoke_required: bool = False, invoke=None):
@@ -138,6 +140,84 @@ def test_start_native_drag_delegates_with_htcaption() -> None:
     mock_post.assert_called_once_with(window, window_bounds.HTCAPTION)
 
 
+def test_set_window_min_size_non_windows_returns_false() -> None:
+    window = _make_fake_window()
+    with (
+        patch.object(window_bounds, "is_windows", return_value=False),
+        patch.object(window_bounds, "get_window_dpi_scale") as mock_dpi,
+    ):
+        assert window_bounds.set_window_min_size(window, 1120, 560) is False
+    mock_dpi.assert_not_called()
+
+
+def test_set_window_min_size_missing_hwnd_returns_false() -> None:
+    with (
+        patch.object(window_bounds, "is_windows", return_value=True),
+        patch.object(window_bounds, "get_window_dpi_scale") as mock_dpi,
+    ):
+        assert window_bounds.set_window_min_size(None, 1120, 560) is False
+        assert window_bounds.set_window_min_size(SimpleNamespace(native=None), 1120, 560) is False
+        assert window_bounds.set_window_min_size(_make_fake_window(hwnd=0), 1120, 560) is False
+    mock_dpi.assert_not_called()
+
+
+def test_set_window_min_size_invoke_required_failure_fails_strictly() -> None:
+    fake_size = MagicMock(side_effect=lambda w, h: (w, h))
+    fake_drawing = SimpleNamespace(Size=fake_size)
+    fake_system = SimpleNamespace(Action=lambda fn: fn, Drawing=fake_drawing)
+
+    w_no_invoke = _make_fake_window(invoke_required=True, invoke=None)
+    w_no_invoke.native.MinimumSize = None
+
+    def _failing_invoke(_action) -> None:
+        raise RuntimeError("cross-thread invoke failed")
+
+    w_failing_invoke = _make_fake_window(invoke_required=True, invoke=_failing_invoke)
+    w_failing_invoke.native.MinimumSize = None
+
+    with (
+        patch.object(window_bounds, "is_windows", return_value=True),
+        patch.object(window_bounds, "get_window_dpi_scale", return_value=1.0),
+        patch.object(window_bounds, "get_monitor_work_area", return_value=(0, 0, 1920, 1080)),
+        patch.dict(sys.modules, {"System": fake_system, "System.Drawing": fake_drawing}),
+    ):
+        assert window_bounds.set_window_min_size(w_no_invoke, 1120, 560) is False
+        assert window_bounds.set_window_min_size(w_failing_invoke, 1120, 560) is False
+
+    assert w_no_invoke.native.MinimumSize is None
+    assert w_failing_invoke.native.MinimumSize is None
+    fake_size.assert_not_called()
+
+
+def test_set_window_min_size_scales_by_dpi_and_clamps_to_rcwork() -> None:
+    fake_size = MagicMock(side_effect=lambda w, h: ("Size", w, h))
+    fake_drawing = SimpleNamespace(Size=fake_size)
+    fake_system = SimpleNamespace(Action=lambda fn: fn, Drawing=fake_drawing)
+
+    # Case 1: DPI scaling fits inside rcWork (1120*1.25=1400, 560*1.25=700 <= 1920x1080)
+    w_large = _make_fake_window(hwnd=111)
+    with (
+        patch.object(window_bounds, "is_windows", return_value=True),
+        patch.object(window_bounds, "get_window_dpi_scale", return_value=1.25),
+        patch.object(window_bounds, "get_monitor_work_area", return_value=(0, 0, 1920, 1080)),
+        patch.dict(sys.modules, {"System": fake_system, "System.Drawing": fake_drawing}),
+    ):
+        assert window_bounds.set_window_min_size(w_large, 1120, 560) is True
+    assert w_large.native.MinimumSize == ("Size", 1400, 700)
+
+    # Case 2: DPI scaling exceeds smaller monitor rcWork -> clamped to work_w x work_h
+    w_small = _make_fake_window(hwnd=222)
+    with (
+        patch.object(window_bounds, "is_windows", return_value=True),
+        patch.object(window_bounds, "get_window_dpi_scale", return_value=1.5),
+        patch.object(window_bounds, "get_monitor_work_area", return_value=(100, 50, 1466, 778)),
+        patch.dict(sys.modules, {"System": fake_system, "System.Drawing": fake_drawing}),
+    ):
+        assert window_bounds.set_window_min_size(w_small, 1120, 560) is True
+    # Raw scaled = (1680, 840); rcWork size = (1366, 728)
+    assert w_small.native.MinimumSize == ("Size", 1366, 728)
+
+
 # ---------------------------------------------------------------------------
 # 2. POST /api/v1/system/window/start-resize (routes_system.py)
 # ---------------------------------------------------------------------------
@@ -248,11 +328,127 @@ def test_start_resize_exception_returns_ok_false_supported_true(tmp_path: Path) 
 
 
 # ---------------------------------------------------------------------------
+# 2b. POST /api/v1/system/window/min-size (routes_system.py)
+# ---------------------------------------------------------------------------
+
+
+def test_set_min_size_requires_valid_session_token(tmp_path: Path) -> None:
+    client, _state = _make_client(tmp_path)
+    resp_missing = client.post(
+        "/api/v1/system/window/min-size",
+        json={"min_width": 1120, "min_height": 560},
+    )
+    assert resp_missing.status_code == 401
+
+    resp_invalid = client.post(
+        "/api/v1/system/window/min-size",
+        headers={"X-Session-Token": "wrong-token"},
+        json={"min_width": 1120, "min_height": 560},
+    )
+    assert resp_invalid.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"min_width": 319, "min_height": 560},
+        {"min_width": 7681, "min_height": 560},
+        {"min_width": 1120, "min_height": 239},
+        {"min_width": 1120, "min_height": 4321},
+    ],
+)
+def test_set_min_size_out_of_range_returns_422(tmp_path: Path, payload: dict[str, int]) -> None:
+    client, state = _make_client(tmp_path)
+    resp = client.post(
+        "/api/v1/system/window/min-size",
+        headers={"X-Session-Token": state.session_token},
+        json=payload,
+    )
+    assert resp.status_code == 422
+
+
+def test_set_min_size_guard_when_window_none_or_no_native_drag(tmp_path: Path) -> None:
+    client, state = _make_client(tmp_path)
+    headers = {"X-Session-Token": state.session_token}
+
+    with patch.object(routes_system, "set_window_min_size") as mock_min_size:
+        state.window = None
+        state.use_native_drag = True
+        r1 = client.post(
+            "/api/v1/system/window/min-size",
+            headers=headers,
+            json={"min_width": 1120, "min_height": 560},
+        )
+        assert r1.status_code == 200
+        assert r1.json() == {"ok": False, "supported": True}
+
+        state.window = _make_fake_window()
+        state.use_native_drag = False
+        r2 = client.post(
+            "/api/v1/system/window/min-size",
+            headers=headers,
+            json={"min_width": 1120, "min_height": 560},
+        )
+        assert r2.status_code == 200
+        assert r2.json() == {"ok": False, "supported": False}
+
+    mock_min_size.assert_not_called()
+
+
+def test_set_min_size_invokes_via_to_thread_even_when_maximized(tmp_path: Path) -> None:
+    client, state = _make_client(tmp_path)
+    headers = {"X-Session-Token": state.session_token}
+    fake_window = _make_fake_window()
+    state.window = fake_window
+    state.is_maximized = True
+    state.use_native_drag = True
+
+    real_to_thread = asyncio.to_thread
+    mock_to_thread = MagicMock(side_effect=real_to_thread)
+
+    with (
+        patch.object(routes_system, "set_window_min_size", return_value=True) as mock_min_size,
+        patch.object(routes_system.asyncio, "to_thread", new=mock_to_thread),
+    ):
+        resp = client.post(
+            "/api/v1/system/window/min-size",
+            headers=headers,
+            json={"min_width": 1240, "min_height": 560},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "supported": True}
+    mock_to_thread.assert_called_once_with(mock_min_size, fake_window, 1240, 560)
+    mock_min_size.assert_called_once_with(fake_window, 1240, 560)
+
+
+def test_set_min_size_exception_returns_ok_false_supported_true(tmp_path: Path) -> None:
+    client, state = _make_client(tmp_path)
+    headers = {"X-Session-Token": state.session_token}
+    state.window = _make_fake_window()
+    state.use_native_drag = True
+
+    with patch.object(
+        routes_system,
+        "set_window_min_size",
+        side_effect=RuntimeError("boom"),
+    ):
+        resp = client.post(
+            "/api/v1/system/window/min-size",
+            headers=headers,
+            json={"min_width": 1120, "min_height": 560},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": False, "supported": True}
+
+
+# ---------------------------------------------------------------------------
 # 3. src/alchemix/app.py
 # ---------------------------------------------------------------------------
 
 
-def test_app_create_window_passes_min_size_800_560() -> None:
+def test_app_create_window_passes_min_size_1120_560() -> None:
     tree = ast.parse(APP_PY.read_text(encoding="utf-8"), filename=str(APP_PY))
     found = False
     for node in ast.walk(tree):
@@ -265,9 +461,9 @@ def test_app_create_window_passes_min_size_800_560() -> None:
         ):
             for kw in node.keywords:
                 if kw.arg == "min_size":
-                    assert ast.literal_eval(kw.value) == (800, 560)
+                    assert ast.literal_eval(kw.value) == (1120, 560)
                     found = True
-    assert found, "webview.create_window(..., min_size=(800, 560)) not found in app.py"
+    assert found, "webview.create_window(..., min_size=(1120, 560)) not found in app.py"
 
 
 # ---------------------------------------------------------------------------
@@ -324,15 +520,22 @@ def test_theme_css_resize_handles_contract() -> None:
 def test_theme_css_overflow_and_resize_handles_positioning_contract() -> None:
     css = re.sub(r"/\*.*?\*/", "", THEME_CSS.read_text(encoding="utf-8"), flags=re.DOTALL)
 
+    html_match = re.search(r"(?<![,\w-])html\s*\{([^}]*)\}", css)
+    assert html_match is not None, "Missing html CSS rule"
+    assert re.search(r"(?<![\w-])overflow-x\s*:\s*auto\s*;", html_match.group(1))
+
     html_body_match = re.search(r"html,\s*body\s*\{([^}]*)\}", css)
     assert html_body_match is not None, "Missing html, body CSS rule"
     html_body_body = html_body_match.group(1)
-    assert re.search(r"(?<![\w-])overflow-x\s*:\s*auto\s*;", html_body_body)
-    assert not re.search(r"(?<![\w-])overflow-x\s*:\s*hidden\s*;", html_body_body)
+    assert not re.search(r"(?<![\w-])overflow-x\s*:", html_body_body)
 
     shell_match = re.search(r"\.bg2-app-shell\s*\{([^}]*)\}", css)
     assert shell_match is not None, "Missing .bg2-app-shell CSS rule"
     assert re.search(r"(?<![\w-])min-width\s*:\s*min-content\s*;", shell_match.group(1))
+
+    view_root_match = re.search(r"\.bg2-view-root\s*\{([^}]*)\}", css)
+    assert view_root_match is not None, "Missing .bg2-view-root CSS rule"
+    assert re.search(r"(?<![\w-])min-width\s*:\s*min-content\s*;", view_root_match.group(1))
 
     handles_match = re.search(r"\.bg2-resize-handles\s*\{([^}]*)\}", css)
     assert handles_match is not None, "Missing .bg2-resize-handles CSS rule"
@@ -363,3 +566,32 @@ def test_client_ts_exports_resize_edge_and_start_window_resize() -> None:
         assert f'"{edge}"' in src
     assert "startWindowResize(edge: ResizeEdge)" in src
     assert '"/api/v1/system/window/start-resize"' in src
+
+
+def test_topbar_ts_exports_measure_topbar_min_width() -> None:
+    src = TOPBAR_TS.read_text(encoding="utf-8")
+    assert "export function measureTopBarMinWidth(" in src
+
+
+def test_client_ts_exposes_set_window_min_size() -> None:
+    src = CLIENT_TS.read_text(encoding="utf-8")
+    assert "setWindowMinSize(" in src
+    assert '"/api/v1/system/window/min-size"' in src
+
+
+def test_main_ts_dynamic_min_width_sync_contract() -> None:
+    src = MAIN_TS.read_text(encoding="utf-8")
+    assert "measureTopBarMinWidth" in src
+    assert "let lastSyncedMinWidth = 0;" in src
+    assert "if (minW <= 0 || minW === lastSyncedMinWidth) return;" in src
+    assert "lastSyncedMinWidth = minW;" in src
+    assert "api.setWindowMinSize(minW, DEFAULT_WINDOW_MIN_HEIGHT)" in src
+
+    # Called on mode switch (handleActivateMode) and on renderView branches (onboarding, modes, workspace)
+    assert len(re.findall(r"\bscheduleWindowMinSizeSync\(\);", src)) >= 4
+    # Called after fonts.ready
+    assert re.search(
+        r"document\.fonts\??\.ready\.then\(\(\)\s*=>\s*\{\s*syncWindowMinSize\(\);",
+        src,
+        re.DOTALL,
+    )
