@@ -22,9 +22,15 @@ MAX_CLIENT_ERROR_STACK_LEN = 8192
 
 SUBPROCESS_LOGGER_NAMES: tuple[str, ...] = ("alchemix", "audio_separator", "separator")
 
-_TOKEN_QUERY_RE = re.compile(r"(?i)(token=)([^&\s\"',;)\]}]+)")
-_SESSION_HEADER_RE = re.compile(r"(?i)(x-session-token\s*[:=]\s*)([^\r\n\"',;}\]]+)")
-_AUTH_HEADER_RE = re.compile(r"(?i)(authorization\s*[:=]\s*)([^\r\n\"',;}\]]+)")
+_TOKEN_QUERY_RE = re.compile(
+    r"""(?i)((?<![a-z0-9])token(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^&\s\r\n"',;)\]}])+)"""
+)
+_SESSION_HEADER_RE = re.compile(
+    r"""(?i)(x-session-token(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^\s\r\n"',;}\]])(?:(?!\\")[^\r\n"',;}\]])*)"""
+)
+_AUTH_HEADER_RE = re.compile(
+    r"""(?i)(authorization(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^\s\r\n"',;}\]])(?:(?!\\")[^\r\n"',;}\]])*)"""
+)
 
 _LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 
@@ -217,6 +223,11 @@ def _utc_timestamp() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
+def _sanitize_log_line_text(text: str) -> str:
+    """Escape CR/LF control characters so structured log events remain single-line."""
+    return text.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n")
+
+
 class DiagnosticLogManager:
     """Manages rotating UTF-8 session logs with zero I/O when disabled."""
 
@@ -236,11 +247,11 @@ class DiagnosticLogManager:
         return self._log_path
 
     def _next_log_path(self) -> Path:
-        stem = datetime.now().strftime(f"{LOG_FILE_PREFIX}%Y-%m-%d_%H-%M-%S")
+        stem = datetime.now().strftime(f"{LOG_FILE_PREFIX}%Y-%m-%d_%H-%M-%S_%f")
         candidate = self.logs_dir / f"{stem}{LOG_FILE_SUFFIX}"
         counter = 1
         while candidate.exists():
-            candidate = self.logs_dir / f"{stem}_{counter}{LOG_FILE_SUFFIX}"
+            candidate = self.logs_dir / f"{stem}_{counter:03d}{LOG_FILE_SUFFIX}"
             counter += 1
         return candidate
 
@@ -328,13 +339,15 @@ class DiagnosticLogManager:
         with self._lock:
             if not self._enabled or self._handler is None:
                 return
+            safe_category = _sanitize_log_line_text(str(category))
+            safe_message = _sanitize_log_line_text(str(message))
             suffix = ""
             if fields:
                 try:
                     suffix = " " + json.dumps(fields, ensure_ascii=False, default=str)
                 except Exception:
-                    suffix = f" {fields!r}"
-            line = f"{_utc_timestamp()} [EVENT:{category}] {message}{suffix}"
+                    suffix = f" {_sanitize_log_line_text(repr(fields))}"
+            line = f"{_utc_timestamp()} [EVENT:{safe_category}] {safe_message}{suffix}"
             self._write_raw_line_unlocked(line)
 
     def log_api_request(
@@ -371,8 +384,8 @@ class DiagnosticLogManager:
         """Log a bounded, redacted frontend error when diagnostic logging is enabled."""
         if not self._enabled:
             return
-        safe_message = (message or "")[:MAX_CLIENT_ERROR_MESSAGE_LEN]
-        safe_source = (source or "")[:MAX_CLIENT_ERROR_SOURCE_LEN]
+        safe_message = _sanitize_log_line_text((message or "")[:MAX_CLIENT_ERROR_MESSAGE_LEN])
+        safe_source = _sanitize_log_line_text((source or "")[:MAX_CLIENT_ERROR_SOURCE_LEN])
         safe_stack = (stack or "")[:MAX_CLIENT_ERROR_STACK_LEN]
         fields: dict[str, Any] = {}
         if safe_source:
