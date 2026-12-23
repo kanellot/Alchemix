@@ -1,6 +1,6 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.3"
+version: "0.1.4"
 spec_series: "0.1"
 implements_functional: "0.1.2"
 status: "approved"
@@ -8,9 +8,9 @@ applies_to_app: "0.1.x"
 last_updated: "2026-12-23"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.3)
+# Especificación Técnica — Alchemix (v0.1.4)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.3`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.4`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
 
 ---
 
@@ -119,6 +119,7 @@ Alchemix/
 │       ├── app.py                     # Lanzador de FastAPI + ventana nativa pywebview (prod y dev)
 │       ├── core/
 │       │   ├── config.py              # ConfigManager (platformdirs + escritura atómica config.json)
+│       │   ├── logging_utils.py       # Logs de diagnóstico rotativos (máx. 5 sesiones, redacción de tokens, E17)
 │       │   ├── jobs.py                # JobManager (subproceso spawn, .tmp_<job_id>/, cancelación, numeración)
 │       │   └── errors.py              # Jerarquía tipada de errores, warnings WARN_* y claves i18n
 │       ├── audio_io/
@@ -389,8 +390,9 @@ class HardwareProfile:
    * **Barra inferior de piedra hundida:** Muestra el **Motor de inferencia activo**.
 4. **Diálogos de Aviso y Error (`07`):**
    * Plantilla unificada de pergamino con iconos a pluma para *Espacio insuficiente en disco*, *Sin conexión a internet*, *Archivo de audio no válido/corrupto* y *Asset inaccesible por URL / error SHA-256*.
-5. **Ajustes y Desinstalación Limpia (`SettingsModal` — `06`, `E16`):**
+5. **Ajustes, Logs de Diagnóstico y Desinstalación Limpia (`SettingsModal` — `06`, `E16`, `E17`):**
    * Incluye carpeta de resultados configurable, ruta de modelos gestionada en solo lectura, selector **`CAT | ES | EN`** y versión de Alchemix.
+   * Incorpora el toggle trilingüe **«Logs de diagnóstico»** (`enable_diagnostic_logs`, desactivado por defecto, guardado en borrador con *Guardar cambios*) y el botón **«Abrir carpeta de logs»** (`POST /api/v1/system/logs/open-folder`, ver `§4.5`).
    * Incorpora una acción discreta de peligro **«Desinstalar Alchemix…»** (`CAT | ES | EN`: *«Desinstal·lar Alchemix…»* / *«Desinstalar Alchemix…»* / *«Uninstall Alchemix…»*) que invoca `stopAll()` y abre un diálogo modal de confirmación explícita detallando qué se **eliminará** (aplicación, `models/`, `.venv/`, `logs/`, `config.json`) y qué se **conservará** (audios exportados en `output_dir`). Al confirmar, llama a `POST /api/v1/system/uninstall` (ver contrato completo en `§4.4`).
 
 #### Contrato de API REST y WebSocket (`/api/v1/*`)
@@ -406,7 +408,9 @@ class HardwareProfile:
 | `POST /api/v1/system/window/minimize` | Minimiza la ventana nativa `pywebview` (requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
 | `POST /api/v1/system/window/toggle-maximize` | Alterna entre maximizar y restaurar la ventana nativa (respetando `window_width`/`window_height` al restaurar; requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
 | `POST /api/v1/system/window/close` | Cancela operaciones activas y solicita cierre limpio de la ventana (`_on_closed`: detiene `uvicorn` sin procesos huérfanos; requiere `X-Session-Token`). | `{ ok: boolean }` |
-| `POST /api/v1/system/uninstall` | Inicia la desinstalación limpia completa (`E16`): cancela operaciones activas, lanza `scripts/uninstall.py --wait-pid <pid> --yes` desacoplado (copiado a directorio temporal en Windows) y programa `window.destroy()` diferido. Falla de forma controlada en modo dev (checkout `.git/`) o si `state.window is None` (requiere `X-Session-Token`). | `{ ok: boolean, supported: boolean }` |
+| `POST /api/v1/system/uninstall` | Inicia la desinstalación limpia completa (`E16`): cancela operaciones activas, lanza `scripts/uninstall.py --wait-pid <pid> --yes --data-dir <data_dir> --config-dir <config_dir>` desacoplado (copiado a directorio temporal en Windows) y programa `window.destroy()` diferido. Falla de forma controlada en modo dev (checkout `.git/`), si `state.window is None` o si no hay intérprete Python externo fuera de `.venv/` (requiere `X-Session-Token`). | `{ ok: boolean, supported: boolean, reason?: string }` |
+| `POST /api/v1/system/logs/open-folder` | Crea `<data_dir>/logs/` si no existe y la abre en el explorador de archivos del SO (`E17`, requiere `X-Session-Token`). | `{ ok: boolean, path: string }` |
+| `POST /api/v1/system/logs/client-error` | Registra un error crítico del frontend en el log de sesión activo si `enable_diagnostic_logs` está activo (`E17`, payload acotado, requiere `X-Session-Token`). | Req: `{ message, source?, stack? }` → `{ ok: boolean }` |
 | `GET /api/v1/models/catalog` | Catálogo completo por modo con estado de integridad (`installed` / `incomplete` / `not_installed`), desglose de modelos por tarea, tamaño por modo y requisitos de memoria. | `{ manifest_version, modes, models }` |
 | `POST /api/v1/models/plan` | Calcula descarga y espacio necesario para las 3 tareas de `mode` antes de confirmar. | Req: `{ mode }` → `{ mode, assets_to_download, total_bytes, disk_free_bytes, sufficient_space }` |
 | `POST /api/v1/models/download` | Inicia descarga transaccional atómica de todos los assets de `mode` en `<models_dir>/<mode>/` sin modificar otros modos. | Req: `{ mode }` → `{ download_id }` |
@@ -526,6 +530,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
   "schema_version": "0.1.1",
   "language": "es",
   "onboarding_completed": true,
+  "enable_diagnostic_logs": false,
   "active_backend": "cuda",
   "active_mode": "normal",
   "installed_modes": ["light", "normal"],
@@ -542,6 +547,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
 > * `language`: `"cat" | "es" | "en"`. El valor por defecto en el primer arranque es `"es"` (Español), y el orden visual de selección es siempre **`CAT | ES | EN`**.
 > * `installed_modes`: lista de modos instalados (`ModeId[]`); **puede ser `[]`** si el usuario elimina todos los modos instalados.
 > * `active_mode`: `"light" | "normal" | "studio" | null`. Es **`null`** exclusivamente cuando `installed_modes` está vacío (`[]`). Si se elimina el modo activo y quedan otros modos instalados, el backend reasigna automáticamente `active_mode` al primer modo disponible en `installed_modes`.
+> * `enable_diagnostic_logs`: `boolean` opcional y retrocompatible (por defecto `false`). Activa o desactiva la escritura de logs de diagnóstico rotativos en `<data_dir>/logs/` (`E17`, `§4.5`).
 > * `ui_preferences.window_width` / `window_height`: definen el tamaño **restaurado (desmaximizado)** de la ventana (`1280×820` por defecto). La aplicación arranca siempre **maximizada por defecto** (`maximized=True`) sin requerir nuevos campos en `config.json`.
 
 ### 4.3. Esquema Completo de `manifests/models_manifest.json`
@@ -762,7 +768,7 @@ Garantiza que el usuario pueda eliminar **Alchemix** por completo sin dejar resi
 | **Linux** | `$XDG_DATA_HOME/alchemix` *(fallback `~/.local/share/alchemix`)* | `$XDG_CONFIG_HOME/alchemix` *(fallback `~/.config/alchemix`)* | `.venv/`, `models/`, `logs/`, `config.json`, cachés temporales y archivos gestionados de la app |
 
 * **`logs/`** queda cubierto en el inventario de eliminación para alinear con la épica de registros de diagnóstico (`E17`).
-* **Límite estricto:** La desinstalación **nunca** modifica el intérprete global de Python, el `PATH` del sistema ni archivos fuera de `<data_dir>` / `<config_dir>`. Cuando el usuario o una prueba pasa `--data-dir <path>` explícitamente, **no** se toca el `<config_dir>` real del sistema.
+* **Límite estricto:** La desinstalación **nunca** modifica el intérprete global de Python, el `PATH` del sistema ni archivos fuera de `<data_dir>` / `<config_dir>`. Cuando el usuario o una prueba pasa `--data-dir <path>` **sin** `--config-dir`, **no** se toca el `<config_dir>` real del sistema.
 
 #### 2. Protección Obligatoria de `output_dir` (Audios del Usuario)
 
@@ -779,14 +785,15 @@ Garantiza que el usuario pueda eliminar **Alchemix** por completo sin dejar resi
 | :--- | :--- |
 | `--dry-run` | Simulación sin borrado real: imprime el desglose de rutas/elementos que se eliminarían, el tamaño total a liberar y la ruta `output_dir` protegida. |
 | `--yes` | Omite la confirmación interactiva en consola (`[s/N]`). |
-| `--data-dir <path>` | Sobreescribe el directorio de datos gestionado objetivo (para pruebas aisladas o ubicaciones personalizadas). No toca el `<config_dir>` global del sistema. |
+| `--data-dir <path>` | Sobreescribe el directorio de datos gestionado objetivo (para pruebas aisladas o ubicaciones personalizadas). Si no se pasa `--config-dir`, no toca el `<config_dir>` global del sistema. |
+| `--config-dir <path>` | Sobreescribe explícitamente el directorio de configuración (`config.json`) a eliminar junto con `<data_dir>` (protegiendo `output_dir`). |
 | `--output-dir <path>` | Sobreescribe la ruta de `output_dir` protegida. |
 | `--wait-pid <pid>` | Espera a que finalice el proceso `<pid>` (sondeo stdlib multiplataforma) antes de comenzar la eliminación; obligatorio cuando se invoca desde la propia app en ejecución. |
 | `--remove-self` | Opcional: en Windows, programa la eliminación diferida del propio script/carpeta auxiliar si se encuentra fuera de un checkout git tras completar la limpieza. |
 
 * **Desglose y cálculo de tamaño:** Antes de borrar (y en `--dry-run`), muestra el desglose por categoría (`models/`, `.venv/`, `logs/`, `app/config` y otros temporales) y el **total exacto/aproximado en MB/GB** a liberar.
-* **Robustez en Windows:** Política de reintentos con espera incremental para manejar bloqueos transitorios (`PermissionError` / `WinError 32`) y limpieza de atributos de solo lectura antes de reintentar el borrado.
-* **Guarda de repositorio de desarrollo:** Si el directorio objetivo contiene `.git/` (checkout de desarrollo), el flujo automático y la invocación sin override explícito rechazan la eliminación para evitar borrar código fuente del desarrollador.
+* **Robustez en Windows:** Política de reintentos con espera incremental para manejar bloqueos transitorios (`PermissionError` / `WinError 32`) y limpieza de atributos de solo lectura antes de reintentar el borrado. Enlaces simbólicos y *junctions* NTFS se detectan antes de resolver rutas (`is_symlink()` / `is_junction()`) y solo se desenlazan sin recursión.
+* **Guarda de repositorio de desarrollo:** Si el directorio objetivo (o cualquiera de sus padres) contiene `.git/`, el flujo automático y la invocación CLI rechazan la eliminación para evitar borrar código fuente del desarrollador.
 
 #### 4. Contrato UI (`SettingsModal`, Vista `06` — `E16.3`) y Endpoint Backend
 
@@ -797,14 +804,58 @@ Garantiza que el usuario pueda eliminar **Alchemix** por completo sin dejar resi
     * **Se conservará:** archivos de audio exportados en `output_dir` (mostrando la ruta real configurada).
     * Botones: *Cancelar* y *Confirmar desinstalación*.
 * **Endpoint `POST /api/v1/system/uninstall` (requiere `X-Session-Token`):**
-  * Respuesta JSON: `{ "ok": boolean, "supported": boolean }`.
-  * **Guardas de ejecución:** Si `state.window is None` o el directorio de la app/objetivo es un checkout de desarrollo (contiene `.git/`), devuelve `{ "ok": false, "supported": false }` sin ejecutar ningún borrado ni destruir la ventana.
+  * Respuesta JSON: `{ "ok": boolean, "supported": boolean, "reason"?: string }`.
+  * **Guardas de ejecución:** Si `state.window is None` (`reason: "headless"`), el directorio de la app/objetivo es un checkout de desarrollo (`reason: "dev_checkout"`), falta `scripts/uninstall.py`, o no existe un intérprete Python externo fuera de `<data_dir>/.venv` (filtrando además stubs `Microsoft\WindowsApps` en Windows; `reason: "no_external_python"`), devuelve `{ "ok": false, "supported": false, "reason": ... }` sin ejecutar ningún borrado ni destruir la ventana.
   * **Flujo en instalación gestionada:**
     1. Ejecuta `state.cancel_all_operations()` para detener descargas e inferencias activas.
-    2. Resuelve `<data_dir>` y `<output_dir>` (de `config_manager.load().output_dir`).
-    3. En Windows (y como medida segura general), **copia `scripts/uninstall.py` a un directorio temporal del SO** (`tempfile.gettempdir()`) antes de lanzarlo, evitando que el intérprete mantenga bloqueado el script dentro de `<data_dir>`.
-    4. Lanza el proceso desacoplado (`sys.executable` o Python del sistema/bootstrapper) ejecutando `uninstall.py --wait-pid <os.getpid()> --yes --data-dir <data_dir> --output-dir <output_dir> [--remove-self]` (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` en Windows; `start_new_session=True` en macOS/Linux).
-    5. Programa `window.destroy()` diferido (~50–100 ms, mismo patrón de cierre limpio que `POST /api/v1/system/window/close`) y devuelve `{ "ok": true, "supported": true }`.
+    2. Resuelve `<data_dir>`, `<config_dir>` (`state.config_manager.config_path.parent`) y `<output_dir>` (con fallback seguro si `config.json` está corrupto).
+    3. En Windows (y como medida segura general), **copia `scripts/uninstall.py` a un archivo temporal único** (`tempfile.mkstemp()`) antes de lanzarlo, evitando que el intérprete mantenga bloqueado el script dentro de `<data_dir>`.
+    4. Lanza el proceso desacoplado usando el intérprete externo seleccionado ejecutando `uninstall.py --wait-pid <os.getpid()> --yes --data-dir <data_dir> --config-dir <config_dir> [--output-dir <output_dir>] [--remove-self]` (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` en Windows; `start_new_session=True` en macOS/Linux).
+    5. Programa `window.destroy()` diferido (~80 ms, mismo patrón de cierre limpio que `POST /api/v1/system/window/close`) y devuelve `{ "ok": true, "supported": true }`.
+
+### 4.5. Contrato de Logs de Diagnóstico Rotativos (`E17`)
+
+Permite capturar registros detallados en texto plano durante el *beta testing* multiplataforma (especialmente macOS y Linux) sin afectar al rendimiento ni generar archivos en disco cuando la opción está desactivada.
+
+#### 1. Activación y Ciclo de Vida (`config.json`)
+
+* **Clave persistente (opcional y retrocompatible):** `enable_diagnostic_logs: bool = False`.
+* **Comportamiento cuando está en `false`:** **0 archivos creados y 0 operaciones I/O** de escritura en `<data_dir>/logs/`.
+* **Activación en caliente desde `SettingsModal` (`06`):** El cambio se aplica inmediatamente sin errores ni necesidad de reiniciar:
+  * Al pasar de `false` → `true` (o al arrancar con `enable_diagnostic_logs = true`), se crea un nuevo archivo de sesión (aplicando rotación).
+  * Al pasar de `true` → `false`, se detiene la escritura y se cierra limpiamente el descriptor de sesión.
+
+#### 2. Ubicación y Rotación (`MAX_LOG_FILES = 5`)
+
+| Plataforma | Directorio gestionado (`<data_dir>/logs/`) |
+| :--- | :--- |
+| **Windows** | `%LOCALAPPDATA%\Alchemix\logs\` |
+| **macOS** | `~/Library/Application Support/Alchemix/logs/` |
+| **Linux** | `$XDG_DATA_HOME/alchemix/logs/` *(fallback `~/.local/share/alchemix/logs/`)* |
+
+* **Separación de `models/`:** Los logs viven en `<data_dir>/logs/` para no mezclarlos con los checkpoints descargados y quedan incluidos automáticamente en la eliminación de `E16`.
+* **Nombre y codificación:** Texto plano **UTF-8** con patrón **`alchemix_YYYY-MM-DD_HH-MM-SS.log`**.
+* **Retención fija (`MAX_LOG_FILES = 5`):** Al crear un nuevo archivo de sesión, se ordenan los archivos `alchemix_*.log` existentes por antigüedad y se eliminan los más antiguos para conservar **como máximo 5 archivos** (al iniciarse la 6.ª sesión se borra la más antigua).
+
+#### 3. Contenido Obligatorio y Privacidad Estricta (Redacción de Tokens)
+
+1. **Cabecera de sesión:** versión de la app, SO y arquitectura, perfil de hardware completo (CPU, RAM, GPUs detectadas, drivers), `recommended_backend`, `active_backend`, disponibilidad efectiva de los motores (`PyTorch`, `ONNX Runtime`, `MLX`, `OpenVINO`), `active_mode` e `installed_modes`.
+2. **Llamadas API (middleware FastAPI):** timestamp ISO, método HTTP, ruta, código de estado HTTP, duración (`ms`) y `error_code` cuando exista.
+   * **Redacción obligatoria de secretos:** enmascarar **siempre** el encabezado **`X-Session-Token`** y cualquier query param **`?token=...`** (sustituidos por `[REDACTED]`). Ningún token de sesión ni credencial puede aparecer en el log.
+3. **Inferencia y descargas (incluyendo subproceso aislado de `jobs.py`):** modo activo, tarea (`acapella` / `instrumental` / `stems`), motor y dispositivo real utilizado (p. ej. en `pytorch_backend.py`), mensajes de `audio-separator`, duraciones de carga e inferencia, progreso/errores de descarga y ***traceback* completo** ante cualquier fallo.
+4. **Errores críticos de frontend (acotados):** fallos JS/WebGL recibidos vía `POST /api/v1/system/logs/client-error` (`message`, `source?`, `stack?`) truncados a un tamaño máximo seguro.
+
+#### 4. Endpoints Autenticados `/api/v1/system/logs/*` (requieren `X-Session-Token`)
+
+| Método y Ruta | Comportamiento | Payload / Respuesta |
+| :--- | :--- | :--- |
+| `POST /api/v1/system/logs/open-folder` | Crea `<data_dir>/logs/` si aún no existe y la abre en el explorador del sistema operativo. | `{ "ok": boolean, "path": string }` |
+| `POST /api/v1/system/logs/client-error` | Acepta errores críticos de frontend con longitud acotada y los vuelca en el log de sesión activo cuando `enable_diagnostic_logs` está habilitado (no-op seguro si está desactivado). | Req: `{ "message": string, "source"?: string, "stack"?: string }` → `{ "ok": boolean }` |
+
+#### 5. Integración UI (`SettingsModal`, Vista `06`)
+
+* **Toggle trilingüe (`CAT | ES | EN`):** *«Logs de diagnòstic»* / *«Logs de diagnóstico»* / *«Diagnostic logs»*, desactivado por defecto (`false`) y aplicado en borrador al pulsar *Guardar cambios*.
+* **Botón *«Abrir carpeta de logs»*:** disponible tanto al activar la opción como para consultar logs de sesiones anteriores sin salir de Ajustes.
 
 ---
 
