@@ -16,7 +16,8 @@ export interface SettingsModalProps {
   config: AppConfig;
   version: string;
   onSelectFolder: () => Promise<string | null>;
-  onSave: (patch: { output_dir: string; language: LanguageCode }) => Promise<void>;
+  onOpenLogsFolder?: () => void;
+  onSave: (patch: { output_dir: string; language: LanguageCode; enable_diagnostic_logs: boolean }) => Promise<void>;
   onClose: () => void;
   onRequestUninstall?: () => void;
   onDomUpdated?: () => void;
@@ -34,6 +35,7 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
 
   let draftOutputDir = props.config.output_dir;
   let draftLanguage: LanguageCode = props.config.language;
+  let draftDiagnosticLogs = Boolean(props.config.enable_diagnostic_logs);
 
   const backdrop = document.createElement("div");
   backdrop.className = "bg2-modal-backdrop";
@@ -94,6 +96,26 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
         </div>
       </div>
 
+      <div class="bg2-field-group bg2-logs-group">
+        <div class="bg2-field-label">${escapeHtml(t("settings.diagnosticLogs.label"))}</div>
+        <div class="bg2-field-help">${escapeHtml(t("settings.diagnosticLogs.help"))}</div>
+        <div class="bg2-logs-row">
+          <button
+            type="button"
+            class="bg2-btn bg2-btn-sm bg2-logs-toggle ${draftDiagnosticLogs ? "active" : ""}"
+            role="switch"
+            aria-checked="${draftDiagnosticLogs}"
+            data-toggle-diagnostic-logs
+          >
+            <span data-diagnostic-logs-label>${escapeHtml(t(draftDiagnosticLogs ? "settings.diagnosticLogs.toggleOn" : "settings.diagnosticLogs.toggleOff"))}</span>
+          </button>
+          <button class="bg2-btn bg2-btn-sm" type="button" data-open-logs-folder>
+            ${ICONS.folder}
+            <span>${escapeHtml(t("settings.diagnosticLogs.openFolder"))}</span>
+          </button>
+        </div>
+      </div>
+
       <div class="bg2-uninstall-row">
         <button class="bg2-btn bg2-btn-danger" type="button" data-request-uninstall>
           <span>${escapeHtml(t("settings.uninstall.button"))}</span>
@@ -150,11 +172,32 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
     });
   });
 
+  const logsToggleBtn = backdrop.querySelector<HTMLButtonElement>("[data-toggle-diagnostic-logs]");
+  const logsToggleLabel = backdrop.querySelector<HTMLElement>("[data-diagnostic-logs-label]");
+  logsToggleBtn?.addEventListener("click", () => {
+    draftDiagnosticLogs = !draftDiagnosticLogs;
+    logsToggleBtn.classList.toggle("active", draftDiagnosticLogs);
+    logsToggleBtn.setAttribute("aria-checked", String(draftDiagnosticLogs));
+    if (logsToggleLabel) {
+      logsToggleLabel.textContent = t(
+        draftDiagnosticLogs ? "settings.diagnosticLogs.toggleOn" : "settings.diagnosticLogs.toggleOff",
+      );
+    }
+  });
+
+  backdrop.querySelector<HTMLButtonElement>("[data-open-logs-folder]")?.addEventListener("click", () => {
+    props.onOpenLogsFolder?.();
+  });
+
   backdrop.querySelector<HTMLButtonElement>("[data-save]")?.addEventListener("click", async () => {
     props.coordinator.stopAll();
     const saveBtn = backdrop.querySelector<HTMLButtonElement>("[data-save]");
     if (saveBtn) saveBtn.disabled = true;
-    await props.onSave({ output_dir: draftOutputDir, language: draftLanguage });
+    await props.onSave({
+      output_dir: draftOutputDir,
+      language: draftLanguage,
+      enable_diagnostic_logs: draftDiagnosticLogs,
+    });
   });
 
   backdrop.querySelector<HTMLButtonElement>("[data-request-uninstall]")?.addEventListener("click", () => {

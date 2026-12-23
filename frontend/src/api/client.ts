@@ -83,6 +83,7 @@ export interface AppConfig {
   installed_modes: ModeId[];
   output_dir: string;
   models_dir?: string;
+  enable_diagnostic_logs?: boolean;
   ui_preferences: UiPreferences;
 }
 
@@ -91,6 +92,7 @@ export interface ConfigPatch {
   output_dir?: string;
   onboarding_completed?: boolean;
   active_backend?: string;
+  enable_diagnostic_logs?: boolean;
   ui_preferences?: Partial<UiPreferences>;
 }
 
@@ -292,6 +294,19 @@ export const api = {
     return request<void>("/api/v1/system/open-folder", {
       method: "POST",
       body: JSON.stringify({ path }),
+    });
+  },
+
+  openLogsFolder(): Promise<{ ok: boolean; path: string }> {
+    return request<{ ok: boolean; path: string }>("/api/v1/system/logs/open-folder", {
+      method: "POST",
+    });
+  },
+
+  logClientError(payload: { message: string; source?: string; stack?: string }): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>("/api/v1/system/logs/client-error", {
+      method: "POST",
+      body: JSON.stringify(payload),
     });
   },
 

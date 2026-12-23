@@ -885,6 +885,9 @@ function renderModalLayer(): void {
           const resp = await api.selectFolder();
           return resp.path;
         },
+        onOpenLogsFolder: () => {
+          void api.openLogsFolder().catch(() => {});
+        },
         onSave: async (patch) => {
           try {
             state.config = await api.patchConfig(patch);
@@ -1005,6 +1008,55 @@ function renderModalLayer(): void {
 function escapeHtmlText(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
+
+let isForwardingClientError = false;
+let lastClientErrorSig = "";
+let lastClientErrorAt = 0;
+
+function forwardClientError(message: string, source = "", stack = ""): void {
+  if (!state.config?.enable_diagnostic_logs || isForwardingClientError) {
+    return;
+  }
+  const safeMessage = message.slice(0, 4096);
+  const safeSource = source.slice(0, 512);
+  const safeStack = stack.slice(0, 8192);
+  const sig = `${safeMessage}|${safeSource}`;
+  const now = Date.now();
+  if (sig === lastClientErrorSig && now - lastClientErrorAt < 2000) {
+    return;
+  }
+  lastClientErrorSig = sig;
+  lastClientErrorAt = now;
+  isForwardingClientError = true;
+  void api
+    .logClientError({ message: safeMessage, source: safeSource, stack: safeStack })
+    .catch(() => {
+      // Never propagate logging failures.
+    })
+    .finally(() => {
+      isForwardingClientError = false;
+    });
+}
+
+window.addEventListener("error", (ev) => {
+  const errObj = ev.error instanceof Error ? ev.error : null;
+  const message = ev.message || errObj?.message || "Uncaught window error";
+  const source = ev.filename ? `${ev.filename}:${ev.lineno}:${ev.colno}` : "";
+  const stack = errObj?.stack ?? "";
+  forwardClientError(message, source, stack);
+});
+
+window.addEventListener("unhandledrejection", (ev) => {
+  const reason = ev.reason;
+  const message =
+    reason instanceof Error
+      ? reason.message
+      : typeof reason === "string"
+        ? reason
+        : "Unhandled promise rejection";
+  const stack = reason instanceof Error ? reason.stack ?? "" : "";
+  forwardClientError(message, "unhandledrejection", stack);
+});
 
 window.addEventListener("keydown", (ev) => {
   if (ev.key !== "Escape") return;

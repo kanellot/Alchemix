@@ -165,6 +165,13 @@
     "modelsDirHelp": "Gestionat automàticament per l'aplicació a v0.1",
     "modelsDirManagedPlaceholder": "Directori gestionat automàticament",
     "languageLabel": "Idioma de la interfície",
+    "diagnosticLogs": {
+      "label": "Logs de diagnòstic",
+      "help": "Guarda les últimes 5 sessions en arxius de text (sense tokens) per a suport i depuració.",
+      "toggleOn": "Activat",
+      "toggleOff": "Desactivat",
+      "openFolder": "Obrir carpeta de logs"
+    },
     "footerMeta": "Alchemix v{version} · 100% Open Source",
     "uninstall": {
       "button": "Desinstal·lar Alchemix…",

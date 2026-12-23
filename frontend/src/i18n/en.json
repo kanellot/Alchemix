@@ -165,6 +165,13 @@
     "modelsDirHelp": "Automatically managed by the application in v0.1",
     "modelsDirManagedPlaceholder": "Automatically managed directory",
     "languageLabel": "Interface language",
+    "diagnosticLogs": {
+      "label": "Diagnostic logs",
+      "help": "Saves the last 5 sessions as plain-text files (without tokens) for support and debugging.",
+      "toggleOn": "Enabled",
+      "toggleOff": "Disabled",
+      "openFolder": "Open logs folder"
+    },
     "footerMeta": "Alchemix v{version} · 100% Open Source",
     "uninstall": {
       "button": "Uninstall Alchemix…",
