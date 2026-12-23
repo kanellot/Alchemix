@@ -176,10 +176,13 @@ class TestViewsModalsAndI18nResponsiveness(unittest.TestCase):
         self.assertNotIn("refreshBackendState()", act_body)
 
     def test_extract_and_settings_modals_do_not_rebuild_dom_on_selection(self) -> None:
-        for rel in ("ui/ExtractTaskModal.ts", "ui/SettingsModal.ts"):
+        for rel, expected_mounts in (
+            ("ui/ExtractTaskModal.ts", 1),
+            ("ui/SettingsModal.ts", 2),  # renderSettingsModal + renderUninstallConfirmModal (E16)
+        ):
             src = (FRONTEND_SRC / rel).read_text(encoding="utf-8")
             self.assertNotIn("props.onDomUpdated", src)
-            self.assertEqual(src.count("backdrop.innerHTML ="), 1)
+            self.assertEqual(src.count("backdrop.innerHTML ="), expected_mounts)
 
     def test_onboarding_in_place_helpers_and_stale_plan_guard(self) -> None:
         ob_src = (FRONTEND_SRC / "ui" / "OnboardingWizard.ts").read_text(encoding="utf-8")
