@@ -10,6 +10,15 @@ export type ModeId = "light" | "normal" | "studio";
 export type ModeStatus = "installed" | "incomplete" | "not_installed";
 export type TaskType = "acapella" | "instrumental" | "stems";
 export type BackendId = "cuda" | "rocm" | "xpu" | "directml" | "macos" | "cpu";
+export type ResizeEdge =
+  | "left"
+  | "right"
+  | "top"
+  | "bottom"
+  | "top-left"
+  | "top-right"
+  | "bottom-left"
+  | "bottom-right";
 
 declare global {
   interface Window {
@@ -296,6 +305,16 @@ export const api = {
     return request<{ ok: boolean; supported: boolean }>(
       "/api/v1/system/window/start-drag",
       { method: "POST" },
+    );
+  },
+
+  startWindowResize(edge: ResizeEdge): Promise<{ ok: boolean; supported?: boolean }> {
+    return request<{ ok: boolean; supported?: boolean }>(
+      "/api/v1/system/window/start-resize",
+      {
+        method: "POST",
+        body: JSON.stringify({ edge }),
+      },
     );
   },
 

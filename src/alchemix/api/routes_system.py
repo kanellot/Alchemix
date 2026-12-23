@@ -8,7 +8,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
@@ -20,6 +20,7 @@ from alchemix.window_bounds import (
     get_window_hwnd,
     get_window_rect,
     start_native_drag,
+    start_native_resize,
 )
 
 
@@ -37,6 +38,21 @@ class OpenFolderRequest(BaseModel):
     """Request body for POST /api/v1/system/open-folder."""
 
     path: str
+
+
+class WindowResizeRequest(BaseModel):
+    """Request body for POST /api/v1/system/window/start-resize."""
+
+    edge: Literal[
+        "left",
+        "right",
+        "top",
+        "bottom",
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right",
+    ]
 
 
 def _open_folder_in_os(path: Path) -> None:
@@ -209,6 +225,17 @@ def build_system_router(state: AppState) -> APIRouter:
             return {"ok": False, "supported": False}
         try:
             ok = await asyncio.to_thread(start_native_drag, window)
+            return {"ok": bool(ok), "supported": True}
+        except Exception:
+            return {"ok": False, "supported": True}
+
+    @router.post("/window/start-resize")
+    async def start_resize_window(body: WindowResizeRequest) -> dict[str, bool]:
+        window = state.window
+        if window is None or state.is_maximized or not state.use_native_drag:
+            return {"ok": False, "supported": bool(state.use_native_drag)}
+        try:
+            ok = await asyncio.to_thread(start_native_resize, window, body.edge)
             return {"ok": bool(ok), "supported": True}
         except Exception:
             return {"ok": False, "supported": True}

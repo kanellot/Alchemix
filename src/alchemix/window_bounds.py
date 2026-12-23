@@ -5,7 +5,7 @@ from __future__ import annotations
 import ctypes
 import sys
 import threading
-from typing import Any
+from typing import Any, Literal
 
 MONITOR_DEFAULTTONEAREST = 2
 SWP_NOZORDER = 0x0004
@@ -13,7 +13,37 @@ SWP_FRAMECHANGED = 0x0020
 SWP_SHOWWINDOW = 0x0040
 WM_NCLBUTTONDOWN = 0x00A1
 HTCAPTION = 2
+HTLEFT = 10
+HTRIGHT = 11
+HTTOP = 12
+HTTOPLEFT = 13
+HTTOPRIGHT = 14
+HTBOTTOM = 15
+HTBOTTOMLEFT = 16
+HTBOTTOMRIGHT = 17
 VK_LBUTTON = 0x01
+
+ResizeEdge = Literal[
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "top-left",
+    "top-right",
+    "bottom-left",
+    "bottom-right",
+]
+
+RESIZE_EDGE_HITTEST: dict[str, int] = {
+    "left": HTLEFT,
+    "right": HTRIGHT,
+    "top": HTTOP,
+    "top-left": HTTOPLEFT,
+    "top-right": HTTOPRIGHT,
+    "bottom": HTBOTTOM,
+    "bottom-left": HTBOTTOMLEFT,
+    "bottom-right": HTBOTTOMRIGHT,
+}
 
 _WIN32_LOCK = threading.Lock()
 _win32_cache: tuple[Any, Any, Any, Any] | None = None
@@ -247,15 +277,15 @@ def apply_restored_bounds(
     return set_window_bounds(hwnd, x, y, width, height)
 
 
-def start_native_drag(window: Any) -> bool:
-    """Initiate a native OS window drag via ReleaseCapture + WM_NCLBUTTONDOWN/HTCAPTION."""
+def _post_nclbuttondown(window: Any, hit_test: int) -> bool:
+    """Post WM_NCLBUTTONDOWN with the given Win32 hit-test code on the UI thread."""
     if not is_windows():
         return False
     hwnd = get_window_hwnd(window)
     if hwnd is None:
         return False
 
-    def _begin_drag() -> bool:
+    def _begin_action() -> bool:
         from ctypes import wintypes
 
         user32, _, _, point_cls = _get_win32_api()
@@ -267,7 +297,7 @@ def start_native_drag(window: Any) -> bool:
         else:
             lparam = 0
         user32.ReleaseCapture()
-        return bool(user32.PostMessageW(wintypes.HWND(hwnd), WM_NCLBUTTONDOWN, HTCAPTION, lparam))
+        return bool(user32.PostMessageW(wintypes.HWND(hwnd), WM_NCLBUTTONDOWN, hit_test, lparam))
 
     try:
         native = getattr(window, "native", None)
@@ -278,7 +308,7 @@ def start_native_drag(window: Any) -> bool:
             result = [False]
 
             def _run() -> None:
-                result[0] = _begin_drag()
+                result[0] = _begin_action()
 
             try:
                 from System import Action  # type: ignore[import-not-found]
@@ -287,14 +317,37 @@ def start_native_drag(window: Any) -> bool:
                 return bool(result[0])
             except Exception:
                 return False
-        return _begin_drag()
+        return _begin_action()
     except Exception:
         return False
 
 
+def start_native_drag(window: Any) -> bool:
+    """Initiate a native OS window drag via ReleaseCapture + WM_NCLBUTTONDOWN/HTCAPTION."""
+    return _post_nclbuttondown(window, HTCAPTION)
+
+
+def start_native_resize(window: Any, edge: str) -> bool:
+    """Initiate a native OS window resize for the given edge or corner."""
+    hit_test = RESIZE_EDGE_HITTEST.get(edge)
+    if hit_test is None:
+        return False
+    return _post_nclbuttondown(window, hit_test)
+
+
 __all__ = [
+    "HTBOTTOM",
+    "HTBOTTOMLEFT",
+    "HTBOTTOMRIGHT",
     "HTCAPTION",
+    "HTLEFT",
+    "HTRIGHT",
+    "HTTOP",
+    "HTTOPLEFT",
+    "HTTOPRIGHT",
     "MONITOR_DEFAULTTONEAREST",
+    "RESIZE_EDGE_HITTEST",
+    "ResizeEdge",
     "SWP_FRAMECHANGED",
     "SWP_NOZORDER",
     "SWP_SHOWWINDOW",
@@ -310,4 +363,5 @@ __all__ = [
     "is_windows",
     "set_window_bounds",
     "start_native_drag",
+    "start_native_resize",
 ]
