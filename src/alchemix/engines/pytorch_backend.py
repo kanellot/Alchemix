@@ -177,6 +177,10 @@ def _forward_tqdm_progress(on_progress: ProgressCallback | None) -> Iterator[Non
                 on_progress(float(pct_int), "inferring")
 
     class _ForwardingTqdm(base_tqdm):  # type: ignore[misc]
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            self._forwarded_n = 0.0
+            super().__init__(*args, **kwargs)
+
         def __iter__(self) -> Iterator[Any]:
             total: float | None = None
             with contextlib.suppress(Exception):
@@ -193,12 +197,20 @@ def _forward_tqdm_progress(on_progress: ProgressCallback | None) -> Iterator[Non
         def update(self, n: float | None = 1) -> Any:
             result = super().update(n)
             with contextlib.suppress(Exception):
+                if n is not None:
+                    self._forwarded_n = getattr(self, "_forwarded_n", 0.0) + float(n)
                 raw_total = getattr(self, "total", None)
                 raw_current = getattr(self, "n", None)
-                if raw_total is not None and raw_current is not None:
+                if raw_total is not None:
                     total = float(raw_total)
                     if total > 0:
-                        _emit_fraction(float(raw_current) / total)
+                        forwarded_n = getattr(self, "_forwarded_n", 0.0)
+                        current = (
+                            forwarded_n
+                            if getattr(self, "disable", False)
+                            else (float(raw_current) if raw_current is not None else forwarded_n)
+                        )
+                        _emit_fraction(current / total)
             return result
 
     class _TqdmModuleProxy:
