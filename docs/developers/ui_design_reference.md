@@ -1,12 +1,12 @@
 ---
 doc_id: DOC-DEV-UI
-version: "0.1.4"
+version: "0.1.5"
 status: "approved"
 applies_to_app: "0.1.x"
 last_updated: "2026-12-23"
 ---
 
-# Referencia Oficial de Diseño UI — Alchemix (v0.1.4)
+# Referencia Oficial de Diseño UI — Alchemix (v0.1.5)
 
 > **Propósito:** Fuente de verdad visual de **Alchemix** (estilo **RPG de finales de los 90** — piedra tallada, pergamino envejecido con tinta rojiza/sepia, jerarquía metálica Oro Luminoso vs. Plata Bruñida y barras de mármol veteado) para implementar el módulo de interfaz de usuario (`F1.5`: `FastAPI` + `pywebview` + Vite/TS + `wavesurfer.js` + assets precocinados vía `ADR-011`) sin ambigüedades.
 
@@ -59,7 +59,7 @@ last_updated: "2026-12-23"
 > * **Integración backend:** Confirmar invoca `POST /api/v1/system/uninstall` (`{ ok, supported }`). Si el entorno es un checkout de desarrollo (`.git/`) o no hay ventana nativa, muestra un aviso localizado sin cerrar la app ni borrar archivos.
 
 > **Adenda Logs de Diagnóstico en Ajustes (`E17` — v0.1.4):**
-> * **Toggle trilingüe en `SettingsModal` (`06`):** Interruptor **«Logs de diagnóstico»** (`CAT`: *«Logs de diagnòstic»*, `ES`: *«Logs de diagnóstico»*, `EN`: *«Diagnostic logs»*), desactivado por defecto (`enable_diagnostic_logs: false`), editado en borrador y persistido al pulsar *Guardar cambios*.
+> * **Toggle trilingüe en `SettingsModal` (`06`):** Interruptor **«Logs de diagnóstico»** (`CAT`: *«Logs de diagnòstic»*, `ES`: *«Logs de diagnóstico»*, `EN`: *«Diagnostic logs»*), activado por defecto en `0.1.x` (`enable_diagnostic_logs: true`, `E19`), desactivable explícitamente por el usuario, editado en borrador y persistido al pulsar *Guardar cambios*.
 > * **Botón *«Abrir carpeta de logs»*:** Acción secundaria en estética BG2 siempre accesible en Ajustes para inspeccionar `<data_dir>/logs/` (hasta 5 archivos rotativos) llamando a `POST /api/v1/system/logs/open-folder`.
 
 ---

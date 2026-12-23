@@ -1,6 +1,6 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.4"
+version: "0.1.5"
 spec_series: "0.1"
 implements_functional: "0.1.2"
 status: "approved"
@@ -8,9 +8,9 @@ applies_to_app: "0.1.x"
 last_updated: "2026-12-23"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.4)
+# Especificación Técnica — Alchemix (v0.1.5)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.4`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.5`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
 
 ---
 
@@ -392,7 +392,7 @@ class HardwareProfile:
    * Plantilla unificada de pergamino con iconos a pluma para *Espacio insuficiente en disco*, *Sin conexión a internet*, *Archivo de audio no válido/corrupto* y *Asset inaccesible por URL / error SHA-256*.
 5. **Ajustes, Logs de Diagnóstico y Desinstalación Limpia (`SettingsModal` — `06`, `E16`, `E17`):**
    * Incluye carpeta de resultados configurable, ruta de modelos gestionada en solo lectura, selector **`CAT | ES | EN`** y versión de Alchemix.
-   * Incorpora el toggle trilingüe **«Logs de diagnóstico»** (`enable_diagnostic_logs`, desactivado por defecto, guardado en borrador con *Guardar cambios*) y el botón **«Abrir carpeta de logs»** (`POST /api/v1/system/logs/open-folder`, ver `§4.5`).
+   * Incorpora el toggle trilingüe **«Logs de diagnóstico»** (activado por defecto en la serie `0.1.x` (`enable_diagnostic_logs: true`), desactivable por el usuario, guardado en borrador con *Guardar cambios*) y el botón **«Abrir carpeta de logs»** (`POST /api/v1/system/logs/open-folder`, ver `§4.5`).
    * Incorpora una acción discreta de peligro **«Desinstalar Alchemix…»** (`CAT | ES | EN`: *«Desinstal·lar Alchemix…»* / *«Desinstalar Alchemix…»* / *«Uninstall Alchemix…»*) que invoca `stopAll()` y abre un diálogo modal de confirmación explícita detallando qué se **eliminará** (aplicación, `models/`, `.venv/`, `logs/`, `config.json`) y qué se **conservará** (audios exportados en `output_dir`). Al confirmar, llama a `POST /api/v1/system/uninstall` (ver contrato completo en `§4.4`).
 
 #### Contrato de API REST y WebSocket (`/api/v1/*`)
@@ -530,7 +530,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
   "schema_version": "0.1.1",
   "language": "es",
   "onboarding_completed": true,
-  "enable_diagnostic_logs": false,
+  "enable_diagnostic_logs": true,
   "active_backend": "cuda",
   "active_mode": "normal",
   "installed_modes": ["light", "normal"],
@@ -547,7 +547,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
 > * `language`: `"cat" | "es" | "en"`. El valor por defecto en el primer arranque es `"es"` (Español), y el orden visual de selección es siempre **`CAT | ES | EN`**.
 > * `installed_modes`: lista de modos instalados (`ModeId[]`); **puede ser `[]`** si el usuario elimina todos los modos instalados.
 > * `active_mode`: `"light" | "normal" | "studio" | null`. Es **`null`** exclusivamente cuando `installed_modes` está vacío (`[]`). Si se elimina el modo activo y quedan otros modos instalados, el backend reasigna automáticamente `active_mode` al primer modo disponible en `installed_modes`.
-> * `enable_diagnostic_logs`: `boolean` opcional y retrocompatible (por defecto `false`). Activa o desactiva la escritura de logs de diagnóstico rotativos en `<data_dir>/logs/` (`E17`, `§4.5`).
+> * `enable_diagnostic_logs`: `boolean` opcional y retrocompatible (por defecto `true` en `0.1.x`; un `false` explícito se respeta siempre). Activa o desactiva la escritura de logs de diagnóstico rotativos en `<data_dir>/logs/` (`E17`, `E19`, `§4.5`).
 > * `ui_preferences.window_width` / `window_height`: definen el tamaño **restaurado (desmaximizado)** de la ventana (`1280×820` por defecto). La aplicación arranca siempre **maximizada por defecto** (`maximized=True`) sin requerir nuevos campos en `config.json`.
 
 ### 4.3. Esquema Completo de `manifests/models_manifest.json`
@@ -819,8 +819,8 @@ Permite capturar registros detallados en texto plano durante el *beta testing* m
 
 #### 1. Activación y Ciclo de Vida (`config.json`)
 
-* **Clave persistente (opcional y retrocompatible):** `enable_diagnostic_logs: bool = False`.
-* **Comportamiento cuando está en `false`:** **0 archivos creados y 0 operaciones I/O** de escritura en `<data_dir>/logs/`.
+* **Clave persistente (opcional y retrocompatible):** `enable_diagnostic_logs: bool = True`. Si la clave falta en `config.json` o vale `null`, resuelve a `true` por defecto en la serie `0.1.x` (`E19`).
+* **Comportamiento cuando está en `false` explícito:** Un `"enable_diagnostic_logs": false` explícito se respeta siempre, con **0 archivos creados y 0 operaciones I/O** de escritura en `<data_dir>/logs/`.
 * **Activación en caliente desde `SettingsModal` (`06`):** El cambio se aplica inmediatamente sin errores ni necesidad de reiniciar:
   * Al pasar de `false` → `true` (o al arrancar con `enable_diagnostic_logs = true`), se crea un nuevo archivo de sesión (aplicando rotación).
   * Al pasar de `true` → `false`, se detiene la escritura y se cierra limpiamente el descriptor de sesión.
@@ -854,7 +854,7 @@ Permite capturar registros detallados en texto plano durante el *beta testing* m
 
 #### 5. Integración UI (`SettingsModal`, Vista `06`)
 
-* **Toggle trilingüe (`CAT | ES | EN`):** *«Logs de diagnòstic»* / *«Logs de diagnóstico»* / *«Diagnostic logs»*, desactivado por defecto (`false`) y aplicado en borrador al pulsar *Guardar cambios*.
+* **Toggle trilingüe (`CAT | ES | EN`):** *«Logs de diagnòstic»* / *«Logs de diagnóstico»* / *«Diagnostic logs»*, activado por defecto en `0.1.x` (`true`) y aplicado en borrador al pulsar *Guardar cambios*.
 * **Botón *«Abrir carpeta de logs»*:** disponible tanto al activar la opción como para consultar logs de sesiones anteriores sin salir de Ajustes.
 
 ---
