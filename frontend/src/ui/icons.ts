@@ -57,6 +57,23 @@ export const ICONS = {
     <line x1="5" y1="5" x2="19" y2="19"/><line x1="19" y1="5" x2="5" y2="19"/>
   </svg>`,
 
+  winMinimize: `<svg class="bg2-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <line x1="5" y1="18" x2="19" y2="18"/>
+  </svg>`,
+
+  winMaximize: `<svg class="bg2-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="5" y="5" width="14" height="14" rx="1"/>
+  </svg>`,
+
+  winRestore: `<svg class="bg2-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <rect x="5" y="9" width="11" height="11" rx="1"/>
+    <path d="M9 9V6a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-3"/>
+  </svg>`,
+
+  winClose: `<svg class="bg2-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>
+  </svg>`,
+
   lockSmall: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
     <rect x="4" y="11" width="16" height="10" rx="1.5"/>
     <path d="M8 11V7a4 4 0 0 1 8 0v4"/>

@@ -2,8 +2,8 @@
  * TopBar component (DOC-DEV-UI v0.1.1).
  * - Brand plaque: Alchemix + smoking cauldron icon
  * - Active mode badge (or "no mode installed" warning badge / version badge)
- * - Models, Settings, and mandatory CAT | ES | EN language switcher
- * - Calls coordinator.stopAll() on every navigation or language change.
+ * - Models, Settings, mandatory CAT | ES | EN language switcher, and BG2 window controls
+ * - Calls coordinator.stopAll() on every navigation, language change, or window close.
  */
 
 import type { ModeId } from "../api/client";
@@ -18,10 +18,29 @@ export interface TopBarProps {
   version: string;
   showNavButtons: boolean;
   activeRoute: "workspace" | "modes" | "onboarding";
+  isWindowMaximized?: boolean;
   onOpenHome?: () => void;
   onOpenModes: () => void;
   onOpenSettings: () => void;
   onSelectLanguage: (lang: LanguageCode) => void;
+  onMinimizeWindow?: () => void;
+  onToggleMaximizeWindow?: () => void;
+  onCloseWindow?: () => void;
+}
+
+export function updateTopBarMaximizeButton(
+  header: HTMLElement | null,
+  isMaximized: boolean,
+): void {
+  if (!header) return;
+  const btn = header.querySelector<HTMLButtonElement>('[data-window-action="toggle-maximize"]');
+  if (!btn) return;
+  const label = t(
+    isMaximized ? "common.windowControls.restore" : "common.windowControls.maximize",
+  );
+  btn.setAttribute("aria-label", label);
+  btn.setAttribute("title", label);
+  btn.innerHTML = isMaximized ? ICONS.winRestore : ICONS.winMaximize;
 }
 
 export function renderTopBar(props: TopBarProps): HTMLElement {
@@ -30,6 +49,10 @@ export function renderTopBar(props: TopBarProps): HTMLElement {
 
   const currentLang = getLanguage();
   const modeBadgeHtml = buildBadgeHtml(props);
+  const isMaximized = Boolean(props.isWindowMaximized);
+  const maxLabel = t(
+    isMaximized ? "common.windowControls.restore" : "common.windowControls.maximize",
+  );
 
   const navHtml = props.showNavButtons
     ? `
@@ -57,13 +80,37 @@ export function renderTopBar(props: TopBarProps): HTMLElement {
       </div>
       ${modeBadgeHtml}
     </div>
+    <div class="bg2-topbar-drag pywebview-drag-region" aria-hidden="true"></div>
     <div class="bg2-topbar-right">
       ${navHtml}
       <div class="bg2-segmented" role="group" aria-label="${escapeHtml(t("common.languageLabel"))}">
         ${langButtonsHtml}
       </div>
+      <div class="bg2-window-controls" role="group" aria-label="${escapeHtml(t("common.windowControls.label"))}">
+        <button class="bg2-win-btn" type="button" data-window-action="minimize" aria-label="${escapeHtml(t("common.windowControls.minimize"))}" title="${escapeHtml(t("common.windowControls.minimize"))}">
+          ${ICONS.winMinimize}
+        </button>
+        <button class="bg2-win-btn" type="button" data-window-action="toggle-maximize" aria-label="${escapeHtml(maxLabel)}" title="${escapeHtml(maxLabel)}">
+          ${isMaximized ? ICONS.winRestore : ICONS.winMaximize}
+        </button>
+        <button class="bg2-win-btn bg2-win-close" type="button" data-window-action="close" aria-label="${escapeHtml(t("common.windowControls.close"))}" title="${escapeHtml(t("common.windowControls.close"))}">
+          ${ICONS.winClose}
+        </button>
+      </div>
     </div>
   `;
+
+  header.addEventListener("dblclick", (ev) => {
+    const target = ev.target as HTMLElement | null;
+    if (
+      target?.closest(
+        "button, a, [data-nav], [data-lang], [data-window-action], .bg2-segmented, .bg2-window-controls",
+      )
+    ) {
+      return;
+    }
+    props.onToggleMaximizeWindow?.();
+  });
 
   header.querySelector<HTMLElement>('[data-nav="home"]')?.addEventListener("click", () => {
     if (props.onOpenHome) {
@@ -95,6 +142,25 @@ export function renderTopBar(props: TopBarProps): HTMLElement {
       props.onSelectLanguage(code);
     });
   });
+
+  header
+    .querySelector<HTMLButtonElement>('[data-window-action="minimize"]')
+    ?.addEventListener("click", () => {
+      props.onMinimizeWindow?.();
+    });
+
+  header
+    .querySelector<HTMLButtonElement>('[data-window-action="toggle-maximize"]')
+    ?.addEventListener("click", () => {
+      props.onToggleMaximizeWindow?.();
+    });
+
+  header
+    .querySelector<HTMLButtonElement>('[data-window-action="close"]')
+    ?.addEventListener("click", () => {
+      props.coordinator.stopAll();
+      props.onCloseWindow?.();
+    });
 
   return header;
 }

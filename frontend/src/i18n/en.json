@@ -12,6 +12,13 @@
     "openFolder": "Open Folder",
     "loading": "Loading...",
     "languageLabel": "Language",
+    "windowControls": {
+      "label": "Window controls",
+      "minimize": "Minimize",
+      "maximize": "Maximize",
+      "restore": "Restore",
+      "close": "Close"
+    },
     "noModeInstalledBadge": "No mode installed",
     "modeIncompleteBadge": "Incomplete",
     "modeNames": {

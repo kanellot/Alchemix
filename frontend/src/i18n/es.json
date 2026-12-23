@@ -12,6 +12,13 @@
     "openFolder": "Abrir carpeta",
     "loading": "Cargando...",
     "languageLabel": "Idioma",
+    "windowControls": {
+      "label": "Controles de ventana",
+      "minimize": "Minimizar",
+      "maximize": "Maximizar",
+      "restore": "Restaurar",
+      "close": "Cerrar"
+    },
     "noModeInstalledBadge": "Sin modo instalado",
     "modeIncompleteBadge": "Incompleto",
     "modeNames": {

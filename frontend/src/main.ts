@@ -42,7 +42,7 @@ import { renderModeManagerView } from "./ui/ModeManagerView";
 import { renderOnboardingWizard } from "./ui/OnboardingWizard";
 import { renderSettingsModal } from "./ui/SettingsModal";
 import { type TaskProgressModalHandle, createTaskProgressModal } from "./ui/TaskProgressModal";
-import { renderTopBar } from "./ui/TopBar";
+import { renderTopBar, updateTopBarMaximizeButton } from "./ui/TopBar";
 
 type Route = "workspace" | "modes" | "onboarding";
 
@@ -64,6 +64,7 @@ interface AppState {
   originalAudio: AudioRecord | null;
   result: ResultViewData | null;
   zeroModesBanner: boolean;
+  isWindowMaximized: boolean;
   modal: ActiveModal;
 }
 
@@ -79,6 +80,7 @@ const state: AppState = {
   originalAudio: null,
   result: null,
   zeroModesBanner: false,
+  isWindowMaximized: false,
   modal: { kind: "none" },
 };
 
@@ -115,6 +117,7 @@ let activeWorkspaceHandle: MainWorkspaceHandle | null = null;
 let activeJobModal: TaskProgressModalHandle | null = null;
 let activeDownloadModal: DownloadProgressModalHandle | null = null;
 let volumePersistTimer: number | null = null;
+let windowStateResizeTimer: number | null = null;
 const pendingWsEvents: WsEvent[] = [];
 const MAX_PENDING_WS_EVENTS = 64;
 
@@ -570,6 +573,38 @@ function replayPendingWsEvents(): void {
   }
 }
 
+function syncMaximizeButtonInPlace(): void {
+  const header = viewContainer.querySelector<HTMLElement>(".bg2-topbar");
+  updateTopBarMaximizeButton(header, state.isWindowMaximized);
+}
+
+function handleMinimizeWindow(): void {
+  void api.minimizeWindow().catch(() => {
+    // Ignore when running outside pywebview.
+  });
+}
+
+function handleToggleMaximizeWindow(): void {
+  void api
+    .toggleMaximizeWindow()
+    .then((res) => {
+      if (res.ok) {
+        state.isWindowMaximized = res.is_maximized;
+        syncMaximizeButtonInPlace();
+      }
+    })
+    .catch(() => {
+      // Ignore when running outside pywebview.
+    });
+}
+
+function handleCloseWindow(): void {
+  coordinator.stopAll();
+  void api.closeWindow().catch(() => {
+    // Ignore when running outside pywebview.
+  });
+}
+
 function renderView(): void {
   clearWorkspaceHandle();
   viewContainer.innerHTML = "";
@@ -593,6 +628,7 @@ function renderView(): void {
     version: APP_VERSION,
     showNavButtons: state.route !== "onboarding",
     activeRoute: state.route,
+    isWindowMaximized: state.isWindowMaximized,
     onOpenHome:
       state.route === "modes"
         ? () => {
@@ -608,6 +644,9 @@ function renderView(): void {
     onSelectLanguage: (lang) => {
       void handleSelectLanguage(lang);
     },
+    onMinimizeWindow: handleMinimizeWindow,
+    onToggleMaximizeWindow: handleToggleMaximizeWindow,
+    onCloseWindow: handleCloseWindow,
   });
   viewContainer.appendChild(topBar);
 
@@ -859,6 +898,26 @@ window.addEventListener("keydown", (ev) => {
   }
 });
 
+window.addEventListener("resize", () => {
+  if (windowStateResizeTimer !== null) {
+    window.clearTimeout(windowStateResizeTimer);
+  }
+  windowStateResizeTimer = window.setTimeout(() => {
+    windowStateResizeTimer = null;
+    void api
+      .getWindowState()
+      .then((res) => {
+        if (state.isWindowMaximized !== res.is_maximized) {
+          state.isWindowMaximized = res.is_maximized;
+          syncMaximizeButtonInPlace();
+        }
+      })
+      .catch(() => {
+        // Ignore when running outside pywebview.
+      });
+  }, 120);
+});
+
 async function bootstrap(): Promise<void> {
   setLanguage(DEFAULT_LANGUAGE);
   renderView();
@@ -869,14 +928,16 @@ async function bootstrap(): Promise<void> {
   eventsClient.connect();
 
   try {
-    const [config, hardware, catalog] = await Promise.all([
+    const [config, hardware, catalog, windowState] = await Promise.all([
       api.getConfig(),
       api.getHardware(),
       api.getCatalog(),
+      api.getWindowState().catch(() => ({ is_maximized: false })),
     ]);
     state.config = config;
     state.hardware = hardware;
     state.modes = catalog.modes;
+    state.isWindowMaximized = windowState.is_maximized;
     setLanguage(normalizeLanguage(config.language ?? DEFAULT_LANGUAGE));
     coordinator.setVolume(config.ui_preferences.volume);
 
