@@ -145,7 +145,7 @@ class AppConfig:
     active_mode: ModeId | None = None
     installed_modes: list[ModeId] = field(default_factory=list)
     output_dir: str = field(default_factory=lambda: str(get_default_output_dir()))
-    enable_diagnostic_logs: bool = False
+    enable_diagnostic_logs: bool = True
     ui_preferences: UiPreferences = field(default_factory=UiPreferences)
 
     def __post_init__(self) -> None:
@@ -226,6 +226,9 @@ class AppConfig:
             str(raw_output_dir) if raw_output_dir is not None else str(get_default_output_dir())
         )
 
+        raw_diag_logs = data.get("enable_diagnostic_logs")
+        enable_diagnostic_logs = True if raw_diag_logs is None else bool(raw_diag_logs)
+
         return cls(
             schema_version=schema_version,
             language=cast(LanguageCode, data.get("language", "es")),
@@ -234,7 +237,7 @@ class AppConfig:
             active_mode=cast(ModeId | None, data.get("active_mode")),
             installed_modes=cast(list[ModeId], list(raw_modes)),
             output_dir=output_dir,
-            enable_diagnostic_logs=bool(data.get("enable_diagnostic_logs", False)),
+            enable_diagnostic_logs=enable_diagnostic_logs,
             ui_preferences=UiPreferences.from_dict(raw_ui),
         )
 

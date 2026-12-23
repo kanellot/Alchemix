@@ -35,7 +35,7 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
 
   let draftOutputDir = props.config.output_dir;
   let draftLanguage: LanguageCode = props.config.language;
-  let draftDiagnosticLogs = Boolean(props.config.enable_diagnostic_logs);
+  let draftDiagnosticLogs = props.config.enable_diagnostic_logs ?? true;
 
   const backdrop = document.createElement("div");
   backdrop.className = "bg2-modal-backdrop";
