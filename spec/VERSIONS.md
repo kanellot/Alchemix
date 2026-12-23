@@ -8,7 +8,7 @@
 
 | Serie App | Spec Funcional (`SPEC-FUNC`) | Spec Técnica (`SPEC-TECH`) | Arquitectura (`SPEC-ARCH`) | Decisiones (`SPEC-ADR`) | Fases (`SPEC-PHASES`) | Estado | Git Tag | Fecha |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- | :---: |
-| `0.1.x` | [`0.1.2`](./especificacion_funcional.md) (`approved`) | [`0.1.5`](./especificacion_tecnica.md) (`approved`) | [`0.1.1`](./arquitectura_software.md) (`approved`) | [`0.1.1`](./ADRs.md) (`approved`) | [`0.1.1`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1 (Alchemix, lista para Fase 1) | `spec_v0.1.1` | 2026-12-23 |
+| `0.1.x` | [`0.1.2`](./especificacion_funcional.md) (`approved`) | [`0.1.6`](./especificacion_tecnica.md) (`approved`) | [`0.1.1`](./arquitectura_software.md) (`approved`) | [`0.1.1`](./ADRs.md) (`approved`) | [`0.1.1`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1 (Alchemix, lista para Fase 1) | `spec_v0.1.1` | 2026-12-23 |
 
 ---
 
@@ -52,3 +52,4 @@
 * **2026-12-23:** Actualizados `SPEC-FUNC` (`0.1.2`), `SPEC-TECH` (`0.1.3`), `DOC-DEV-UI` (`0.1.3`) y `DOC-USER-INDEX` (`0.1.2`) (estados preservados, PATCH — `E16.1`): contrato de desinstalación limpia completa (`scripts/uninstall.py`, `<data_dir>` + `<config_dir>`, protección estricta de `output_dir`, `POST /api/v1/system/uninstall` y confirmación en `SettingsModal`).
 * **2026-12-23:** Actualizados `SPEC-TECH` (`0.1.4`) y `DOC-DEV-UI` (`0.1.4`) (`approved` preservado, PATCH — `E17.1`): contrato de logs de diagnóstico rotativos (`enable_diagnostic_logs`, `<data_dir>/logs/`, `MAX_LOG_FILES = 5`, redacción de tokens, endpoints `/api/v1/system/logs/*`, toggle + botón en `SettingsModal`) y alineación de `§4.4` (`--config-dir`, `no_external_python`).
 * **2026-12-23:** Actualizados `SPEC-TECH` (`0.1.5`) y `DOC-DEV-UI` (`0.1.5`) (`approved` preservado, PATCH — `E19.1`): `enable_diagnostic_logs` pasa a `true` por defecto en la serie `0.1.x` (ausente/`null` → `true`; `false` explícito se respeta siempre con 0 archivos y 0 I/O).
+* **2026-12-23:** Actualizado `SPEC-TECH` (`0.1.6`, `approved` preservado, PATCH — `E17.5`): `§4.5` amplía la cobertura obligatoria de logs a detección de hardware (`detect_hardware.py`), bootstrap del motor (`bootstrap.py`), descarga/verificación/reparación/borrado de modelos (`installer/*`, `routes_models.py`) e higiene de arranque, además de la preservación del handler activo bajo `uvicorn` (`B01`).

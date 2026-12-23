@@ -1,6 +1,6 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.5"
+version: "0.1.6"
 spec_series: "0.1"
 implements_functional: "0.1.2"
 status: "approved"
@@ -8,7 +8,7 @@ applies_to_app: "0.1.x"
 last_updated: "2026-12-23"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.5)
+# Especificación Técnica — Alchemix (v0.1.6)
 
 > **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.5`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
 
@@ -824,6 +824,7 @@ Permite capturar registros detallados en texto plano durante el *beta testing* m
 * **Activación en caliente desde `SettingsModal` (`06`):** El cambio se aplica inmediatamente sin errores ni necesidad de reiniciar:
   * Al pasar de `false` → `true` (o al arrancar con `enable_diagnostic_logs = true`), se crea un nuevo archivo de sesión (aplicando rotación).
   * Al pasar de `true` → `false`, se detiene la escritura y se cierra limpiamente el descriptor de sesión.
+* **Preservación del handler activo bajo `uvicorn` (`B01`):** El arranque del servidor HTTP embebido (`uvicorn`) no debe cerrar ni reiniciar el `FileHandler` de diagnóstico ya configurado en el logger `"alchemix"` (p. ej. usando `log_config=None` en `uvicorn.Config` y/o stream resiliente en el gestor de logs) para garantizar que `[EVENT:api]`, `[EVENT:client_error]` y los registros `alchemix.*` del proceso padre se escriban siempre en el archivo de sesión.
 
 #### 2. Ubicación y Rotación (`MAX_LOG_FILES = 5`)
 
@@ -842,8 +843,11 @@ Permite capturar registros detallados en texto plano durante el *beta testing* m
 1. **Cabecera de sesión:** versión de la app, SO y arquitectura, perfil de hardware completo (CPU, RAM, GPUs detectadas, drivers), `recommended_backend`, `active_backend`, disponibilidad efectiva de los motores (`PyTorch`, `ONNX Runtime`, `MLX`, `OpenVINO`), `active_mode` e `installed_modes`.
 2. **Llamadas API (middleware FastAPI):** timestamp ISO, método HTTP, ruta, código de estado HTTP, duración (`ms`) y `error_code` cuando exista.
    * **Redacción obligatoria de secretos:** enmascarar **siempre** el encabezado **`X-Session-Token`** y cualquier query param **`?token=...`** (sustituidos por `[REDACTED]`). Ningún token de sesión ni credencial puede aparecer en el log.
-3. **Inferencia y descargas (incluyendo subproceso aislado de `jobs.py`):** modo activo, tarea (`acapella` / `instrumental` / `stems`), motor y dispositivo real utilizado (p. ej. en `pytorch_backend.py`), mensajes de `audio-separator`, duraciones de carga e inferencia, progreso/errores de descarga y ***traceback* completo** ante cualquier fallo.
-4. **Errores críticos de frontend (acotados):** fallos JS/WebGL recibidos vía `POST /api/v1/system/logs/client-error` (`message`, `source?`, `stack?`) truncados a un tamaño máximo seguro.
+3. **Detección de hardware (`launcher/detect_hardware.py`, 100 % stdlib `logging`):** resultado, fallos y *timeouts* de cada sonda del sistema (`nvidia-smi`, `Win32_VideoController`, `lspci`, `sw_vers`, RAM/SO), errores de JSON inválido, adaptadores ignorados (p. ej. *Microsoft Basic Render Driver*), GPU seleccionada y `recommended_backend`, advertencias accionables (`warnings`) y restricciones de modos.
+4. **Descarga y bootstrap del motor de inferencia (`launcher/bootstrap.py`, 100 % stdlib `logging`):** verificación del hash de `uv.lock` (`lock_hash` vs. hash almacenado y `needs_sync`), ejecución de `uv python install` y `uv sync --frozen --extra <backend>` con códigos de salida y `stdout`/`stderr` redactados, resultado y `stderr` del *smoke test* por backend, degradación/fallback (`cuda -> directml -> cpu`, etc.) y `BootstrapResult` final. Cuando el bootstrap corre antes de `app.py`, admite adjuntar el log de sesión pre-app en `<data_dir>/logs/` respetando `enable_diagnostic_logs` y la rotación `MAX_LOG_FILES = 5`.
+5. **Descarga, verificación, reparación y borrado de modelos (`installer/downloader.py`, `installer/manager.py`, `api/routes_models.py`) e higiene de arranque (`app.py`):** plan previo de operación (`mode`, assets faltantes/omitidos, bytes totales, requeridos y libres en disco), inicio/fin/cancelación/duración/velocidad de descarga, cada intento y salto entre *mirrors* (URL redactada sin credenciales ni tokens, código HTTP o fallo de red), resultado de la verificación SHA-256 (mismatch esperado vs. real), operaciones de reparación/borrado de modo, limpieza de carpetas y parciales huérfanos (`*.tmp_*` / `*.part`) en `run_startup_hygiene` y ***traceback* completo** ante excepciones inesperadas (incluido el trabajador en segundo plano).
+6. **Inferencia (incluyendo subproceso aislado de `jobs.py`):** modo activo, tarea (`acapella` / `instrumental` / `stems`), motor y dispositivo real utilizado (p. ej. en `pytorch_backend.py`), mensajes de `audio-separator`, duraciones de carga e inferencia y ***traceback* completo** ante cualquier fallo.
+7. **Errores críticos de frontend (acotados):** fallos JS/WebGL recibidos vía `POST /api/v1/system/logs/client-error` (`message`, `source?`, `stack?`) truncados a un tamaño máximo seguro.
 
 #### 4. Endpoints Autenticados `/api/v1/system/logs/*` (requieren `X-Session-Token`)
 
