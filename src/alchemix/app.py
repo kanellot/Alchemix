@@ -86,6 +86,7 @@ def main() -> None:
         host=HOST,
         port=port,
         log_level="warning",
+        log_config=None,
     )
     server = uvicorn.Server(uv_config)
     server_thread = threading.Thread(target=server.run, daemon=True)

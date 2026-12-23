@@ -277,12 +277,25 @@ class DiagnosticLogManager:
 
     def _write_raw_line_unlocked(self, line: str) -> None:
         handler = self._handler
-        if handler is None or handler.stream is None:
+        if handler is None or not self._enabled:
             return
+        stream = handler.stream
+        if stream is None or getattr(stream, "closed", False):
+            try:
+                new_stream = handler._open()
+                if stream is None:
+                    handler.setStream(new_stream)
+                else:
+                    handler.stream = new_stream
+                stream = handler.stream
+            except Exception:
+                return
+            if stream is None or getattr(stream, "closed", False):
+                return
         safe_line = redact_secrets(line)
         try:
-            handler.stream.write(safe_line + "\n")
-            handler.stream.flush()
+            stream.write(safe_line + "\n")
+            stream.flush()
         except Exception:
             pass
 
@@ -301,6 +314,11 @@ class DiagnosticLogManager:
 
             self._enabled = True
             if self._handler is not None and self._log_path is not None:
+                logger = logging.getLogger("alchemix")
+                if logger.level == logging.NOTSET or logger.level > logging.INFO:
+                    logger.setLevel(logging.INFO)
+                if self._handler not in logger.handlers:
+                    logger.addHandler(self._handler)
                 return self._log_path
 
             self.logs_dir.mkdir(parents=True, exist_ok=True)
