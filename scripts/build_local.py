@@ -13,8 +13,11 @@ import hashlib
 import os
 import platform
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
+import tomllib
 import zipfile
 from pathlib import Path
 
@@ -80,6 +83,8 @@ def _is_excluded_rel_path(rel_posix: str) -> bool:
     if not parts:
         return True
     if parts[0] in EXCLUDED_TOP_LEVEL_NAMES:
+        return True
+    if len(parts) >= 2 and parts[0] == "scripts" and parts[1] == "packaging":
         return True
     if "__pycache__" in parts or rel_posix.endswith((".pyc", ".pyo")):
         return True
@@ -219,6 +224,216 @@ def _run_step(cmd: list[str], cwd: Path) -> None:
         raise RuntimeError(f"Command failed ({completed.returncode}): {' '.join(cmd)}")
 
 
+def detect_native_artifact_name() -> str:
+    """Return the single-file native executable/installer name for the current OS."""
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    arch = "arm64" if machine in {"arm64", "aarch64"} else "x64"
+    if system == "windows":
+        return f"Alchemix-{arch}-windows.exe"
+    if system == "darwin":
+        return f"Alchemix-{arch}-macos.dmg"
+    linux_arch = "x86_64" if arch == "x64" else arch
+    return f"Alchemix-{linux_arch}-linux.AppImage"
+
+
+def stage_payload(dest_dir: Path, repo_root: Path = REPO_ROOT) -> Path:
+    """Copy all release payload files into dest_dir, excluding dev-only paths."""
+    target = Path(dest_dir).resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    for abs_path, rel_posix in collect_release_files(repo_root):
+        out_path = target / rel_posix
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(abs_path, out_path)
+    return target
+
+
+def resolve_uv_binary(explicit_path: Path | None = None) -> Path:
+    """Resolve the uv binary path to bundle into native release artifacts."""
+    if explicit_path is not None:
+        candidate = Path(explicit_path).resolve()
+        if not candidate.is_file():
+            raise FileNotFoundError(f"Specified --uv-binary not found: {candidate}")
+        return candidate
+    found = shutil.which("uv")
+    if found:
+        return Path(found).resolve()
+    raise FileNotFoundError("Could not locate 'uv' binary. Pass --uv-binary explicitly.")
+
+
+def _enforce_size_gate(artifact_path: Path, max_bytes: int) -> None:
+    size_bytes = artifact_path.stat().st_size
+    if size_bytes >= max_bytes:
+        artifact_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"Release artifact {artifact_path.name} exceeds size gate: "
+            f"{size_bytes} bytes >= {max_bytes} bytes (80 MB limit)."
+        )
+
+
+def _read_project_version(repo_root: Path) -> str:
+    pyproject = repo_root / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+            project = data.get("project")
+            if isinstance(project, dict) and isinstance(project.get("version"), str):
+                return str(project["version"])
+        except (OSError, tomllib.TOMLDecodeError):
+            pass
+    return "0.1.0"
+
+
+def _find_makensis() -> str:
+    found = shutil.which("makensis")
+    if found:
+        return found
+    for fallback in (
+        Path(r"C:\Program Files (x86)\NSIS\makensis.exe"),
+        Path(r"C:\Program Files\NSIS\makensis.exe"),
+    ):
+        if fallback.is_file():
+            return str(fallback)
+    raise FileNotFoundError("NSIS 'makensis' executable not found on PATH or standard locations.")
+
+
+def _find_appimagetool() -> str:
+    env_override = os.environ.get("APPIMAGETOOL", "").strip()
+    if env_override and Path(env_override).is_file():
+        return env_override
+    found = shutil.which("appimagetool")
+    if found:
+        return found
+    fallback = Path("/tmp/appimagetool")
+    if fallback.is_file():
+        return str(fallback)
+    raise FileNotFoundError("Could not locate 'appimagetool' executable.")
+
+
+def _run_step_with_env(cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
+    completed = subprocess.run(cmd, cwd=str(cwd), env=env, check=False)
+    if completed.returncode != 0:
+        raise RuntimeError(f"Command failed ({completed.returncode}): {' '.join(cmd)}")
+
+
+def build_native_artifact(
+    *,
+    repo_root: Path = REPO_ROOT,
+    output_dir: Path = DEFAULT_OUTPUT_DIR,
+    uv_binary: Path | None = None,
+    max_bytes: int = MAX_ARTIFACT_BYTES,
+) -> tuple[Path, Path]:
+    """Build single-file native executable/installer (.exe/.AppImage/.dmg) with bundled uv."""
+    root = Path(repo_root).resolve()
+    out_dir = Path(output_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    uv_path = resolve_uv_binary(uv_binary)
+    artifact_name = detect_native_artifact_name()
+    artifact_path = out_dir / artifact_name
+
+    spec_path = root / "scripts" / "packaging" / "alchemix.spec"
+    if not spec_path.is_file():
+        raise FileNotFoundError(f"PyInstaller spec not found: {spec_path}")
+
+    with tempfile.TemporaryDirectory(prefix="alchemix_build_") as tmp:
+        tmp_path = Path(tmp)
+        payload_dir = stage_payload(tmp_path / "payload", root)
+        pyi_dist = tmp_path / "pyi_dist"
+        pyi_work = tmp_path / "pyi_work"
+
+        pyi_env = os.environ.copy()
+        pyi_env["ALCHEMIX_STAGED_PAYLOAD"] = str(payload_dir)
+        pyi_env["ALCHEMIX_UV_BINARY"] = str(uv_path)
+        _run_step_with_env(
+            [
+                sys.executable,
+                "-m",
+                "PyInstaller",
+                "--noconfirm",
+                "--clean",
+                "--distpath",
+                str(pyi_dist),
+                "--workpath",
+                str(pyi_work),
+                str(spec_path),
+            ],
+            root,
+            env=pyi_env,
+        )
+
+        onedir = pyi_dist / "Alchemix"
+        system = platform.system().lower()
+        if system == "windows":
+            makensis = _find_makensis()
+            nsi_script = root / "scripts" / "packaging" / "windows" / "alchemix.nsi"
+            icon_path = root / "src" / "alchemix" / "assets" / "alchemix.ico"
+            version = _read_project_version(root)
+            _run_step_with_env(
+                [
+                    makensis,
+                    f"/DPAYLOAD_DIR={onedir}",
+                    f"/DOUTFILE={artifact_path}",
+                    f"/DICON_PATH={icon_path}",
+                    f"/DVERSION={version}",
+                    str(nsi_script),
+                ],
+                root,
+            )
+        elif system == "darwin":
+            dmg_stage = tmp_path / "dmg_stage"
+            dmg_stage.mkdir(parents=True, exist_ok=True)
+            app_bundle = pyi_dist / "Alchemix.app"
+            shutil.copytree(app_bundle, dmg_stage / "Alchemix.app", symlinks=True)
+            applications_link = dmg_stage / "Applications"
+            if not applications_link.exists():
+                applications_link.symlink_to("/Applications")
+            _run_step_with_env(
+                [
+                    "hdiutil",
+                    "create",
+                    "-volname",
+                    "Alchemix",
+                    "-srcfolder",
+                    str(dmg_stage),
+                    "-ov",
+                    "-format",
+                    "UDZO",
+                    str(artifact_path),
+                ],
+                root,
+            )
+        else:
+            appdir = tmp_path / "Alchemix.AppDir"
+            usr_bin = appdir / "usr" / "bin"
+            usr_bin.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(onedir, usr_bin, symlinks=True)
+
+            apprun_src = root / "scripts" / "packaging" / "linux" / "AppRun"
+            apprun_dst = appdir / "AppRun"
+            shutil.copy2(apprun_src, apprun_dst)
+            apprun_dst.chmod(apprun_dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+            desktop_src = root / "scripts" / "packaging" / "linux" / "alchemix.desktop"
+            shutil.copy2(desktop_src, appdir / "alchemix.desktop")
+
+            icon_src = root / "src" / "alchemix" / "assets" / "alchemix.png"
+            shutil.copy2(icon_src, appdir / "alchemix.png")
+
+            tool_env = os.environ.copy()
+            tool_env["APPIMAGE_EXTRACT_AND_RUN"] = "1"
+            machine = platform.machine().lower()
+            tool_env["ARCH"] = "aarch64" if machine in {"arm64", "aarch64"} else "x86_64"
+            _run_step_with_env(
+                [_find_appimagetool(), str(appdir), str(artifact_path)],
+                root,
+                env=tool_env,
+            )
+
+    _enforce_size_gate(artifact_path, max_bytes)
+    sums_path = write_sha256_sums([artifact_path], out_dir)
+    return artifact_path, sums_path
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Alchemix local/CI Thin Bootstrapper builder")
     parser.add_argument(
@@ -242,6 +457,18 @@ def main() -> int:
         default=DEFAULT_OUTPUT_DIR,
         help="Directory to write release archive and SHA256SUMS.txt (default: dist/).",
     )
+    parser.add_argument(
+        "--format",
+        choices=("zip", "native"),
+        default="zip",
+        help="Artifact format: 'zip' (dev parity, default) or 'native' (.exe/.AppImage/.dmg).",
+    )
+    parser.add_argument(
+        "--uv-binary",
+        type=Path,
+        default=None,
+        help="Path to the uv/uv.exe binary to bundle when building with --format native.",
+    )
     args = parser.parse_args()
 
     bake_script = REPO_ROOT / "scripts" / "bake_ui_assets.py"
@@ -255,10 +482,19 @@ def main() -> int:
         npm_exe = shutil.which("npm") or "npm"
         _run_step([npm_exe, "--prefix", "frontend", "run", "build"], REPO_ROOT)
 
-    archive_path, sums_path = build_release_archive(
-        repo_root=REPO_ROOT,
-        output_dir=args.output_dir,
-    )
+    if args.format == "native":
+        if args.install_local:
+            raise ValueError("--install-local is only supported with --format zip.")
+        archive_path, sums_path = build_native_artifact(
+            repo_root=REPO_ROOT,
+            output_dir=args.output_dir,
+            uv_binary=args.uv_binary,
+        )
+    else:
+        archive_path, sums_path = build_release_archive(
+            repo_root=REPO_ROOT,
+            output_dir=args.output_dir,
+        )
     size_mb = archive_path.stat().st_size / (1024 * 1024)
     print(f"OK: Built {archive_path} ({size_mb:.2f} MB < 80 MB gate)")
     print(f"OK: Wrote {sums_path}")

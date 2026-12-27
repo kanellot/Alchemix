@@ -18,7 +18,7 @@ jobs:
           - os: windows-latest
             target: x64-windows
           - os: ubuntu-latest
-            target: x64-linux
+            target: x86_64-linux
           - os: macos-15
             target: arm64-macos
 
@@ -41,18 +41,52 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Install packaging dependencies only
+        run: uv sync --only-group packaging --frozen
+
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
 
-      - name: Build Thin Bootstrapper (< 80 MB gate, excludes ui_graphics/)
-        run: uv run --no-default-groups python scripts/build_local.py --output-dir dist
+      - name: Ensure NSIS is available (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y
+          }
+          if (Test-Path "C:\Program Files (x86)\NSIS") {
+            "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Download appimagetool (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl -fsSL -o /tmp/appimagetool https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x /tmp/appimagetool
+          echo "APPIMAGETOOL=/tmp/appimagetool" >> "$GITHUB_ENV"
+
+      - name: Build native single-file Thin Bootstrapper (< 80 MB gate, Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $uvBin = (Get-Command uv).Source
+          uv run --no-default-groups --only-group packaging --frozen python scripts/build_local.py --format native --uv-binary "$uvBin" --output-dir dist
+
+      - name: Build native single-file Thin Bootstrapper (< 80 MB gate, Linux/macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          UV_BIN="$(command -v uv)"
+          uv run --no-default-groups --only-group packaging --frozen python scripts/build_local.py --format native --uv-binary "$UV_BIN" --output-dir dist
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: alchemix-${{ matrix.target }}
           path: |
-            dist/Alchemix-*.zip
+            dist/Alchemix-*.exe
+            dist/Alchemix-*.AppImage
+            dist/Alchemix-*.dmg
             dist/SHA256SUMS.txt
 
   publish:
@@ -70,12 +104,14 @@ jobs:
         run: |
           rm -f artifacts/SHA256SUMS.txt
           cd artifacts
-          sha256sum Alchemix-*.zip > SHA256SUMS.txt
+          sha256sum Alchemix-*.exe Alchemix-*.AppImage Alchemix-*.dmg > SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            artifacts/Alchemix-*.zip
+            artifacts/Alchemix-*.exe
+            artifacts/Alchemix-*.AppImage
+            artifacts/Alchemix-*.dmg
             artifacts/SHA256SUMS.txt
           generate_release_notes: true

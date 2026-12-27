@@ -179,8 +179,11 @@ Consulta también [frontend/public/fonts/README.md](../../frontend/public/fonts/
 `scripts/build_local.py` es el único script de empaquetado tanto en desarrollo local como en `.github/workflows/release.yml` (paridad local ↔ CI):
 
 ```bash
-# Build completo: valida hash UI + npm run build + zip en dist/ + SHA256SUMS.txt
+# Build ZIP local (desarrollo): valida hash UI + npm run build + zip en dist/ + SHA256SUMS.txt
 uv run python scripts/build_local.py
+
+# Build nativo ejecutable único (.exe NSIS / .AppImage / .dmg) con uv empaquetado:
+uv run --only-group packaging python scripts/build_local.py --format native --uv-binary <ruta-a-uv> --output-dir dist
 
 # Build y despliegue directo en el directorio local del usuario preservando datos
 uv run python scripts/build_local.py --install-local
@@ -190,10 +193,12 @@ uv run python scripts/build_local.py --install-local
 
 | Flag | Efecto |
 | :--- | :--- |
+| `--format zip\|native` | Genera `.zip` (por defecto en local) o artefacto nativo único (`.exe` NSIS, `.AppImage`, `.dmg`). |
+| `--uv-binary <ruta>` | Empaqueta el binario `uv` dentro del artefacto nativo (plantillas en `scripts/packaging/`). |
 | `--bake` | Ejecuta `scripts/bake_ui_assets.py` antes de validar el hash del manifiesto. |
 | `--skip-frontend` | Omite `npm --prefix frontend run build` si no hubo cambios en `frontend/`. |
 | `--install-local` | Extrae el artefacto en el directorio estándar de instalación del usuario (ver abajo). |
-| `--output-dir <ruta>` | Cambia el directorio de salida del `.zip` y `SHA256SUMS.txt` (por defecto: `dist/`). |
+| `--output-dir <ruta>` | Cambia el directorio de salida del artefacto y `SHA256SUMS.txt` (por defecto: `dist/`). |
 
 ### Qué incluye, qué excluye y qué preserva
 
@@ -232,7 +237,7 @@ npm --prefix frontend ci
 npm --prefix frontend run build
 ```
 
-> **Release automático (`release.yml`):** al publicar un tag `v*.*.*`, GitHub Actions compila en paralelo `windows-latest` (`x64-windows`), `ubuntu-latest` (`x64-linux`) y `macos-15` (`arm64-macos`) invocando `uv run python scripts/build_local.py --output-dir dist`, consolida `SHA256SUMS.txt` y publica la release.
+> **Release automático (`release.yml`):** al publicar un tag `v*.*.*`, GitHub Actions instala solo el grupo `packaging` (`uv sync --only-group packaging --frozen`), compila en paralelo un único ejecutable `< 80 MiB` por SO con `uv` empaquetado (`Alchemix-x64-windows.exe` NSIS, `Alchemix-x86_64-linux.AppImage`, `Alchemix-arm64-macos.dmg`) invocando `uv run --no-default-groups --only-group packaging python scripts/build_local.py --format native --uv-binary <ruta-a-uv> --output-dir dist`, consolida `SHA256SUMS.txt` y publica la release.
 
 ---
 

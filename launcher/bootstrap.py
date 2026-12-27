@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -213,10 +214,42 @@ def fallback_backend(os_name: str, current_backend: BackendId) -> BackendId:
     return "cpu"
 
 
-def _default_command_runner(cmd: Sequence[str], cwd: Path | None) -> int:
+def find_uv_executable(search_dirs: Sequence[Path] | None = None) -> str:
+    """Locate a bundled uv binary first, then fall back to PATH."""
+    exe_names = ("uv.exe", "uv") if sys.platform == "win32" else ("uv",)
+    candidates_dirs: list[Path] = []
+    if search_dirs is not None:
+        candidates_dirs.extend(Path(d) for d in search_dirs)
+    meipass = getattr(sys, "_MEIPASS", None)
+    if isinstance(meipass, str) and meipass:
+        candidates_dirs.append(Path(meipass))
+    exe_parent = Path(sys.executable).resolve().parent
+    candidates_dirs.append(exe_parent)
+    candidates_dirs.append(exe_parent / "bin")
+
+    for directory in candidates_dirs:
+        for name in exe_names:
+            candidate = directory / name
+            if candidate.is_file() and (
+                sys.platform == "win32" or os.access(candidate, os.X_OK)
+            ):
+                return str(candidate)
+
+    which_uv = shutil.which("uv")
+    if which_uv:
+        return which_uv
+    raise FileNotFoundError("Could not locate bundled 'uv' executable or find 'uv' on PATH.")
+
+
+def _default_command_runner(
+    cmd: Sequence[str],
+    cwd: Path | None,
+    env: dict[str, str] | None = None,
+) -> int:
     completed = subprocess.run(
         list(cmd),
         cwd=str(cwd) if cwd is not None else None,
+        env=env,
         check=False,
     )
     return int(completed.returncode)
@@ -301,8 +334,15 @@ def bootstrap_environment(
         requested_backend: BackendId = (
             backend_override if backend_override is not None else hw.recommended_backend
         )
-        runner = command_runner if command_runner is not None else _default_command_runner
+        runner = command_runner
         smoke = smoke_test if smoke_test is not None else _default_smoke_test
+        sync_env = os.environ.copy()
+        sync_env["UV_PROJECT_ENVIRONMENT"] = str(venv_dir)
+
+        def _exec_cmd(cmd: Sequence[str], cwd: Path | None) -> int:
+            if runner is not None:
+                return runner(cmd, cwd)
+            return _default_command_runner(cmd, cwd, env=sync_env)
 
         lock_hash = compute_file_sha256(lock_path)
         stored_hash = (
@@ -325,7 +365,7 @@ def bootstrap_environment(
             if not venv_python.exists():
                 py_cmd = [uv_executable, "python", "install", python_version]
                 logger.info("Running command: %s", _redact_secrets(" ".join(py_cmd)))
-                py_rc = runner(py_cmd, root)
+                py_rc = _exec_cmd(py_cmd, root)
                 logger.info(
                     "Command exited with code %d: %s",
                     py_rc,
@@ -339,15 +379,17 @@ def bootstrap_environment(
                 uv_executable,
                 "sync",
                 "--frozen",
+                "--no-default-groups",
                 "--extra",
                 target_backend,
             ]
             logger.info("Running command: %s", _redact_secrets(" ".join(sync_cmd)))
-            rc = runner(sync_cmd, root)
+            rc = _exec_cmd(sync_cmd, root)
             logger.info("Command exited with code %d: %s", rc, _redact_secrets(" ".join(sync_cmd)))
             if rc != 0:
                 raise RuntimeError(
-                    f"uv sync --frozen --extra {target_backend} failed with exit code {rc}"
+                    f"uv sync --frozen --no-default-groups --extra {target_backend} "
+                    f"failed with exit code {rc}"
                 )
             venv_dir.mkdir(parents=True, exist_ok=True)
             lock_hash_path.write_text(lock_hash + "\n", encoding="utf-8")
@@ -409,6 +451,7 @@ __all__ = [
     "bootstrap_environment",
     "compute_file_sha256",
     "fallback_backend",
+    "find_uv_executable",
     "get_managed_data_dir",
     "get_venv_python",
     "open_bootstrap_log_if_enabled",

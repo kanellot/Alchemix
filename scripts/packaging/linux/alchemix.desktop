@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Alchemix
+Comment=100% local desktop AI audio separation studio
+Exec=Alchemix
+Icon=alchemix
+Terminal=false
+Categories=AudioVideo;Audio;

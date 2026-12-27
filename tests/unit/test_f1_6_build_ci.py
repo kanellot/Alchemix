@@ -9,6 +9,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS_DIR = ROOT / "scripts"
@@ -49,6 +50,7 @@ class TestBuildLocal(unittest.TestCase):
         )
         for rel in rel_paths:
             self.assertNotEqual(rel, "scripts/bake_ui_assets.py")
+            self.assertFalse(rel.startswith("scripts/packaging/"), f"Packaging file included: {rel}")
             for prefix in forbidden_prefixes:
                 self.assertFalse(rel.startswith(prefix), f"Forbidden path included: {rel}")
 
@@ -146,9 +148,66 @@ class TestWorkflowsAndIntegrationPolish(unittest.TestCase):
         rel_text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         for runner in ("windows-latest", "ubuntu-latest", "macos-15"):
             self.assertIn(runner, rel_text)
-        self.assertIn("uv run --no-default-groups python scripts/build_local.py", rel_text)
-        self.assertIn("SHA256SUMS.txt", rel_text)
+        self.assertIn("uv sync --only-group packaging --frozen", rel_text)
+        self.assertIn(
+            "--no-default-groups --only-group packaging --frozen python scripts/build_local.py --format native --uv-binary",
+            rel_text,
+        )
+        for pattern in ("Alchemix-*.exe", "Alchemix-*.AppImage", "Alchemix-*.dmg", "SHA256SUMS.txt"):
+            self.assertIn(pattern, rel_text)
+        self.assertIn(
+            "sha256sum Alchemix-*.exe Alchemix-*.AppImage Alchemix-*.dmg > SHA256SUMS.txt",
+            rel_text,
+        )
+        self.assertIn("shell: pwsh", rel_text)
+        self.assertIn("(Get-Command uv).Source", rel_text)
+        self.assertIn("shell: bash", rel_text)
+        self.assertIn("command -v uv", rel_text)
         self.assertNotIn("playwright install", rel_text.lower())
+
+    def test_packaging_files_and_nsis_safety(self) -> None:
+        packaging_dir = ROOT / "scripts" / "packaging"
+        for rel in (
+            "alchemix.spec",
+            "windows/alchemix.nsi",
+            "linux/alchemix.desktop",
+            "linux/AppRun",
+        ):
+            self.assertTrue((packaging_dir / rel).is_file(), f"Missing packaging file: {rel}")
+
+        nsi_text = (packaging_dir / "windows" / "alchemix.nsi").read_text(encoding="utf-8")
+        self.assertNotIn("MUI_PAGE_DIRECTORY", nsi_text)
+        self.assertNotIn('RMDir /r "$INSTDIR"', nsi_text)
+
+    def test_detect_native_artifact_name_and_resolve_uv_binary(self) -> None:
+        with (
+            mock.patch.object(build_local.platform, "system", return_value="Windows"),
+            mock.patch.object(build_local.platform, "machine", return_value="AMD64"),
+        ):
+            self.assertEqual(build_local.detect_native_artifact_name(), "Alchemix-x64-windows.exe")
+        with (
+            mock.patch.object(build_local.platform, "system", return_value="Linux"),
+            mock.patch.object(build_local.platform, "machine", return_value="x86_64"),
+        ):
+            self.assertEqual(build_local.detect_native_artifact_name(), "Alchemix-x86_64-linux.AppImage")
+        with (
+            mock.patch.object(build_local.platform, "system", return_value="Darwin"),
+            mock.patch.object(build_local.platform, "machine", return_value="arm64"),
+        ):
+            self.assertEqual(build_local.detect_native_artifact_name(), "Alchemix-arm64-macos.dmg")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_uv = Path(tmp) / "uv.exe"
+            fake_uv.write_bytes(b"uv")
+            self.assertEqual(build_local.resolve_uv_binary(fake_uv), fake_uv.resolve())
+            with self.assertRaises(FileNotFoundError):
+                build_local.resolve_uv_binary(Path(tmp) / "missing-uv.exe")
+
+        with (
+            mock.patch.object(build_local.shutil, "which", return_value=None),
+            self.assertRaises(FileNotFoundError),
+        ):
+            build_local.resolve_uv_binary(None)
 
     def test_integration_polish_models_dir_and_peaks_points(self) -> None:
         routes_sys = (ROOT / "src" / "alchemix" / "api" / "routes_system.py").read_text(

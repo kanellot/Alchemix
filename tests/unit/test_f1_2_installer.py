@@ -353,7 +353,10 @@ class TestBootstrap(unittest.TestCase):
             self.assertEqual(res1.backend, "cuda")
             self.assertEqual(len(commands), 2)
             self.assertEqual(commands[0][:3], ["uv", "python", "install"])
-            self.assertEqual(commands[1], ["uv", "sync", "--frozen", "--extra", "cuda"])
+            self.assertEqual(
+                commands[1],
+                ["uv", "sync", "--frozen", "--no-default-groups", "--extra", "cuda"],
+            )
             hash_file = data_dir / ".venv" / LOCK_HASH_FILENAME
             self.assertEqual(hash_file.read_text(encoding="utf-8").strip(), compute_file_sha256(lock_path))
 
@@ -383,7 +386,10 @@ class TestBootstrap(unittest.TestCase):
                 smoke_test=lambda py, b: True,
             )
             self.assertTrue(res3.synced)
-            self.assertEqual(commands, [["uv", "sync", "--frozen", "--extra", "cuda"]])
+            self.assertEqual(
+                commands,
+                [["uv", "sync", "--frozen", "--no-default-groups", "--extra", "cuda"]],
+            )
             self.assertEqual(hash_file.read_text(encoding="utf-8").strip(), compute_file_sha256(lock_path))
 
     def test_smoke_test_failure_degrades_safely(self) -> None:

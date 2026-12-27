@@ -119,12 +119,16 @@ Los *wheels* de inferencia acelerada por GPU (ej. PyTorch + CUDA + cuDNN) supera
 ### Decisión
 Adoptar el patrón **Thin Bootstrapper + `uv` + `python-build-standalone`**:
 
-1. **Artefacto ligero de distribución (`< 80 MB`):** Cada release de GitHub contiene únicamente el lanzador ligero, el binario de **`uv`** (Astral, licencia MIT/Apache-2.0), el código de `alchemix`, `pyproject.toml`, `uv.lock`, el manifiesto de modelos (`manifests/models_manifest.json`) y el frontend con assets UI precocinados.
+1. **Artefacto ejecutable único por SO (`< 80 MiB`):** Cada release de GitHub entrega un único archivo instalable/ejecutable por plataforma (Thin Bootstrapper con el binario **`uv`** empaquetado + `launcher/entrypoint.py` congelado + payload de `alchemix`, `pyproject.toml`, `uv.lock`, `manifests/models_manifest.json`, `frontend/dist/` e iconos del caldero en `src/alchemix/assets/`):
+   * **Windows (`x64`):** `Alchemix-x64-windows.exe` — instalador **NSIS** (licencia zlib/libpng, aprobada por OSI; instala en `$LOCALAPPDATA\Alchemix\app`, preserva `models/`, `config.json` y `.venv` en actualizaciones, crea acceso directo en Menú Inicio y desinstala limpiamente sin tocar `output_dir`).
+   * **Linux (`x86_64`):** `Alchemix-x86_64-linux.AppImage` (`PyInstaller --onedir` + `appimagetool`, licencia MIT).
+   * **macOS (`arm64`):** `Alchemix-arm64-macos.dmg` (`PyInstaller --onedir --windowed` `Alchemix.app` + `hdiutil`, `CFBundleIconFile=alchemix.icns`).
 2. **Detección de hardware sin dependencias pesadas:** En el primer arranque, `launcher/detect_hardware.py` sondea SO, GPU(s), VRAM dedicada, versión de driver y RAM total usando únicamente la librería estándar de Python y llamadas nativas del SO (`nvml.dll`/`nvidia-smi`, DXGI/CIM en Windows; `/dev/nvidia0`, `/dev/kfd`, `lspci` en Linux; `platform.machine()`, `sysctl`, `sw_vers` en macOS).
    * En portátiles con doble GPU (Optimus / Switchable Graphics), se enumeran **todos** los adaptadores y se puntúa para seleccionar la GPU discreta de mayor capacidad (`NVIDIA > AMD dedicada > Intel Arc > iGPU`).
-3. **Instalación aislada del extra exacto:** `uv` provisiona un intérprete Python embebido (`python-build-standalone`, Python `>=3.11,<3.13`) y crea un `.venv` aislado dentro del directorio de datos de usuario (`platformdirs`), ejecutando `uv sync --extra <backend>` con exactamente uno de los extras mutuamente excluyentes (`cuda`, `rocm`, `xpu`, `directml`, `macos`, `cpu`) declarados mediante `[tool.uv] conflicts` e índices explícitos (`explicit = true`).
+3. **Instalación aislada del extra exacto:** El binario empaquetado de `uv` provisiona un intérprete Python embebido (`python-build-standalone`, Python `>=3.11,<3.13`) y crea un `.venv` aislado dentro del directorio de datos de usuario (`platformdirs`) usando `UV_PROJECT_ENVIRONMENT=<data_dir>/.venv` y **`uv sync --frozen --no-default-groups --extra <backend>`** con exactamente uno de los extras mutuamente excluyentes (`cuda`, `rocm`, `xpu`, `directml`, `macos`, `cpu`) declarados mediante `[tool.uv] conflicts` e índices explícitos (`explicit = true`). Nunca se instalan los grupos `dev` ni `packaging` en máquinas de usuario.
 4. **Verificación y degradación segura:** Tras instalar el backend, se ejecuta un *smoke test* mínimo de tensor en el acelerador elegido; si falla por driver o permisos, se muestra un aviso claro y se degrada de forma segura (`directml` o `cpu`).
 5. **Complemento para desarrolladores:** Publicación opcional como wheel Python estándar (`alchemix`) instalable con `uv`/`pip` en entornos de desarrollo.
+6. **Licenciamiento de empaquetado:** `PyInstaller` (GPLv2 con excepción de *bootloader* para binarios distribuidos), `NSIS` (zlib/libpng), `AppImageKit` (MIT) y `uv` (MIT / Apache-2.0).
 
 ### Alternativas Descartadas
 1. **Fat Portable Bundles (PyInstaller / Nuitka con PyTorch y runtimes preempaquetados):**
@@ -449,17 +453,17 @@ Adoptar una política estricta de **Carga Bajo Demanda y Zero-Idle** para todos 
 
 ---
 
-## ADR-011 — Diseño Visual Oficial (Estilo RPG de finales de los 90) y Pipeline de Precocinado de Gráficos UI en Build-Time
+## ADR-011 — Diseño Visual Oficial (Estilo RPG de finales de los 90) y Pipeline de Gráficos UI (`vector_svg_and_webgl`)
 
 * **Estado:** En revisión (`v0.1.1`)
 * **Fecha:** 2026-12-18
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 3.4, 5.2, 5.3, 6; `DOC-DEV-UI`; `ADR-001`; `ADR-003`; `ADR-009`.
 
 ### Contexto
-La identidad visual aprobada para **Alchemix** adopta una estética artesanal estilo **RPG de finales de los 90** (piedra caliza/pizarra fracturada en relieve 3D, piedra hundida en sombra, pergamino envejecido con bordes rasgados y tinta rojiza/sepia, sellos de lacre, iconos a pluma, jerarquía metálica Oro Luminoso / Plata Bruñida, barras de progreso en mármol rojo y azul con vetas blancas, y tipografías `Uncial Antiqua` + `Almendra`). El prototipo visual (`pruebas de diseño UI/`) genera estas superficies de forma procedural mediante un motor **WebGL de 3 pases (GLSL)** + **SVG procedural** + **CSS**. Sin embargo, calcular shaders WebGL en el equipo del usuario final al abrir o redimensionar la ventana introduce coste inicial innecesario, consumo de GPU en la UI y riesgo de incompatibilidad en drivers gráficos modestos o entornos sin aceleración WebGL en WebView.
+La identidad visual aprobada para **Alchemix** adopta una estética artesanal estilo **RPG de finales de los 90** (piedra caliza/pizarra fracturada en relieve 3D, piedra hundida en sombra, pergamino envejecido con bordes rasgados y tinta rojiza/sepia, sellos de lacre, iconos a pluma, jerarquía metálica Oro Luminoso / Plata Bruñida, barras de progreso en mármol rojo y azul con vetas blancas, y tipografías `Uncial Antiqua` + `Almendra`). El prototipo visual (`pruebas de diseño UI/`) genera estas superficies de forma procedural mediante **shaders WebGL de 3 pases (GLSL)** + **SVG procedural** + **CSS**. Para lograr paridad visual 720p–4K sin mosaicos (*tiling*) y **0 % GPU en reposo** (sin navegadores *headless* en CI ni Playwright/Pillow), se separa el código procedural fuente (`ui_graphics/`) del renderizado vectorial/WebGL *event-driven* en runtime.
 
 ### Decisión
-Adoptar un **pipeline determinista de precocinado de gráficos UI en *build-time***:
+Adoptar el pipeline determinista **`vector_svg_and_webgl`** (sin Playwright, Chromium ni Pillow):
 
 1. **Código fuente procedural en `ui_graphics/` (solo desarrollo):** El repositorio mantiene en la carpeta raíz `ui_graphics/` el código procedural fuente (`shaders/` WebGL 3-Pass y `svg_generators/` de pergamino/mármoles/iconos, adaptados de `pruebas de diseño UI/`), garantizando editabilidad y reproducibilidad 100 % open source. **Se excluye explícitamente del instalador/release final.**
 2. **Exportación de iconos SVG y manifiesto (`scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`):**

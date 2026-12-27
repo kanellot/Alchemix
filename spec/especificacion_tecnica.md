@@ -918,7 +918,7 @@ npm --prefix frontend run dev
 ALCHEMIX_DEV_URL=http://127.0.0.1:5173 uv run python -m alchemix.app
 ```
 
-### 6.4. Pipeline de Precocinado UI y Script de Build Local (`scripts/bake_ui_assets.py` y `scripts/build_local.py`)
+### 6.4. Pipeline de Gráficos UI (`vector_svg_and_webgl`) y Script de Build Local (`scripts/bake_ui_assets.py` y `scripts/build_local.py`)
 
 El pipeline de gráficos UI sigue un flujo determinista en dos tiempos (ver arquitectura detallada de carpetas en [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) y `ADR-011`):
 
@@ -943,10 +943,15 @@ uv run python scripts/bake_ui_assets.py --check
 # Valida hash UI + compila frontend/dist + empaqueta el Thin Bootstrapper para el SO actual en dist/
 uv run python scripts/build_local.py
 
+# Build nativo ejecutable único (.exe NSIS / .AppImage / .dmg) empaquetando el binario uv bajo scripts/packaging/
+uv run --only-group packaging python scripts/build_local.py --format native --uv-binary <ruta-a-uv> --output-dir dist
+
 # Opciones soportadas:
-#   --bake            Fuerza la ejecución previa de bake_ui_assets.py en la estación de desarrollo
-#   --skip-frontend   Omite npm run build si no hubo cambios en frontend/
-#   --install-local   Despliega el nuevo build en el directorio local de instalación del usuario
+#   --format zip|native  Formato de salida (zip para desarrollo/paridad local; native para release ejecutable único)
+#   --uv-binary <ruta>   Ruta al binario uv a empaquetar dentro del artefacto nativo (plantillas en scripts/packaging/)
+#   --bake               Fuerza la ejecución previa de bake_ui_assets.py en la estación de desarrollo
+#   --skip-frontend      Omite npm run build si no hubo cambios en frontend/
+#   --install-local      Despliega el nuevo build en el directorio local de instalación del usuario
 ```
 
 **Garantía de preservación de modelos y motores en redespliegues locales (ADR-009):**
@@ -967,18 +972,19 @@ uv run python scripts/build_local.py
    * `mypy src/ launcher/` (tipado estático estricto).
    * `uv lock --check` (verifica que el lockfile multi-backend no tiene conflictos).
    * `python .agents/hooks/check_versions.py` (verifica trazabilidad y frontmatter YAML).
-   * `uv run python scripts/bake_ui_assets.py --check` (validación rápida en Python `< 0.1 s` del hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, **sin ejecutar WebGL ni requerir GPU o navegador headless**).
+   * `python scripts/bake_ui_assets.py --check` (validación rápida en Python `< 0.1 s` del hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, **sin ejecutar WebGL ni requerir GPU o navegador headless**).
    * `pytest tests/` (tests unitarios de `detect_hardware.py`, `InferenceRouter`, validación de esquema `models_manifest.json`, cancelación transaccional `.tmp_*`/`*.part`, `AudioService` y API FastAPI).
    * `npm --prefix frontend ci && npm --prefix frontend run build` (verifica compilación TypeScript y bundle Vite).
 
 2. **`release.yml` (al publicar un tag `v*.*.*`):**
-   * Ejecuta en matriz paralela sobre runners gratuitos (**0 GPU, 0 WebGL, 0 navegador headless**):
-     * `windows-latest` → `Alchemix-x64-windows.zip` / instalador ligero.
-     * `ubuntu-latest` → `Alchemix-x86_64-linux.AppImage` + `.tar.gz`.
-     * `macos-15` (`arm64`) → `Alchemix-arm64-macos.dmg`.
-   * **Paridad Local ↔ CI y exclusión de fuentes UI (ADR-009, ADR-011):** Cada job de la matriz invoca exactamente **`uv run python scripts/build_local.py`**, que valida el hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, empaqueta `frontend/dist/` (con los assets precocinados y fuentes OFL) y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del artefacto final de release.
-   * **Puerta de tamaño:** Verifica que cada artefacto del *Thin Bootstrapper* sea estrictamente **`< 80 MB`** (muy por debajo del límite de 2 GiB de GitHub Releases).
-   * **Integridad y publicación:** Genera **`SHA256SUMS.txt`** de todos los artefactos y publica automáticamente el release en GitHub Releases.
+   * Instala exclusivamente el grupo de empaquetado (`uv sync --only-group packaging --frozen`; **sin grupo `dev`** ni runtimes de inferencia).
+   * Ejecuta en matriz paralela sobre runners gratuitos (**0 GPU, 0 WebGL, 0 navegador headless**), generando **un único archivo ejecutable por SO** con el binario `uv` empaquetado:
+     * `windows-latest` → `Alchemix-x64-windows.exe` (instalador **NSIS**, `uv.exe` empaquetado).
+     * `ubuntu-latest` → `Alchemix-x86_64-linux.AppImage` (`PyInstaller --onedir` + `appimagetool`, `uv` empaquetado).
+     * `macos-15` (`arm64`) → `Alchemix-arm64-macos.dmg` (`Alchemix.app` vía `PyInstaller --onedir --windowed` + `hdiutil`, `uv` empaquetado).
+   * **Paridad Local ↔ CI y exclusión de fuentes UI (ADR-009, ADR-011):** Cada job de la matriz invoca **`uv run --no-default-groups --only-group packaging python scripts/build_local.py --format native --uv-binary <ruta-a-uv> --output-dir dist`**, que valida el hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, empaqueta `frontend/dist/` (iconos SVG + fuentes OFL) e iconos del caldero (`src/alchemix/assets/`) y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del artefacto final.
+   * **Puerta de tamaño:** Verifica que cada artefacto del *Thin Bootstrapper* sea estrictamente **`< 80 MiB`** (muy por debajo del límite de 2 GiB de GitHub Releases).
+   * **Integridad y publicación:** Genera **`SHA256SUMS.txt`** combinado de los 3 artefactos y publica automáticamente el release en GitHub Releases.
 
 ### 7.2. Matriz de Cumplimiento de Licencias 100 % Open Source (v0.1)
 
@@ -994,6 +1000,9 @@ Ningún componente de v0.1 utiliza licencias comerciales, GPL copyleft fuerte ni
 | **`soundfile` (`libsndfile`) / NumPy / SciPy** | Decodificación, picos y salida `WAV` PCM | BSD-3-Clause (`soundfile`, NumPy, SciPy) / LGPL-2.1 (`libsndfile`) |
 | **`audio-separator` (`python-audio-separator`)** | Orquestación de arquitecturas MDX23C / RoFormer / Demucs | MIT |
 | **`uv` + `python-build-standalone`** | Provisionamiento de entorno Python | MIT / Apache-2.0 / PSF |
+| **`PyInstaller`** | Empaquetado nativo del lanzador (`[dependency-groups] packaging`) | GPLv2 con excepción de *bootloader* |
+| **`NSIS`** | Instalador único de Windows (`Alchemix-x64-windows.exe`) | zlib/libpng (OSI) |
+| **`AppImageKit`** (`appimagetool`) | Empaquetado único de Linux (`Alchemix-x86_64-linux.AppImage`) | MIT |
 | **PyTorch / `torchaudio`** | Motor de inferencia GPU/CPU | BSD-3-Clause |
 | **ONNX Runtime** (`gpu`/`directml`/`openvino`/`cpu`) | Motor de inferencia portable | MIT |
 | **Apple MLX** (`mlx`, `mlx-audio-separator`, `demucs-mlx`) | Motor de inferencia macOS Apple Silicon | MIT |
