@@ -52,7 +52,7 @@ flowchart LR
             CORE["core/<br/>Config · Jobs · Errors · Claves i18n"]
             AUDIO_IO["audio_io/<br/>Validación · Picos · WAV PCM_24<br/>(NO reproduce audio)"]
             INST["installer/<br/>Manifest · Descargas · Modos atómicos"]
-            ENG["engines/<br/>InferenceRouter + 4 Backends"]
+            ENG["engines/<br/>InferenceRouter + PyTorchBackend único v0.1"]
             TASKS["tasks/<br/>Acapella · Instrumental · Stems"]
         end
     end
@@ -60,7 +60,7 @@ flowchart LR
     subgraph Ephemeral["4. Subproceso Efímero de Inferencia (spawn · Zero-Idle VRAM)"]
         direction TB
         LOAD["Carga bajo demanda desde caché SSD<br/>(0 modelos en VRAM en estado idle)"]
-        RUN["Ejecución: PyTorch | ONNX Runtime | MLX | OpenVINO"]
+        RUN["Ejecución PyTorchBackend (audio-separator):<br/>cuda | rocm | xpu | macos (MPS) | cpu · .ckpt/.th"]
         TMP["Escritura transaccional .tmp_<job_id>/ → WAV PCM_24"]
         EXIT["Fin / Cancelación → Exit proceso<br/>100 % VRAM y RAM liberadas por el SO"]
     end
@@ -93,7 +93,7 @@ El backend está organizado por responsabilidad única para mantener un acoplami
 | **`core/`** | Orquestación central de la aplicación, ciclo de vida de trabajos, persistencia de configuración, errores de dominio y claves de traducción del backend. | `config.py` (`ConfigManager` en `platformdirs` con escritura atómica), `jobs.py` (`JobManager`: subproceso `spawn`, `.tmp_<job_id>/`, cancelación en ≤ 2 s, nomenclatura anti-colisión `_1`, `_2`…), limpieza de huérfanos al arrancar y `errors.py` (jerarquía tipada de errores, warnings `WARN_*` y claves `i18n_key` resueltas en `frontend/src/i18n/{cat,es,en}.json`). |
 | **`audio_io/`** | **Únicamente E/S de archivos de audio en disco** (sin reproducción). | `audio.py` (`AudioService` sobre `soundfile` / `libsndfile` + `numpy` + `scipy`): valida y decodifica archivos de entrada (`WAV`, `FLAC`, `MP3`), extrae metadatos, normaliza a `float32` 44.1 kHz estéreo para inferencia, precalcula el vector compacto de picos `(min, max)` (~2.000–4.000 puntos en JSON) para `wavesurfer.js`, y escribe los resultados finales en formato **`WAV` PCM_24** (ADR-006). |
 | **`installer/`** | Gestión del catálogo de modelos, descargas transaccionales y administración atómica de modos en disco (coordinado con `launcher/`). | `manifest.py` (validación de `manifests/models_manifest.json`), `downloader.py` (descargador resiliente `*.part`, `>= 1.5×` espacio libre, SHA-256 en streaming, `Range` fallback) y `manager.py` (instalación directa `install_mode(mode_id)`, activación, reparación de modos incompletos y borrado atómico por modo). Complementa el sondeo sin dependencias y bootstrapper `uv` de `launcher/` (`detect_hardware.py`, `bootstrap.py`). |
-| **`engines/`** | Abstracción de inferencia multi-hardware y adaptación de los 4 runtimes open source. | `base.py` (Protocolo `InferenceBackend`), `router.py` (`InferenceRouter`: selección óptima por SO/GPU/modelo) y los 4 backends: `pytorch_backend.py` (CUDA/ROCm/XPU/CPU), `ort_backend.py` (DirectML/CUDA/OpenVINO/CoreML/CPU con STFT/iSTFT fuera del grafo), `mlx_backend.py` (Apple MLX) y `openvino_backend.py` (OpenVINO), apoyados en `python-audio-separator`. |
+| **`engines/`** | Abstracción de inferencia y único backend activo de v0.1 (**`PyTorchBackend`** con formato **`.ckpt`/`.th`**). | `base.py` (Protocolo `InferenceBackend`), `router.py` (`InferenceRouter`: selección por backend efectivo `override > config > detected > fallback`) y `pytorch_backend.py` (`cuda` `cu130`, `rocm` Linux / Win11 `E26`, `xpu`, `macos` `PyTorch MPS`, `cpu` solo `light`), apoyado en `python-audio-separator`. *(ONNX/DirectML, OpenVINO y Apple MLX quedan fuera de v0.1 como rutas futuras v0.2+.)* |
 | **`tasks/`** | Pipelines de separación musical por tarea y modo activo. | `base.py` (`SeparationTask`), `acapella.py` (`MDX23C` / `Mel-Band Vocals` / `BS-RoFormer 1297`), `instrumental.py` (incluye **Ensemble secuencial** en Modo Estudio sin duplicar pico de VRAM) y `stems.py` (`HTDemucs v4` 4s / `HTDemucs 6s` / `BS-RoFormer-SW` 6s). |
 | **`api/`** | Exposición HTTP/WebSocket local, seguridad de sesión y servicio del bundle estático. | `server.py` (FastAPI + `uvicorn`, middleware `X-Session-Token`), `routes_system.py`, `routes_models.py`, `routes_audio.py` (streaming HTTP 206 `Range`), `routes_jobs.py`, `ws.py` (`WS /ws/events`) y ciclo de vida junto a `pywebview` (`src/alchemix/app.py`). |
 
@@ -108,7 +108,7 @@ El backend está organizado por responsabilidad única para mantener un acoplami
 * **Estado *idle* (reposo):** **0 modelos** permanecen cargados en VRAM ni en RAM. El usuario puede tener la aplicación abierta reproduciendo audio o gestionando archivos con impacto nulo sobre su GPU (y **0 consumo WebGL** gracias a los assets UI precocinados, ADR-011).
 * **Carga bajo demanda:** Al iniciar una tarea de separación, `JobManager` lanza un **subproceso hijo aislado** (`spawn`). Solo dentro de ese subproceso se carga el checkpoint correspondiente desde la caché local en disco (operación de pocos segundos desde SSD).
 * **Ensemble secuencial (Modo Estudio — Instrumental):** El subproceso carga primero `BS-RoFormer Viperx 1297`, infiere, ejecuta `unload()` + liberación de caché de GPU, y solo entonces carga `Mel-Band RoFormer Inst`, evitando duplicar el pico de VRAM.
-* **Liberación garantizada al 100 %:** Tanto al completar con éxito como al cancelar (o ante un fallo), el subproceso hijo finaliza (`exit` / `terminate` / `kill`) y el **sistema operativo reclama el 100 % de la VRAM y RAM de forma instantánea**, eliminando cualquier fuga o fragmentación acumulada de CUDA/PyTorch/MLX al cambiar de tarea o modo.
+* **Liberación garantizada al 100 %:** Tanto al completar con éxito como al cancelar (o ante un fallo), el subproceso hijo finaliza (`exit` / `terminate` / `kill`) y el **sistema operativo reclama el 100 % de la VRAM y RAM de forma instantánea**, eliminando cualquier fuga o fragmentación acumulada de PyTorch (CUDA/ROCm/XPU/MPS) al cambiar de tarea o modo.
 
 ```mermaid
 sequenceDiagram
@@ -129,7 +129,7 @@ sequenceDiagram
     Note over Sub,GPU: Modelo activo exclusivamente en el subproceso hijo
 
     loop Inferencia por chunks (o Ensemble secuencial en Estudio)
-        Sub->>GPU: Ejecuta inferencia (PyTorch / ORT / MLX / OpenVINO)
+        Sub->>GPU: Ejecuta inferencia (PyTorchBackend: cuda/rocm/xpu/mps/cpu)
         Sub-->>API: Progreso IPC (0..100 %, stage)
         API-->>FE: WS job.progress (barra mármol rojo)
     end
@@ -185,20 +185,17 @@ Todos los componentes de **Alchemix v0.1** son **100 % Open Source** (licencias 
 | `soundfile` (`libsndfile`) | Validación/decodificación de entrada (`WAV`/`FLAC`/`MP3`), cálculo de picos y escritura `WAV` PCM_24 | Windows, Linux, macOS | BSD-3-Clause (`soundfile`) / LGPL-2.1 (`libsndfile`) |
 | `numpy` | Manipulación de buffers PCM `float32`, mezcla a mono para picos y promediado de Ensemble | Windows, Linux, macOS | BSD-3-Clause |
 | `scipy` | Remuestreo polifásico (`resample_poly`) a 44.1 kHz y procesamiento espectral auxiliar (STFT/iSTFT) | Windows, Linux, macOS | BSD-3-Clause |
-| **Motores de Inferencia por SO / Hardware** | | | |
-| `PyTorch` (`CUDA` / `XPU` / `ROCm` / `CPU`) | Motor troncal de inferencia para GPUs NVIDIA, Intel Arc/Core Ultra, AMD Linux (ROCm) y fallback CPU | Windows (CUDA/XPU/CPU), Linux (CUDA/ROCm/XPU/CPU), macOS (CPU) | BSD-3-Clause |
-| `ONNX Runtime` (`GPU` / `DirectML` / `OpenVINO` / `CoreML` / `CPU`) | Motor portable de ejecución; prioritario en Windows AMD/DX12 (`DirectML`) y fallback multiplataforma | Windows, Linux, macOS | MIT |
-| `Apple MLX` + `mlx-audio-separator` + `demucs-mlx` | Motor prioritario nativo en Apple Silicon sobre memoria unificada (RoFormer, MDX23C, HTDemucs) | macOS `arm64` (≥ 14.0) | MIT |
-| `OpenVINO` | Aceleración optimizada en CPU `x86_64` y GPUs/NPUs Intel | Windows, Linux | Apache-2.0 |
-| `python-audio-separator` | Biblioteca de integración/orquestación de arquitecturas MDX23C, RoFormer y Demucs | Windows, Linux, macOS | MIT |
+| **Motor de Inferencia Único (v0.1)** | | | |
+| `PyTorch` (`cuda` `cu130` / `rocm` / `xpu` / `macos` MPS / `cpu`) | **Único** motor de inferencia activo en v0.1 para las 5 configuraciones de hardware (con gating `409 ERR_MODE_UNSUPPORTED_BY_BACKEND` y `cpu` limitado solo a `light`) | Windows (`cuda`/`rocm` Win11 `E26`/`xpu`/`cpu`), Linux (`cuda`/`rocm6.2`/`xpu`/`cpu`), macOS (`macos` MPS / `cpu`) | BSD-3-Clause |
+| `python-audio-separator` | Biblioteca de integración/orquestación de arquitecturas MDX23C, RoFormer y Demucs (`.ckpt` / `.th`) | Windows, Linux, macOS | MIT |
 | **Modelos de IA v0.1 por Tarea × Modo** | | | |
-| `MDX23C InstVoc HQ` | Acapella (`light`) e Instrumental (`light`, compartido intramodo · ~300 MB) | Multiplataforma (ONNX / PyTorch / MLX) | MIT |
-| `HTDemucs v4` | Stems 4 pistas (`light`: Vocals, Drums, Bass, Other · ~300 MB) | Multiplataforma (PyTorch / ONNX / `demucs-mlx`) | MIT |
-| `HTDemucs 6s` | Stems 6 pistas (`normal`: añade Guitar y Piano · ~300 MB) | Multiplataforma (PyTorch / ONNX / `demucs-mlx`) | MIT |
-| `Mel-Band RoFormer Vocals` | Acapella (`normal` · ~450 MB) | GPU ≥ 6 GB VRAM / macOS Silicon ≥ 16 GB | MIT |
-| `Mel-Band RoFormer Inst` | Instrumental (`normal` y rama 2 del Ensemble `studio` · ~450 MB) | GPU ≥ 6 GB VRAM / macOS Silicon ≥ 16 GB | MIT |
-| `BS-RoFormer Viperx 1297` | Acapella (`studio`) y rama 1 del Ensemble Instrumental (`studio` · ~375 MB) | GPU ≥ 8 GB VRAM / macOS Silicon ≥ 24 GB | MIT |
-| `BS-RoFormer-SW` | Stems 6 pistas (`studio` · ~450 MB, con *chunking* en 8–11.9 GB) | GPU ≥ 8 GB VRAM / macOS Silicon ≥ 24 GB | MIT |
+| `MDX23C InstVoc HQ` | Acapella (`light`) e Instrumental (`light`, compartido intramodo · ~300 MB · `.ckpt`) | Multiplataforma (`PyTorchBackend`) | MIT |
+| `HTDemucs v4` | Stems 4 pistas (`light`: Vocals, Drums, Bass, Other · ~300 MB · `.th`) | Multiplataforma (`PyTorchBackend`) | MIT |
+| `HTDemucs 6s` | Stems 6 pistas (`normal`: añade Guitar y Piano · ~300 MB · `.th`) | GPU ≥ 6 GB VRAM / macOS Silicon ≥ 16 GB (`PyTorchBackend`) | MIT |
+| `Mel-Band RoFormer Vocals` | Acapella (`normal` · ~450 MB · `.ckpt`) | GPU ≥ 6 GB VRAM / macOS Silicon ≥ 16 GB (`PyTorchBackend`) | MIT |
+| `Mel-Band RoFormer Inst` | Instrumental (`normal` y rama 2 del Ensemble `studio` · ~450 MB · `.ckpt`) | GPU ≥ 6 GB VRAM / macOS Silicon ≥ 16 GB (`PyTorchBackend`) | MIT |
+| `BS-RoFormer Viperx 1297` | Acapella (`studio`) y rama 1 del Ensemble Instrumental (`studio` · ~375 MB · `.ckpt`) | GPU ≥ 8 GB VRAM / macOS Silicon ≥ 24 GB (`PyTorchBackend`) | MIT |
+| `BS-RoFormer-SW` | Stems 6 pistas (`studio` · ~450 MB · `.ckpt`, con *chunking* en 8–11.9 GB) | GPU ≥ 8 GB VRAM / macOS Silicon ≥ 24 GB (`PyTorchBackend`) | MIT |
 | **Calidad, Testing y CI/CD** | | | |
 | `ruff` | Linter y formateador rápido de código Python | Windows, Linux, macOS (Dev + CI) | MIT |
 | `mypy` | Verificación estática de tipos en Python (`src/alchemix/`, `launcher/`) | Windows, Linux, macOS (Dev + CI) | MIT |

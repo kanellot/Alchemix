@@ -1,6 +1,6 @@
-"""Developer helper for managing isolated per-engine Python virtualenvs on Windows.
+"""Developer helper for managing isolated per-engine Python virtualenvs.
 
-Allows testing Alchemix across CUDA, DirectML, CPU, and optional Intel XPU backends
+Allows testing Alchemix across CUDA, CPU, and optional ROCm/Intel XPU PyTorch backends
 without overwriting the primary `.venv`. Pure Python standard library and excluded
 from production release bundles.
 """
@@ -22,37 +22,29 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 ENGINE_VENV_DIRS: dict[str, str] = {
     "cuda": ".venv",
-    "directml": ".venv-directml",
     "cpu": ".venv-cpu",
+    "rocm": ".venv-rocm",
     "xpu": ".venv-xpu",
 }
-ENGINE_ORDER: tuple[str, ...] = ("cuda", "directml", "cpu", "xpu")
-DEFAULT_ENGINES: tuple[str, ...] = ("cuda", "directml", "cpu")
+ENGINE_ORDER: tuple[str, ...] = ("cuda", "cpu", "rocm", "xpu")
+DEFAULT_ENGINES: tuple[str, ...] = ("cuda", "cpu")
 
 _PROBE_CODE = (
     "import json\n"
     "info = {\n"
     "    'torch': None,\n"
     "    'cuda_available': False,\n"
-    "    'onnxruntime': None,\n"
-    "    'dml_provider': False,\n"
-    "    'openvino': None,\n"
+    "    'xpu_available': False,\n"
+    "    'mps_available': False,\n"
     "}\n"
     "try:\n"
     "    import torch\n"
     "    info['torch'] = getattr(torch, '__version__', None)\n"
     "    info['cuda_available'] = bool(torch.cuda.is_available())\n"
-    "except Exception:\n"
-    "    pass\n"
-    "try:\n"
-    "    import onnxruntime as ort\n"
-    "    info['onnxruntime'] = getattr(ort, '__version__', None)\n"
-    "    info['dml_provider'] = 'DmlExecutionProvider' in ort.get_available_providers()\n"
-    "except Exception:\n"
-    "    pass\n"
-    "try:\n"
-    "    import openvino as ov\n"
-    "    info['openvino'] = getattr(ov, '__version__', None)\n"
+    "    xpu_mod = getattr(torch, 'xpu', None)\n"
+    "    info['xpu_available'] = bool(xpu_mod is not None and xpu_mod.is_available())\n"
+    "    mps_mod = getattr(getattr(torch, 'backends', None), 'mps', None)\n"
+    "    info['mps_available'] = bool(mps_mod is not None and mps_mod.is_available())\n"
     "except Exception:\n"
     "    pass\n"
     "print(json.dumps(info))\n"
@@ -74,7 +66,12 @@ def get_engine_venv_dir(engine: str, repo_root: Path = REPO_ROOT) -> Path:
     return (repo_root / ENGINE_VENV_DIRS[engine]).resolve()
 
 
-def parse_engines(raw: str | None, *, include_xpu: bool = False) -> list[str]:
+def parse_engines(
+    raw: str | None,
+    *,
+    include_rocm: bool = False,
+    include_xpu: bool = False,
+) -> list[str]:
     """Parse and validate a comma-separated engine list."""
     if raw is None:
         selected = list(DEFAULT_ENGINES)
@@ -92,6 +89,8 @@ def parse_engines(raw: str | None, *, include_xpu: bool = False) -> list[str]:
         if engine not in result:
             result.append(engine)
 
+    if include_rocm and "rocm" not in result:
+        result.append("rocm")
     if include_xpu and "xpu" not in result:
         result.append("xpu")
     return result
@@ -140,8 +139,8 @@ def _probe_engine_venv(venv_python: Path, *, timeout: float = 30.0) -> dict[str,
     return data
 
 
-def _format_status_table(rows: list[tuple[str, str, str, str, str, str]]) -> str:
-    headers = ("Engine", "Venv", "State", "Torch (CUDA)", "ONNX Runtime (DML)", "OpenVINO")
+def _format_status_table(rows: list[tuple[str, str, str, str]]) -> str:
+    headers = ("Engine", "Venv", "State", "Torch (CUDA/XPU/MPS)")
     all_rows = [headers, *rows]
     widths = [max(len(row[i]) for row in all_rows) for i in range(len(headers))]
     sep = "  "
@@ -157,7 +156,11 @@ def _format_status_table(rows: list[tuple[str, str, str, str, str, str]]) -> str
 def cmd_setup(args: argparse.Namespace) -> int:
     """Create or sync per-engine virtualenvs using `uv sync --frozen`."""
     try:
-        engines = parse_engines(args.engines, include_xpu=args.include_xpu)
+        engines = parse_engines(
+            args.engines,
+            include_rocm=args.include_rocm,
+            include_xpu=args.include_xpu,
+        )
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
@@ -205,30 +208,34 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
 
 def cmd_status(_args: argparse.Namespace) -> int:
-    """Inspect all 4 engine virtualenvs and print a summary table."""
-    rows: list[tuple[str, str, str, str, str, str]] = []
+    """Inspect all configured engine virtualenvs and print a summary table."""
+    rows: list[tuple[str, str, str, str]] = []
     errors: list[tuple[str, str]] = []
     for engine in ENGINE_ORDER:
         rel_venv = ENGINE_VENV_DIRS[engine]
         venv_dir = (REPO_ROOT / rel_venv).resolve()
         venv_python = get_venv_python(venv_dir)
         if not venv_python.is_file():
-            rows.append((engine, rel_venv, "missing", "-", "-", "-"))
+            rows.append((engine, rel_venv, "missing", "-"))
             continue
 
         probe = _probe_engine_venv(venv_python)
         if "error" in probe:
-            rows.append((engine, rel_venv, "error", "-", "-", "-"))
+            rows.append((engine, rel_venv, "error", "-"))
             errors.append((engine, str(probe["error"])))
             continue
 
         torch_ver = probe.get("torch")
-        torch_col = f"{torch_ver} (cuda={bool(probe.get('cuda_available'))})" if torch_ver else "-"
-        ort_ver = probe.get("onnxruntime")
-        ort_col = f"{ort_ver} (dml={bool(probe.get('dml_provider'))})" if ort_ver else "-"
-        ov_ver = probe.get("openvino")
-        ov_col = str(ov_ver) if ov_ver else "-"
-        rows.append((engine, rel_venv, "ready", torch_col, ort_col, ov_col))
+        if torch_ver:
+            torch_col = (
+                f"{torch_ver} "
+                f"(cuda={bool(probe.get('cuda_available'))}, "
+                f"xpu={bool(probe.get('xpu_available'))}, "
+                f"mps={bool(probe.get('mps_available'))})"
+            )
+        else:
+            torch_col = "-"
+        rows.append((engine, rel_venv, "ready", torch_col))
 
     print(_format_status_table(rows))
     for engine, detail in errors:
@@ -274,7 +281,12 @@ def build_parser() -> argparse.ArgumentParser:
     setup_parser.add_argument(
         "--engines",
         default=None,
-        help="Comma-separated engines to sync (default: cuda,directml,cpu).",
+        help="Comma-separated engines to sync (default: cuda,cpu).",
+    )
+    setup_parser.add_argument(
+        "--include-rocm",
+        action="store_true",
+        help="Also include the optional AMD ROCm virtualenv (.venv-rocm).",
     )
     setup_parser.add_argument(
         "--include-xpu",
@@ -295,7 +307,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     status_parser = subparsers.add_parser(
         "status",
-        help="Probe installed packages and acceleration providers for all engine venvs.",
+        help="Probe installed PyTorch packages and acceleration providers for all engine venvs.",
     )
     status_parser.set_defaults(func=cmd_status)
 

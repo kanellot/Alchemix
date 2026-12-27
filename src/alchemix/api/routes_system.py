@@ -23,7 +23,10 @@ from alchemix.core.logging_utils import (
     MAX_CLIENT_ERROR_STACK_LEN,
     build_session_header,
 )
-from alchemix.core.runtime_backend import resolve_effective_backend
+from alchemix.core.runtime_backend import (
+    compute_effective_mode_policy,
+    resolve_effective_backend,
+)
 from alchemix.window_bounds import (
     apply_maximized_bounds,
     apply_restored_bounds,
@@ -158,12 +161,20 @@ def build_system_router(state: AppState) -> APIRouter:
             state.config_manager.load().active_backend,
             detected_backend=detected_backend,
         )
+        allowed_modes, mode_restrictions = compute_effective_mode_policy(
+            base_dict,
+            eff.backend,
+        )
         base_dict["detected_backend"] = detected_backend
         base_dict["recommended_backend"] = eff.backend
         base_dict["effective_backend"] = eff.backend
         base_dict["configured_backend"] = eff.configured_backend
         base_dict["backend_source"] = eff.source
         base_dict["backend_override"] = eff.is_override
+        base_dict["allowed_modes"] = allowed_modes
+        base_dict["mode_restrictions"] = mode_restrictions
+        if base_dict.get("recommended_mode") not in allowed_modes and allowed_modes:
+            base_dict["recommended_mode"] = allowed_modes[-1]
         return base_dict
 
     @router.get("/config")

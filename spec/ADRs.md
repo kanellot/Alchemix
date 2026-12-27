@@ -27,7 +27,7 @@ last_updated: "2026-12-18"
 | **ADR-001** | Interfaz de Usuario (UI) y Ventana Nativa | Propuesto (Acordado) | UI Web local + FastAPI + `pywebview` |
 | **ADR-002** | Motor de Reproducción de Audio y Visualización de Forma de Onda | Propuesto (Acordado) | Web Audio API + `wavesurfer.js` core + `soundfile` |
 | **ADR-003** | Empaquetado, Distribución e Instalador Multiplataforma | Propuesto (Acordado) | Thin Bootstrapper + `uv` + `python-build-standalone` |
-| **ADR-004** | Motores de Inferencia y Viabilidad Multi-Hardware (Sin Tokens) | Propuesto (Acordado) | PyTorch + ONNX Runtime + Apple MLX + OpenVINO |
+| **ADR-004** | Motor de Inferencia Único v0.1 y Viabilidad Multi-Hardware (Sin Tokens) | Propuesto (Acordado) | `PyTorchBackend` único (`audio-separator`) · `.ckpt`/`.th` (`cuda`, `rocm`, `xpu`, `macos` MPS, `cpu`) |
 | **ADR-005** | Catálogo de Modelos por Modo, Almacenamiento Atómico y Umbrales de VRAM / Memoria Unificada | En revisión (`v0.1.1`) | Matriz v0.1 (Acapella, Inst, Stems), instalación atómica por modo sin selección de tareas + Umbrales exactos |
 | **ADR-006** | Formato de Salida de Audio (`WAV` PCM lineal) | Propuesto (Acordado) | Salida directa `WAV` PCM 44.1 kHz con `soundfile` sin codificación extra |
 | **ADR-007** | Separación de Configuración de Usuario (`config.json`) y Catálogo de Modelos (`models_manifest.json`) | Propuesto (Acordado) | `config.json` (`platformdirs`) vs. `manifests/models_manifest.json` en repo |
@@ -125,8 +125,8 @@ Adoptar el patrón **Thin Bootstrapper + `uv` + `python-build-standalone`**:
    * **macOS (`arm64`):** `Alchemix-arm64-macos.dmg` (`PyInstaller --onedir --windowed` `Alchemix.app` + `hdiutil`, `CFBundleIconFile=alchemix.icns`).
 2. **Detección de hardware sin dependencias pesadas:** En el primer arranque, `launcher/detect_hardware.py` sondea SO, GPU(s), VRAM dedicada, versión de driver y RAM total usando únicamente la librería estándar de Python y llamadas nativas del SO (`nvml.dll`/`nvidia-smi`, DXGI/CIM en Windows; `/dev/nvidia0`, `/dev/kfd`, `lspci` en Linux; `platform.machine()`, `sysctl`, `sw_vers` en macOS).
    * En portátiles con doble GPU (Optimus / Switchable Graphics), se enumeran **todos** los adaptadores y se puntúa para seleccionar la GPU discreta de mayor capacidad (`NVIDIA > AMD dedicada > Intel Arc > iGPU`).
-3. **Instalación aislada del extra exacto:** El binario empaquetado de `uv` provisiona un intérprete Python embebido (`python-build-standalone`, Python `>=3.11,<3.13`) y crea un `.venv` aislado dentro del directorio de datos de usuario (`platformdirs`) usando `UV_PROJECT_ENVIRONMENT=<data_dir>/.venv` y **`uv sync --frozen --no-default-groups --extra <backend>`** con exactamente uno de los extras mutuamente excluyentes (`cuda`, `rocm`, `xpu`, `directml`, `macos`, `cpu`) declarados mediante `[tool.uv] conflicts` e índices explícitos (`explicit = true`). Nunca se instalan los grupos `dev` ni `packaging` en máquinas de usuario.
-4. **Verificación y degradación segura:** Tras instalar el backend, se ejecuta un *smoke test* mínimo de tensor en el acelerador elegido; si falla por driver o permisos, se muestra un aviso claro y se degrada de forma segura (`directml` o `cpu`).
+3. **Instalación aislada del extra exacto:** El binario empaquetado de `uv` provisiona un intérprete Python embebido (`python-build-standalone`, Python `>=3.11,<3.13`) y crea un `.venv` aislado dentro del directorio de datos de usuario (`platformdirs`) usando `UV_PROJECT_ENVIRONMENT=<data_dir>/.venv` y **`uv sync --frozen --no-default-groups --extra <backend>`** con exactamente uno de los **5 extras mutuamente excluyentes** (`cuda`, `rocm`, `xpu`, `macos`, `cpu`) declarados mediante `[tool.uv] conflicts` e índices explícitos (`explicit = true`). Nunca se instalan los grupos `dev` ni `packaging` en máquinas de usuario.
+4. **Verificación y degradación segura:** Tras instalar el backend, se ejecuta un *smoke test* mínimo de tensor en el acelerador elegido; si falla por driver o permisos, se muestra un aviso claro y se degrada de forma segura a **`cpu` (limitado estrictamente a modo `light`)**.
 5. **Complemento para desarrolladores:** Publicación opcional como wheel Python estándar (`alchemix`) instalable con `uv`/`pip` en entornos de desarrollo.
 6. **Licenciamiento de empaquetado:** `PyInstaller` (GPLv2 con excepción de *bootloader* para binarios distribuidos), `NSIS` (zlib/libpng), `AppImageKit` (MIT) y `uv` (MIT / Apache-2.0).
 
@@ -144,54 +144,81 @@ Adoptar el patrón **Thin Bootstrapper + `uv` + `python-build-standalone`**:
 
 ---
 
-## ADR-004 — Motores de Inferencia y Viabilidad Multi-Hardware (Sin Tokens)
+## ADR-004 — Motor de Inferencia Único v0.1 (`PyTorchBackend`) y Viabilidad Multi-Hardware (Sin Tokens)
 
-* **Estado:** Aprobado
-* **Fecha:** 2026-12-17
+* **Estado:** Aprobado (consolidado a backend único en v0.1)
+* **Fecha:** 2026-12-17 *(consolidado 2026-12-27)*
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 3.2, 7.2; `RES-ENGINES` §§1–7; `RES-DEPLOY` §§4.2, 5.
 
 ### Contexto
-Los modelos SOTA de separación de audio (RoFormer, MDX23C, HTDemucs) deben ejecutarse localmente en cinco perfiles de hardware muy dispares (Windows NVIDIA, Windows AMD/Intel DX12, Windows/Linux CPU, Linux NVIDIA/AMD/Intel, macOS Apple Silicon/Intel), cumpliendo simultáneamente dos restricciones estrictas: **100 % licencias Open Source aprobadas por la OSI** y **descarga 100 % anónima sin tokens ni cuentas de usuario** en v0.1.
+Los modelos SOTA de separación de audio (RoFormer, MDX23C, HTDemucs) deben ejecutarse localmente en Windows, Linux y macOS cumpliendo simultáneamente dos restricciones estrictas: **100 % licencias Open Source aprobadas por la OSI** y **descarga 100 % anónima sin tokens ni cuentas de usuario** en v0.1. En v0.1 se prioriza estabilidad, reproducibilidad y mantenibilidad reduciendo la matriz activa a un único motor y un único formato de pesos.
 
 ### Decisión
-Implementar una capa de abstracción **`InferenceBackend` + `Inference Router`** en Python que selecciona automáticamente el motor óptimo entre **4 runtimes 100 % Open Source**:
+Adoptar en **v0.1** un **único backend activo**: **`PyTorchBackend`** (BSD-3-Clause, orquestado mediante **`audio-separator`** MIT), utilizando **`.ckpt` / `.th`** como el **único formato de modelo** para los 7 modelos del catálogo en Windows, Linux y macOS.
 
-1. **PyTorch (BSD-3-Clause):** Motor troncal universal para `cuda` (Windows/Linux NVIDIA), `xpu` (Windows/Linux Intel Arc/Core Ultra), `rocm` (Linux AMD; opcional avanzado en Windows 11 RDNA 3/4) y `cpu`/`mps` como fallback.
-2. **ONNX Runtime (MIT):** Motor portable y ligero con selección dinámica de *Execution Provider (EP)*:
-   * `CUDAExecutionProvider` (NVIDIA ligero),
-   * **`DirectMLExecutionProvider` (prioritario en Windows AMD DX12 y GPUs genéricas DX12)**,
-   * `OpenVINOExecutionProvider` (CPU/Intel GPU),
-   * `CoreMLExecutionProvider` (macOS Apple Silicon para modelos ligeros),
-   * `CPUExecutionProvider` (fallback universal).
-   * *Regla técnica de audio:* Mantener **STFT / iSTFT fuera del grafo ONNX** (en NumPy/SciPy o PyTorch CPU ligero) para garantizar compatibilidad total sin caídas silenciosas en DirectML, OpenVINO y CoreML.
-3. **Apple MLX (MIT):** Motor prioritario en **macOS Apple Silicon (`arm64`, macOS ≥ 14)** mediante `mlx-audio-separator` y `demucs-mlx`, aprovechando la memoria unificada sin las penalizaciones de PyTorch MPS en STFT complejo.
-4. **OpenVINO (Apache-2.0):** Acelerador prioritario para **CPU x86_64 (Windows/Linux)** y GPUs/NPUs Intel, integrado vía `onnxruntime-openvino` o backend directo.
+#### 1. Las 5 configuraciones de hardware en v0.1
+1. **`cuda`** — NVIDIA Turing+ (`compute capability >= 7.5`, `sm_75`: GTX 16xx / RTX 20–50) en Windows y Linux con índice PyTorch **`cu130`**.
+2. **`rocm`** — AMD RDNA 3/4 (RX 7000, RX 9000, Ryzen AI) en Linux (`rocm6.2`) y Windows 11 (*wheels oficiales AMD Windows seguidos en `E26`*; hasta entonces o si falla el *smoke test* → degradación a `cpu` solo `light`).
+3. **`xpu`** — Intel Arc / Core Ultra en Windows y Linux.
+4. **`macos`** — Apple Silicon (`arm64`, macOS 14.0+) mediante **`PyTorch MPS`** *(Apple MLX queda diferido como optimización futura v0.2+)*.
+5. **`cpu`** — Fallback universal (`PyTorch CPU`), **limitado estrictamente al modo `light`**.
+
+#### 2. Tabla maestra — Hardware × SO → GPU vs CPU y modos permitidos
+
+| SO | Hardware | Config PyTorch | Aceleración | Modos permitidos |
+| :--- | :--- | :--- | :---: | :--- |
+| **Windows** | NVIDIA `>= sm_75` (GTX 16xx / RTX 20–50) | `cuda` (`cu130`) | GPU | `light` (`<6 GB`), `light+normal` (`6–8 GB`), `light+normal+studio` (`>=8 GB`, *chunking* `<12 GB`) |
+| **Windows** | NVIDIA `< sm_75` (GTX 10xx Pascal / GTX 9xx Maxwell) | `cpu` | CPU | `light` únicamente |
+| **Windows 11** | AMD RDNA 3/4 (RX 7000/9000, Ryzen AI) | `rocm` *(wheels Win11 en `E26`)* | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Windows 10** | AMD RDNA 3/4 | `cpu` | CPU | `light` únicamente |
+| **Windows** | AMD RX 6000 / anteriores, iGPUs antiguas, ARM/Snapdragon, sin GPU | `cpu` | CPU | `light` únicamente |
+| **Windows** | Intel Arc / Core Ultra | `xpu` | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Linux** | NVIDIA `>= sm_75` | `cuda` (`cu130`) | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Linux** | AMD ROCm soportado | `rocm` (`rocm6.2`) | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Linux** | Intel Arc / Core Ultra | `xpu` | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Linux** | NVIDIA `< sm_75`, iGPUs antiguas, sin GPU | `cpu` | CPU | `light` únicamente |
+| **macOS 14+** | Apple Silicon (`arm64`) | `macos` (`PyTorch MPS`, MLX futuro) | GPU | `light` (`<16 GB`), `light+normal` (`16–24 GB`), `light+normal+studio` (`>=24 GB`) |
+| **macOS** | Intel (`x86_64`) o macOS `< 14` | `cpu` | CPU | `light` únicamente |
+
+#### 3. Gating de modos y descargas según backend efectivo
+* `GET /api/v1/system/hardware` calcula `allowed_modes` y `mode_restrictions` frente al **backend efectivo** (`override > config > detected > fallback`).
+* `POST /api/v1/models/plan` y `POST /api/v1/models/download` rechazan con **HTTP `409` (`ERR_MODE_UNSUPPORTED_BY_BACKEND`)** cualquier modo que no pertenezca a `allowed_modes`.
+* En UI (`OnboardingWizard` y `ModeManagerView`), los modos no permitidos aparecen deshabilitados para descarga y selección mostrando el motivo exacto de la restricción.
 
 **Política Sin Tokens (v0.1):** Todos los motores y modelos de v0.1 se descargan desde repositorios públicos sin autenticación (PyPI, índices oficiales de PyTorch, Hugging Face público / espejos HTTP), con verificación criptográfica **SHA-256** y escritura atómica (`*.part` → destino). Ningún componente de v0.1 requiere cuenta ni token (`gated: false`).
 
 ### Mitigaciones Explícitas por Plataforma
-| Plataforma / Hardware | Riesgo Operativo | Mitigación Obligatoria en Alchemix |
+| Plataforma / Hardware | Riesgo Operativo | Mitigación Obligatoria en Alchemix v0.1 |
 | :--- | :--- | :--- |
-| **Windows / Linux — NVIDIA** | Driver antiguo incompatible con CUDA 12.x (`torch+cu126`). | Verificar versión de driver **≥ 550** antes de instalar `[cuda]`. Si es inferior, mostrar aviso accionable para actualizar driver NVIDIA y ofrecer degradación segura a `directml` (Windows) o `cpu`. |
-| **Windows — AMD Radeon** | Fragmentación de ROCm Windows (solo RDNA 3/4 en Win 11 y sensibilidad a versión de driver Adrenalin). | Seleccionar **`DirectMLExecutionProvider` como opción prioritaria por defecto** en toda GPU AMD Windows DX12. `PyTorch ROCm Windows` queda como opción secundaria/avanzada con **fallback automático a DirectML** si falla el *smoke test*. |
-| **Linux — AMD Radeon** | El usuario no pertenece a los grupos `render`/`video` y carece de acceso R/W a `/dev/kfd` y `/dev/dri/renderD*`. | Comprobar permisos reales sobre `/dev/kfd` durante la detección. Si faltan permisos, mostrar aviso accionable (`sudo usermod -aG render,video $USER` + reiniciar sesión) y aplicar **fallback automático a `cpu`** para no bloquear la instalación. |
-| **macOS — Apple Silicon vs. Intel** | MLX solo soporta `arm64` en macOS ≥ 14.0; PyTorch MPS falla en ciertos operadores complejos. | En `arm64` (macOS ≥ 14) usar **MLX** para separación; en `x86_64` (Intel) o macOS < 14 usar backend **`cpu`** (ONNX Runtime / OpenVINO). |
+| **Windows / Linux — NVIDIA** | GPU anterior a Turing (`< sm_75`) o driver incompatible con `cu130`. | Verificar `compute capability >= 7.5` y driver compatible antes de instalar/usar `cuda` (`cu130`). Si es `< sm_75` o el driver es antiguo, mostrar aviso accionable y degradar de forma segura a **`cpu` (solo `light`)**. |
+| **Windows 11 — AMD RDNA 3/4** | Disponibilidad de wheels oficiales AMD ROCm en Windows 11 (`E26`). | Hasta que los wheels oficiales estén integrados y validados en `E26` —o si falla el *smoke test*— degradar automáticamente a **`cpu` (solo `light`)**. En Windows 10 o AMD RX 6000 / anteriores, usar directamente **`cpu` (solo `light`)**. |
+| **Linux — AMD Radeon** | El usuario no pertenece a los grupos `render`/`video` y carece de acceso R/W a `/dev/kfd` y `/dev/dri/renderD*`. | Comprobar permisos reales sobre `/dev/kfd` durante la detección. Si faltan permisos, mostrar aviso accionable (`sudo usermod -aG render,video $USER` + reiniciar sesión) y aplicar **fallback automático a `cpu` (solo `light`)**. |
+| **macOS — Apple Silicon vs. Intel** | Equipos Intel (`x86_64`) o macOS `< 14` carecen de soporte adecuado de `PyTorch MPS`. | En `arm64` (macOS ≥ 14) usar **`macos` (`PyTorch MPS`)**; en `x86_64` o macOS `< 14` usar **`cpu` (solo `light`)**. |
+
+### Rutas Retiradas de v0.1 / Opcionales Futuras (v0.2+)
+Quedan **fuera del alcance activo de v0.1** (conservadas aquí únicamente para trazabilidad arquitectónica y posibles optimizaciones futuras en v0.2+):
+* **CUDA `cu126`** para GPUs NVIDIA Maxwell/Pascal (`< sm_75`).
+* **ONNX Runtime (`ORTBackend`) / DirectML** (Windows AMD DX12 / GPUs genéricas).
+* **OpenVINO (`OpenVINOBackend`)** (CPU `x86_64` / GPUs y NPUs Intel).
+* **Apple MLX (`MLXBackend`)** (aceleración nativa dedicada en Apple Silicon).
 
 ### Alternativas Descartadas
-1. **NVIDIA TensorRT:**
+1. **Mantener 4 runtimes activos (`PyTorch` + `ONNX Runtime`/`DirectML` + `OpenVINO` + `MLX`) en v0.1:**
+   * *Motivo de descarte:* Multiplica la superficie de fallos, la matriz de pruebas y la duplicación de formatos de modelos (`.onnx` vs `.ckpt`/`.th`) antes de estabilizar v0.1. Un único `PyTorchBackend` con `.ckpt`/`.th` garantiza paridad funcional y de calidad entre Windows, Linux y macOS.
+2. **NVIDIA TensorRT:**
    * *Motivo de descarte:* Su runtime está sujeto a **licencia propietaria (EULA cerrado de NVIDIA)**, incumpliendo el requisito estricto 100 % open source (`SPEC-FUNC §1.1`).
-2. **`torch-directml`:**
-   * *Motivo de descarte:* Proyecto rezagado respecto a versiones modernas de PyTorch 2.x, inestable e incompatible con operadores modernos de RoFormer/Transformers. **ONNX Runtime DirectML** es más estable, ligero y mantenido.
-3. **GGML / GGUF (`llama.cpp`):**
+3. **`torch-directml`:**
+   * *Motivo de descarte:* Proyecto rezagado respecto a versiones modernas de PyTorch 2.x, inestable e incompatible con operadores modernos de RoFormer/Transformers.
+4. **GGML / GGUF (`llama.cpp`):**
    * *Motivo de descarte:* Inadecuado para operaciones espectrales complejas (STFT/máscaras complejas) de separación musical.
-4. **CoreML puro (`.mlpackage`):**
-   * *Motivo de descarte:* El SDK nativo es propietario de Apple; en macOS Apple Silicon, **Apple MLX (MIT)** ofrece mayor velocidad, flexibilidad y cumplimiento open source total.
+5. **CoreML puro (`.mlpackage`):**
+   * *Motivo de descarte:* El SDK nativo es propietario de Apple.
 
 ### Consecuencias y Mitigaciones
-* **Positivas:** Cobertura real de Windows, Linux y macOS en NVIDIA, AMD, Intel, Apple Silicon y CPU; 100 % licencias OSI (BSD-3-Clause, MIT, Apache-2.0); cero fricción de cuentas o tokens en v0.1.
+* **Positivas:** Arquitectura radicalmente más simple y predecible (1 backend, 1 formato `.ckpt`/`.th` para los 7 modelos); 100 % licencias OSI (`PyTorch` BSD-3-Clause, `audio-separator` MIT); cero fricción de cuentas o tokens en v0.1; gating coherente entre backend, API (`409 ERR_MODE_UNSUPPORTED_BY_BACKEND`) y UI.
 * **Riesgos y mitigaciones:**
-  * *Mantenimiento de 4 backends:* Acotado mediante un protocolo estricto `InferenceBackend` común y tests de contrato unitarios en CI sin GPU.
-  * *Aclaración legal de drivers:* Delegar en los drivers del SO del usuario (CUDA, DirectX 12, Metal, ROCm) sin redistribuir binarios propietarios mantiene intacta la licencia open source del proyecto.
+  * *Hardware legado en `cpu` solo `light`:* Trade-off explícito en v0.1 para evitar tiempos extremos y OOMs; rutas futuras opcionales (`cu126`, ONNX/DirectML, OpenVINO, MLX) documentadas para v0.2+.
+  * *Aclaración legal de drivers:* Delegar en los drivers del SO del usuario (CUDA, ROCm, Intel XPU, Metal) sin redistribuir binarios propietarios mantiene intacta la licencia open source del proyecto.
 
 ---
 
@@ -236,51 +263,48 @@ Estos umbrales constituyen el **contrato determinista** del detector de hardware
 
 #### 3. Umbrales Exactos de VRAM y Memoria Unificada por Modelo Individual
 
-| Modelo | Tarea(s) × Modo | Tamaño en Disco (aprox.) | Formato / Motores Principales | Win/Linux VRAM Mín. | Win/Linux VRAM Rec. | Win/Linux RAM Mín. (CPU/Sistema) | macOS Silicon Mem. Unif. Mín. | macOS Silicon Mem. Unif. Rec. | Notas Técnicas de Memoria |
+| Modelo | Tarea(s) × Modo | Tamaño en Disco (aprox.) | Formato / Motor v0.1 | Win/Linux VRAM Mín. | Win/Linux VRAM Rec. | Win/Linux RAM Mín. (CPU/Sistema) | macOS Silicon Mem. Unif. Mín. | macOS Silicon Mem. Unif. Rec. | Notas Técnicas de Memoria |
 | :--- | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`MDX23C InstVoc HQ`** | Acapella (`light`), Instrumental (`light`) | ~300 MB | ONNX / PyTorch / MLX | **0 GB** *(CPU ok)* / **2 GB** *(GPU)* | **4 – 8 GB** | 8 GB | **8 GB** | **16 GB** | Muy eficiente en ONNX DirectML/CPU y MLX; ideal para hardware modesto. |
-| **`HTDemucs v4`** *(4 pistas)* | Stems (`light`) | ~300 MB | PyTorch / ONNX / `demucs-mlx` | **0 GB** *(CPU ok)* / **3 GB** *(GPU)* | **4 – 6 GB** | 8 GB | **8 GB** | **16 GB** | Ejecución muy rápida; estable en CPU y hasta ~34x RT en Apple Silicon vía MLX. |
-| **`HTDemucs 6s`** *(6 pistas)* | Stems (`normal`) | ~300 MB | PyTorch / ONNX / `demucs-mlx` | **4 GB** *(CPU posible)* | **6 GB** | 8 GB | **8 GB** *(16 GB en modo Normal)* | **16 GB** | 6 salidas simultáneas en una sola pasada; bajo consumo relativo frente a RoFormer. |
-| **`Mel-Band RoFormer Vocals`** | Acapella (`normal`) | ~450 MB | PyTorch (FP16) / ONNX / MLX | **6 GB** | **8 – 10 GB** | 8 GB (rec. 16 GB) | **16 GB** | **16 – 24 GB** | Atención en escala Mel; requiere FP16 + *chunking* en GPUs de 6 GB. |
-| **`Mel-Band RoFormer Inst`** | Instrumental (`normal`), parte de Inst (`studio`) | ~450 MB | PyTorch (FP16) / ONNX / MLX | **6 GB** | **8 – 10 GB** | 8 GB (rec. 16 GB) | **16 GB** | **16 – 24 GB** | Idéntica huella de memoria que la variante vocal; dedicado a transitorios instrumentales. |
-| **`BS-RoFormer Viperx 1297`** | Acapella (`studio`), parte de Inst (`studio`) | ~375 MB | PyTorch (FP16) / MLX | **6 GB** *(8 GB en perfil Studio)* | **10 – 12 GB** | 16 GB | **16 GB** *(24 GB en perfil Studio)* | **24 – 32 GB** | SOTA vocal (>12.9 dB SDR); en modo Studio usa ventanas amplias para máxima transparencia. |
-| **`Ensemble BS-RoFormer + Mel-Band Inst`** | Instrumental (`studio`) | ~825 MB *(375 + 450 MB)* | PyTorch (FP16) / MLX | **6 – 8 GB** *(carga secuencial)* | **12 GB** | 16 GB | **24 GB** | **32 GB** | Carga secuencial estricta (descarga modelo 1 antes de cargar modelo 2); pico VRAM = máx. de ambos, no suma. |
-| **`BS-RoFormer-SW`** *(6 pistas)* | Stems (`studio`) | ~450 MB | PyTorch (FP16) / MLX | **8 GB** *(con chunking)* | **≥ 12 GB** | 16 GB | **24 GB** | **32 GB** | Modelo más exigente de v0.1 (6 máscaras complejas); fija el umbral mínimo del modo `studio`. |
+| **`MDX23C InstVoc HQ`** | Acapella (`light`), Instrumental (`light`) | ~300 MB | `.ckpt` / PyTorch | **0 GB** *(CPU ok)* / **2 GB** *(GPU)* | **4 – 8 GB** | 8 GB | **8 GB** | **16 GB** | Único formato `.ckpt` vía `audio-separator`; ideal para hardware modesto y CPU `light`. |
+| **`HTDemucs v4`** *(4 pistas)* | Stems (`light`) | ~300 MB | `.th` / PyTorch | **0 GB** *(CPU ok)* / **3 GB** *(GPU)* | **4 – 6 GB** | 8 GB | **8 GB** | **16 GB** | Ejecución rápida y estable en `PyTorchBackend` (GPU o CPU `light`). |
+| **`HTDemucs 6s`** *(6 pistas)* | Stems (`normal`) | ~300 MB | `.th` / PyTorch | **4 GB** *(6 GB en perfil Normal)* | **6 GB** | 8 GB | **8 GB** *(16 GB en modo Normal)* | **16 GB** | 6 salidas simultáneas en una sola pasada; bajo consumo relativo frente a RoFormer. |
+| **`Mel-Band RoFormer Vocals`** | Acapella (`normal`) | ~450 MB | `.ckpt` / PyTorch | **6 GB** | **8 – 10 GB** | 8 GB (rec. 16 GB) | **16 GB** | **16 – 24 GB** | Atención en escala Mel; requiere FP16 + *chunking* en GPUs de 6 GB. |
+| **`Mel-Band RoFormer Inst`** | Instrumental (`normal`), parte de Inst (`studio`) | ~450 MB | `.ckpt` / PyTorch | **6 GB** | **8 – 10 GB** | 8 GB (rec. 16 GB) | **16 GB** | **16 – 24 GB** | Idéntica huella de memoria que la variante vocal; dedicado a transitorios instrumentales. |
+| **`BS-RoFormer Viperx 1297`** | Acapella (`studio`), parte de Inst (`studio`) | ~375 MB | `.ckpt` / PyTorch | **6 GB** *(8 GB en perfil Studio)* | **10 – 12 GB** | 16 GB | **16 GB** *(24 GB en perfil Studio)* | **24 – 32 GB** | SOTA vocal (>12.9 dB SDR); en modo Studio usa ventanas amplias para máxima transparencia. |
+| **`Ensemble BS-RoFormer + Mel-Band Inst`** | Instrumental (`studio`) | ~825 MB *(375 + 450 MB)* | `.ckpt` / PyTorch | **6 – 8 GB** *(carga secuencial)* | **12 GB** | 16 GB | **24 GB** | **32 GB** | Carga secuencial estricta (descarga modelo 1 antes de cargar modelo 2); pico VRAM = máx. de ambos, no suma. |
+| **`BS-RoFormer-SW`** *(6 pistas)* | Stems (`studio`) | ~450 MB | `.ckpt` / PyTorch | **8 GB** *(con chunking)* | **≥ 12 GB** | 16 GB | **24 GB** | **32 GB** | Modelo más exigente de v0.1 (6 máscaras complejas); fija el umbral mínimo del modo `studio`. |
 
 ---
 
 #### 4. Reglas de Restricción y Habilitación por Plataforma (Windows, Linux, macOS)
 
-En cumplimiento de `SPEC-FUNC §3.3` (*"Las opciones que superen la capacidad real del equipo detectado estarán restringidas o deshabilitadas, mostrando una explicación contextual clara del motivo"*):
+En cumplimiento de `SPEC-FUNC §3.3` (*"Las opciones que superen la capacidad real del equipo detectado estarán restringidas o deshabilitadas, mostrando una explicación contextual clara del motivo"*) y alineado con la tabla maestra **Hardware × SO** de **ADR-004**:
 
-1. **Windows (`cuda`, `xpu`, `rocm`, `directml`, `cpu`):**
-   * **Backend `cpu` o GPU con VRAM dedicada `< 6 GB` (incluye iGPUs sin memoria dedicada suficiente):**
+1. **Windows (`cuda`, `rocm`, `xpu`, `cpu`):**
+   * **Backend `cpu` (incluye NVIDIA `< sm_75`, AMD Windows 10, AMD RX 6000 / anteriores, iGPUs antiguas, ARM/Snapdragon o sin GPU) o GPU soportada con VRAM `< 6 GB`:**
      * `light`: **Habilitado** (seleccionado por defecto).
-     * `normal` y `studio`: **Deshabilitados** con mensaje contextual explicando que requieren GPU dedicada con ≥ 6 GB VRAM (`normal`) o ≥ 8 GB VRAM (`studio`).
-   * **GPU dedicada con VRAM `6 GB – 7.9 GB` (`cuda`, `xpu`, `rocm`, `directml`):**
+     * `normal` y `studio`: **Deshabilitados** (`POST /api/v1/models/plan` y `/download` rechazan con HTTP `409 ERR_MODE_UNSUPPORTED_BY_BACKEND`) con explicación contextual clara.
+   * **GPU acelerada (`cuda` `>= sm_75` con `cu130`, `xpu`, o `rocm` Win 11 `E26`) con VRAM `6 GB – 7.9 GB`:**
      * `light` y `normal`: **Habilitados** (`normal` recomendado por defecto).
      * `studio`: **Deshabilitado** con explicación contextual (requiere ≥ 8 GB VRAM para `BS-RoFormer-SW` 6-stem).
-   * **GPU dedicada con VRAM `8 GB – 11.9 GB` (`cuda`, `xpu`, `rocm`):**
-     * `light`, `normal` y `studio`: **Habilitados** (`normal` recomendado por defecto; `studio` seleccionable con nota informativa de uso de *chunking* automático para ajustar a < 12 GB VRAM).
-   * **GPU dedicada con VRAM `≥ 12 GB` (`cuda`, `xpu`, `rocm`):**
+   * **GPU acelerada con VRAM `8 GB – 11.9 GB`:**
+     * `light`, `normal` y `studio`: **Habilitados** (`normal` recomendado por defecto; `studio` seleccionable con nota informativa de *chunking* automático `< 12 GB`).
+   * **GPU acelerada con VRAM `≥ 12 GB`:**
      * `light`, `normal` y `studio`: **Habilitados sin restricciones** (`studio` recomendado por defecto).
-   * **Regla específica `directml` (Windows AMD/DX12):**
-     * `light`: **Habilitado**.
-     * `normal`: **Habilitado** solo si VRAM dedicada ≥ 6 GB (usando variantes ONNX validadas).
-     * `studio`: **Deshabilitado en DirectML** (los modelos RoFormer 6-stem y ensembles en DirectML presentan alta sobrecarga de memoria y latencia); el mensaje contextual indica que el modo Estudio en Windows requiere aceleración nativa CUDA, XPU o ROCm con ≥ 8 GB VRAM.
+   * **AMD RDNA 3/4 en Windows 11 (`rocm`):** Los wheels oficiales de AMD para Windows 11 se integran en **`E26`**; hasta entonces (o si falla el *smoke test*) se degrada a **`cpu` (solo `light`)**.
 
 2. **Linux (`cuda`, `rocm`, `xpu`, `cpu`):**
-   * Aplica la misma escala de VRAM dedicada que Windows para `cuda`, `rocm` y `xpu` (`< 6 GB` → solo `light`; `6–7.9 GB` → `light` + `normal`; `8–11.9 GB` → todos con *chunking* en `studio`; `≥ 12 GB` → todos con `studio` recomendado).
+   * Aplica la misma escala de VRAM dedicada que Windows para `cuda` (`>= sm_75`, `cu130`), `rocm` (`rocm6.2`) y `xpu` (`< 6 GB` → solo `light`; `6–7.9 GB` → `light` + `normal`; `8–11.9 GB` → todos con *chunking* en `studio`; `≥ 12 GB` → todos con `studio` recomendado).
+   * **NVIDIA `< sm_75`, iGPUs antiguas o sin GPU:** Backend `cpu` → **solo `light` habilitado**.
    * **Regla específica AMD Linux sin permisos `/dev/kfd`:** Si se detecta GPU AMD pero el usuario no tiene acceso a `/dev/kfd` (`render`/`video`), el sistema degrada a `cpu` → **solo `light` habilitado**, mostrando el comando accionable (`sudo usermod -aG render,video $USER`) para desbloquear `rocm` y los modos superiores tras reiniciar sesión.
 
 3. **macOS (`macos` Apple Silicon vs. `cpu` Intel):**
-   * **Apple Silicon (`arm64`, macOS ≥ 14.0, backend `macos` con Apple MLX):**
-     * **8 GB memoria unificada:** `light` **Habilitado** (por defecto); `normal` y `studio` **Deshabilitados** (evita *memory pressure* y *swap* severo en disco con RoFormers).
-     * **16 GB memoria unificada:** `light` y `normal` **Habilitados** (`normal` recomendado por defecto); `studio` **Deshabilitado** (requiere ≥ 24 GB de memoria unificada para `BS-RoFormer-SW` y el Ensemble junto al SO).
-     * **24 GB memoria unificada:** `light`, `normal` y `studio` **Habilitados** (`studio` seleccionable con *chunking* conservador; `normal` o `studio` elegibles según preferencia).
-     * **≥ 32 GB memoria unificada:** `light`, `normal` y `studio` **Habilitados sin restricciones** (`studio` recomendado por defecto).
+   * **Apple Silicon (`arm64`, macOS ≥ 14.0, backend `macos` con `PyTorch MPS`):**
+     * **8 GB – `< 16 GB` memoria unificada:** `light` **Habilitado** (por defecto); `normal` y `studio` **Deshabilitados**.
+     * **16 GB – `< 24 GB` memoria unificada:** `light` y `normal` **Habilitados** (`normal` recomendado por defecto); `studio` **Deshabilitado** (requiere ≥ 24 GB de memoria unificada).
+     * **`>= 24 GB` memoria unificada:** `light`, `normal` y `studio` **Habilitados** (`studio` con *chunking* en 24 GB; sin restricciones en `>= 32 GB`, donde `studio` es recomendado).
    * **macOS Intel (`x86_64`) o macOS `< 14.0`:**
-     * Backend `cpu` (sin Apple MLX) → **solo `light` habilitado**; `normal` y `studio` **Deshabilitados** con explicación contextual de ausencia de aceleración Apple Silicon / MLX.
+     * Backend `cpu` → **solo `light` habilitado**; `normal` y `studio` **Deshabilitados** con explicación contextual de ausencia de aceleración Apple Silicon (`PyTorch MPS`). *(Apple MLX nativo queda diferido como optimización futura v0.2+.)*
 
 ### Alternativas Descartadas
 1. **Incluir Meta SAM Audio y transcripción MIDI (`YourMT3+` / `Basic Pitch`) en v0.1:**
@@ -431,20 +455,20 @@ Tras adoptar una interfaz Web local envuelta en `pywebview` (ADR-001) y distribu
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 7.1, 8.1; `ADR-005`; `ADR-008`; `SPEC-ARCH` §3.
 
 ### Contexto
-Los modelos SOTA de separación musical (`BS-RoFormer`, `Mel-Band RoFormer`, `HTDemucs`, `MDX23C`) ocupan entre cientos de MB y varios GB de VRAM/memoria unificada al instanciarse junto con sus grafos de inferencia y *caches* de CUDA/PyTorch/MLX. Además, los usuarios de escritorio suelen alternar entre distintas tareas (**Acapella**, **Instrumental**, **Stems**), cambiar de modo o mantener la aplicación abierta en segundo plano mientras trabajan en su DAW o reproducen resultados. Mantener pesos cargados de forma residente en memoria compromete la estabilidad del sistema y expone a la aplicación a fugas o fragmentación progresiva de VRAM.
+Los modelos SOTA de separación musical (`BS-RoFormer`, `Mel-Band RoFormer`, `HTDemucs`, `MDX23C`) ocupan entre cientos de MB y varios GB de VRAM/memoria unificada al instanciarse junto con sus grafos de inferencia y *caches* de CUDA/ROCm/XPU/MPS/PyTorch. Además, los usuarios de escritorio suelen alternar entre distintas tareas (**Acapella**, **Instrumental**, **Stems**), cambiar de modo o mantener la aplicación abierta en segundo plano mientras trabajan en su DAW o reproducen resultados. Mantener pesos cargados de forma residente en memoria compromete la estabilidad del sistema y expone a la aplicación a fugas o fragmentación progresiva de VRAM.
 
 ### Decisión
 Adoptar una política estricta de **Carga Bajo Demanda y Zero-Idle** para todos los modelos de IA:
 
 1. **0 modelos residentes en estado *idle*:** Mientras no haya una tarea de separación en ejecución, el proceso principal de **Alchemix** mantiene **0 modelos cargados en VRAM y 0 modelos cargados en RAM**.
 2. **Carga exclusiva dentro del subproceso hijo aislado (`spawn`):** Al iniciarse una tarea, el subproceso efímero de inferencia (ADR-008) carga únicamente el modelo requerido desde la caché local en disco (operación de pocos segundos en SSD) y ejecuta la separación. En el *Ensemble* de Modo Estudio, carga y descarga cada rama de forma secuencial (`unload()` entre ramas).
-3. **Liberación total garantizada por el SO:** Al finalizar con éxito, fallar o ser cancelada la tarea, el subproceso hijo termina por completo (`exit` / `terminate` / `kill`) y el sistema operativo reclama de inmediato el **100 % de la VRAM y la RAM** asignadas al contexto de inferencia, eliminando fugas de memoria o fragmentación residual de CUDA/PyTorch/MLX al cambiar de tarea o modo.
+3. **Liberación total garantizada por el SO:** Al finalizar con éxito, fallar o ser cancelada la tarea, el subproceso hijo termina por completo (`exit` / `terminate` / `kill`) y el sistema operativo reclama de inmediato el **100 % de la VRAM y la RAM** asignadas al contexto de inferencia, eliminando fugas de memoria o fragmentación residual de PyTorch (CUDA/ROCm/XPU/MPS) al cambiar de tarea o modo.
 
 ### Alternativas Descartadas
 1. **Precargar los modelos al arrancar la aplicación o mantener una caché LRU residente en GPU:**
    * *Motivo de descarte:* Ocupa varios GB de VRAM/RAM incluso cuando el usuario solo está escuchando pistas o con la app en reposo; provoca errores *Out-Of-Memory (OOM)* al convivir con DAWs, juegos o navegadores; y sufre fragmentación acumulada de memoria en CUDA/PyTorch tras múltiples cambios de modelo en un proceso de larga duración.
 2. **Mantener un proceso *worker* persistente que llame a `torch.cuda.empty_cache()` entre tareas:**
-   * *Motivo de descarte:* `empty_cache()` libera bloques sin asignar del *allocator*, pero no destruye el contexto CUDA (~300–600 MB residentes) ni garantiza la recuperación ante fugas en extensiones nativas C++/DirectML/MLX. La terminación del subproceso efímero es la única garantía determinista de 0 VRAM en *idle*.
+   * *Motivo de descarte:* `empty_cache()` libera bloques sin asignar del *allocator*, pero no destruye el contexto CUDA (~300–600 MB residentes) ni garantiza la recuperación ante fugas en extensiones nativas C++/GPU. La terminación del subproceso efímero es la única garantía determinista de 0 VRAM en *idle*.
 
 ### Consecuencias y Mitigaciones
 * **Positivas:** 0 MB de VRAM y RAM de modelos ocupados en estado *idle*; inmunidad total frente a fugas de memoria acumuladas entre ejecuciones; convivencia limpia con DAWs y otras aplicaciones GPU; coherencia directa con la cancelación instantánea de ADR-008.

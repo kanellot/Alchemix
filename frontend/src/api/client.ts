@@ -9,7 +9,7 @@ import type { LanguageCode } from "../i18n";
 export type ModeId = "light" | "normal" | "studio";
 export type ModeStatus = "installed" | "incomplete" | "not_installed";
 export type TaskType = "acapella" | "instrumental" | "stems";
-export type BackendId = "cuda" | "rocm" | "xpu" | "directml" | "macos" | "cpu";
+export type BackendId = "cuda" | "rocm" | "xpu" | "macos" | "cpu";
 export type ResizeEdge =
   | "left"
   | "right"

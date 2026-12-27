@@ -12,7 +12,7 @@ Alchemix is an open-source, offline-first desktop application for extracting **A
 
 * **3 Separation Tasks:** Acapella (vocals), Instrumental, and Stems (`vocals`, `drums`, `bass`, `guitar`, `piano`, `other`).
 * **3 Atomic Quality Modes:** `light` (CPU/iGPU friendly), `normal` (6+ GB VRAM / 16 GB Apple Silicon), and `studio` (8+ GB VRAM / 24+ GB Apple Silicon, including sequential Instrumental ensemble).
-* **Multi-Hardware Open-Source Inference:** PyTorch (`cuda`, `rocm`, `xpu`, `cpu`), ONNX Runtime (`directml`, `cuda`, `openvino`, `cpu`), Apple MLX (`macos` arm64), and OpenVINO.
+* **Single Unified Inference Stack (v0.1.0):** PyTorch (`PyTorchBackend`) with native `.ckpt`/`.th` checkpoints across `cuda` (NVIDIA `>= sm_75`), `rocm` (AMD RDNA 3/4 on Win11 [tracked in E26] / Linux), `xpu` (Intel Arc / Core Ultra), `macos` (Apple Silicon `arm64` macOS 14+ PyTorch MPS), and `cpu` (`light` mode only).
 * **100% MIT Open-Source Models (`gated: false`):** MDX23C InstVoc HQ, HTDemucs v4, HTDemucs 6s, Mel-Band RoFormer, and BS-RoFormer.
 * **Lossless Linear PCM Output:** Direct `WAV` (`PCM_24`, 44.1 kHz) output with collision-safe folder numbering (`_1`, `_2`, ...).
 * **Trilingual UI (`CAT | ES | EN`):** Native desktop window (`pywebview`) + Web Audio API multitrack player with Solo/Mute and `wavesurfer.js` core.
@@ -27,7 +27,7 @@ Alchemix es una aplicación de escritorio open source y 100 % local para extraer
 
 * **3 Tareas de Separación:** Acapella (voz), Instrumental y Stems (`vocals`, `drums`, `bass`, `guitar`, `piano`, `other`).
 * **3 Modos Atómicos de Calidad:** `light` (apto para CPU/iGPU), `normal` (≥ 6 GB VRAM / 16 GB Apple Silicon) y `studio` (≥ 8 GB VRAM / ≥ 24 GB Apple Silicon, con Ensemble secuencial para Instrumental).
-* **Inferencia Multi-Hardware Open Source:** PyTorch (`cuda`, `rocm`, `xpu`, `cpu`), ONNX Runtime (`directml`, `cuda`, `openvino`, `cpu`), Apple MLX (`macos` arm64) y OpenVINO.
+* **Motor Único Unificado (v0.1.0):** PyTorch (`PyTorchBackend`) con checkpoints nativos `.ckpt`/`.th` en `cuda` (NVIDIA `>= sm_75`), `rocm` (AMD RDNA 3/4 en Win11 [seguimiento en E26] / Linux), `xpu` (Intel Arc / Core Ultra), `macos` (Apple Silicon `arm64` macOS 14+ PyTorch MPS) y `cpu` (solo modo `light`).
 * **Modelos 100 % MIT (`gated: false`):** MDX23C InstVoc HQ, HTDemucs v4, HTDemucs 6s, Mel-Band RoFormer y BS-RoFormer.
 * **Salida PCM Lineal Sin Pérdida:** Archivos `WAV` (`PCM_24`, 44.1 kHz) con numeración anti-colisión (`_1`, `_2`, ...).
 * **Interfaz Trilingüe (`CAT | ES | EN`):** Ventana nativa (`pywebview`) y reproductor multipista Web Audio API con Solo/Mute y `wavesurfer.js` core.
@@ -37,7 +37,7 @@ Alchemix es una aplicación de escritorio open source y 100 % local para extraer
 ## Development Setup / Entorno de Desarrollo
 
 ```bash
-# Install Python environment with target backend (cuda | rocm | xpu | directml | macos | cpu)
+# Install Python environment with target backend (cuda | rocm | xpu | macos | cpu)
 uv sync --extra cpu --dev
 
 # Run unit tests

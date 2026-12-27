@@ -66,25 +66,25 @@ class TestResolveEffectiveBackend(unittest.TestCase):
     def tearDown(self) -> None:
         reset_hardware_profile_cache()
 
-    def test_override_directml_overrides_configured_cuda(self) -> None:
+    def test_override_xpu_overrides_configured_cuda(self) -> None:
         eff = resolve_effective_backend(
             "cuda",
             detected_backend="cuda",
-            env={OVERRIDE_ENV_VAR: "directml"},
-            probe_fn=lambda: {"cuda": True, "directml": True, "xpu": False},
+            env={OVERRIDE_ENV_VAR: "xpu"},
+            probe_fn=lambda: {"cuda": True, "xpu": True, "mps": False},
         )
-        self.assertEqual(eff.backend, "directml")
+        self.assertEqual(eff.backend, "xpu")
         self.assertEqual(eff.source, "override")
         self.assertTrue(eff.is_override)
         self.assertEqual(eff.configured_backend, "cuda")
-        self.assertEqual(eff.override_value, "directml")
+        self.assertEqual(eff.override_value, "xpu")
 
     def test_override_cpu_overrides_configured_cuda(self) -> None:
         eff = resolve_effective_backend(
             "cuda",
             detected_backend="cuda",
             env={OVERRIDE_ENV_VAR: "cpu"},
-            probe_fn=lambda: {"cuda": True, "directml": True, "xpu": False},
+            probe_fn=lambda: {"cuda": True, "xpu": True, "mps": False},
         )
         self.assertEqual(eff.backend, "cpu")
         self.assertEqual(eff.source, "override")
@@ -92,13 +92,32 @@ class TestResolveEffectiveBackend(unittest.TestCase):
         self.assertEqual(eff.configured_backend, "cuda")
         self.assertEqual(eff.override_value, "cpu")
 
+    def test_override_rocm_and_macos_respect_probes(self) -> None:
+        eff_rocm = resolve_effective_backend(
+            "cuda",
+            detected_backend="cuda",
+            env={OVERRIDE_ENV_VAR: "rocm"},
+            probe_fn=lambda: {"cuda": True, "xpu": False, "mps": False},
+        )
+        self.assertEqual(eff_rocm.backend, "rocm")
+        self.assertEqual(eff_rocm.source, "override")
+
+        eff_macos = resolve_effective_backend(
+            "cuda",
+            detected_backend="cuda",
+            env={OVERRIDE_ENV_VAR: "macos"},
+            probe_fn=lambda: {"cuda": False, "xpu": False, "mps": True},
+        )
+        self.assertEqual(eff_macos.backend, "macos")
+        self.assertEqual(eff_macos.source, "override")
+
     def test_invalid_override_logs_warning_and_falls_back_to_config(self) -> None:
         with self.assertLogs("alchemix.core.runtime_backend", level="WARNING") as cm:
             eff = resolve_effective_backend(
                 "cuda",
                 detected_backend="cpu",
                 env={OVERRIDE_ENV_VAR: "bogus"},
-                probe_fn=lambda: {"cuda": True, "directml": False, "xpu": False},
+                probe_fn=lambda: {"cuda": True, "xpu": False, "mps": False},
             )
         self.assertEqual(eff.backend, "cuda")
         self.assertEqual(eff.source, "config")
@@ -106,24 +125,12 @@ class TestResolveEffectiveBackend(unittest.TestCase):
         self.assertIsNone(eff.override_value)
         self.assertTrue(any("bogus" in message for message in cm.output))
 
-    def test_configured_cuda_falls_back_to_directml_when_cuda_unavailable(self) -> None:
+    def test_configured_cuda_falls_back_to_cpu_when_cuda_unavailable(self) -> None:
         eff = resolve_effective_backend(
             "cuda",
             detected_backend="cuda",
             env={},
-            probe_fn=lambda: {"cuda": False, "directml": True, "xpu": False},
-        )
-        self.assertEqual(eff.backend, "directml")
-        self.assertEqual(eff.source, "fallback")
-        self.assertFalse(eff.is_override)
-        self.assertEqual(eff.configured_backend, "cuda")
-
-    def test_configured_cuda_falls_back_to_cpu_when_cuda_and_directml_unavailable(self) -> None:
-        eff = resolve_effective_backend(
-            "cuda",
-            detected_backend="cuda",
-            env={},
-            probe_fn=lambda: {"cuda": False, "directml": False, "xpu": False},
+            probe_fn=lambda: {"cuda": False, "xpu": True, "mps": False},
         )
         self.assertEqual(eff.backend, "cpu")
         self.assertEqual(eff.source, "fallback")
@@ -135,7 +142,7 @@ class TestResolveEffectiveBackend(unittest.TestCase):
             None,
             detected_backend=None,
             env={},
-            probe_fn=lambda: {"cuda": False, "directml": False, "xpu": False},
+            probe_fn=lambda: {"cuda": False, "xpu": False, "mps": False},
         )
         self.assertEqual(eff.backend, "cpu")
         self.assertEqual(eff.source, "fallback")
@@ -148,7 +155,7 @@ class TestResolveEffectiveBackend(unittest.TestCase):
             None,
             detected_backend="cuda",
             env={},
-            probe_fn=lambda: {"cuda": True, "directml": False, "xpu": False},
+            probe_fn=lambda: {"cuda": True, "xpu": False, "mps": False},
         )
         self.assertEqual(eff.backend, "cuda")
         self.assertEqual(eff.source, "detected")
@@ -168,7 +175,7 @@ class TestHardwareProfileCache(unittest.TestCase):
 
     def test_detect_hardware_called_once_and_reset_clears_cache(self) -> None:
         fake_1 = _FakeHardwareProfile("cuda")
-        fake_2 = _FakeHardwareProfile("directml")
+        fake_2 = _FakeHardwareProfile("rocm")
         with mock.patch(
             "launcher.detect_hardware.detect_hardware",
             side_effect=[fake_1, fake_2],
@@ -218,14 +225,14 @@ class TestSystemHardwareEndpoint(unittest.TestCase):
 
             fake_profile = _FakeHardwareProfile("cuda")
             with (
-                mock.patch.dict(os.environ, {OVERRIDE_ENV_VAR: "directml"}, clear=False),
+                mock.patch.dict(os.environ, {OVERRIDE_ENV_VAR: "cpu"}, clear=False),
                 mock.patch(
                     "launcher.detect_hardware.detect_hardware",
                     return_value=fake_profile,
                 ) as mocked_detect,
                 mock.patch(
                     "alchemix.core.runtime_backend.probe_active_env_backends",
-                    return_value={"cuda": False, "directml": True, "xpu": False},
+                    return_value={"cuda": True, "xpu": False, "mps": False},
                 ),
             ):
                 resp1 = client.get("/api/v1/system/hardware", headers=headers)
@@ -234,8 +241,9 @@ class TestSystemHardwareEndpoint(unittest.TestCase):
             self.assertEqual(resp1.status_code, 200)
             self.assertEqual(resp2.status_code, 200)
             payload = resp1.json()
-            self.assertEqual(payload["effective_backend"], "directml")
-            self.assertEqual(payload["recommended_backend"], "directml")
+            self.assertEqual(payload["effective_backend"], "cpu")
+            self.assertEqual(payload["recommended_backend"], "cpu")
+            self.assertEqual(payload["allowed_modes"], ["light"])
             self.assertEqual(payload["configured_backend"], "cuda")
             self.assertEqual(payload["backend_source"], "override")
             self.assertTrue(payload["backend_override"])
@@ -256,7 +264,7 @@ class TestBuildSessionHeader(unittest.TestCase):
             side_effect=AssertionError("Should not call get_cached_hardware_profile"),
         ):
             header = build_session_header(
-                active_backend="directml",
+                active_backend="cpu",
                 active_mode="normal",
                 installed_modes=["normal"],
                 hardware_profile=fake_profile,
@@ -265,7 +273,7 @@ class TestBuildSessionHeader(unittest.TestCase):
                 backend_override=True,
             )
 
-        self.assertEqual(header["active_backend"], "directml")
+        self.assertEqual(header["active_backend"], "cpu")
         self.assertEqual(header["configured_backend"], "cuda")
         self.assertEqual(header["backend_source"], "override")
         self.assertTrue(header["backend_override"])
@@ -273,29 +281,31 @@ class TestBuildSessionHeader(unittest.TestCase):
         self.assertEqual(header["hardware"]["recommended_backend"], "cuda")
 
 
-class TestInferenceRouterDirectML(unittest.TestCase):
-    """Tests for InferenceRouter.resolve_selection() under directml."""
+class TestInferenceRouterPyTorch(unittest.TestCase):
+    """Tests for InferenceRouter.resolve_selection() under PyTorch-only v0.1."""
 
-    def test_onnx_preferring_model_selects_onnxruntime_dml0(self) -> None:
+    def test_onnx_model_raises_value_error(self) -> None:
         router = InferenceRouter()
         spec = ModelSpec(
             model_id="mdx_onnx_model",
             local_path=Path("dummy.onnx"),
             engine_preference=("onnxruntime", "pytorch"),
         )
-        backend_name, device = router.resolve_selection("directml", spec)
-        self.assertEqual((backend_name, device), ("onnxruntime", "dml:0"))
+        with self.assertRaises(ValueError):
+            router.resolve_selection("cpu", spec)
 
-    def test_pytorch_only_model_selects_pytorch_cpu_never_cuda0(self) -> None:
+    def test_pytorch_model_routes_all_backends(self) -> None:
         router = InferenceRouter()
         spec = ModelSpec(
             model_id="bs_roformer_studio",
             local_path=Path("bs_roformer.ckpt"),
             engine_preference=("pytorch",),
         )
-        backend_name, device = router.resolve_selection("directml", spec)
-        self.assertEqual((backend_name, device), ("pytorch", "cpu"))
-        self.assertNotEqual(device, "cuda:0")
+        self.assertEqual(router.resolve_selection("cuda", spec), ("pytorch", "cuda:0"))
+        self.assertEqual(router.resolve_selection("rocm", spec), ("pytorch", "rocm:0"))
+        self.assertEqual(router.resolve_selection("xpu", spec), ("pytorch", "xpu:0"))
+        self.assertEqual(router.resolve_selection("macos", spec), ("pytorch", "mps"))
+        self.assertEqual(router.resolve_selection("cpu", spec), ("pytorch", "cpu"))
 
 
 if __name__ == "__main__":

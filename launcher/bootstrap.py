@@ -209,8 +209,7 @@ def compute_file_sha256(path: Path) -> str:
 
 def fallback_backend(os_name: str, current_backend: BackendId) -> BackendId:
     """Select the safe degraded backend when a smoke test fails."""
-    if os_name == "windows" and current_backend not in {"directml", "cpu"}:
-        return "directml"
+    del os_name, current_backend
     return "cpu"
 
 
@@ -260,15 +259,18 @@ def _default_smoke_test(venv_python: Path, backend: BackendId) -> bool:
     code = (
         "import sys\n"
         f"backend = {backend!r}\n"
-        "if backend in {'cuda', 'rocm', 'xpu', 'cpu'}:\n"
-        "    import torch\n"
-        "    _ = torch.zeros(1)\n"
-        "elif backend == 'directml':\n"
-        "    import onnxruntime as ort\n"
-        "    assert 'DmlExecutionProvider' in ort.get_available_providers()\n"
+        "import torch\n"
+        "if backend in {'cuda', 'rocm'}:\n"
+        "    assert torch.cuda.is_available(), f'{backend} requested but CUDA/ROCm unavailable'\n"
+        "elif backend == 'xpu':\n"
+        "    assert hasattr(torch, 'xpu') and torch.xpu.is_available(), 'XPU unavailable'\n"
         "elif backend == 'macos':\n"
-        "    import mlx.core as mx\n"
-        "    _ = mx.zeros((1,))\n"
+        "    mps = getattr(torch.backends, 'mps', None)\n"
+        "    assert mps is not None and mps.is_available(), 'MPS unavailable'\n"
+        "elif backend == 'cpu':\n"
+        "    _ = torch.zeros(1)\n"
+        "else:\n"
+        "    raise ValueError(f'Unsupported backend: {backend!r}')\n"
         "sys.exit(0)\n"
     )
     try:

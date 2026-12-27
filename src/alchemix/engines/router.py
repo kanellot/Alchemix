@@ -1,4 +1,4 @@
-"""Hardware-aware routing from HardwareProfile + ModelSpec to InferenceBackend."""
+"""Hardware-aware routing from HardwareProfile + ModelSpec to PyTorchBackend."""
 
 from __future__ import annotations
 
@@ -11,38 +11,28 @@ from alchemix.engines.base import (
     InferenceBackend,
     ModelSpec,
 )
-from alchemix.engines.mlx_backend import MLXBackend
-from alchemix.engines.openvino_backend import OpenVINOBackend
-from alchemix.engines.ort_backend import ORTBackend
 from alchemix.engines.pytorch_backend import PyTorchBackend
 
 BackendFactory = Callable[[BackendName, str], InferenceBackend]
 
-_BACKEND_PRIORITY: dict[HardwareBackend, tuple[tuple[BackendName, str], ...]] = {
-    "cuda": (("pytorch", "cuda:0"), ("onnxruntime", "cuda:0"), ("pytorch", "cpu")),
-    "rocm": (("pytorch", "rocm:0"), ("pytorch", "cpu")),
-    "xpu": (
-        ("pytorch", "xpu:0"),
-        ("openvino", "xpu:0"),
-        ("onnxruntime", "xpu:0"),
-        ("pytorch", "cpu"),
-    ),
-    "directml": (("onnxruntime", "dml:0"), ("pytorch", "cpu")),
-    "macos": (("mlx", "mlx"), ("onnxruntime", "cpu"), ("pytorch", "mps")),
-    "cpu": (("openvino", "cpu"), ("onnxruntime", "cpu"), ("pytorch", "cpu")),
+_SUPPORTED_PYTORCH_SUFFIXES: frozenset[str] = frozenset(
+    {".ckpt", ".th", ".safetensors", ".pt", ".pth"}
+)
+_REJECTED_NON_PYTORCH_SUFFIXES: frozenset[str] = frozenset({".onnx", ".xml", ".bin", ".ort"})
+
+_BACKEND_DEVICE: dict[HardwareBackend, str] = {
+    "cuda": "cuda:0",
+    "rocm": "rocm:0",
+    "xpu": "xpu:0",
+    "macos": "mps",
+    "cpu": "cpu",
 }
 
 
 def _default_backend_factory(name: BackendName, device: str) -> InferenceBackend:
     if name == "pytorch":
         return PyTorchBackend(device=device)
-    if name == "onnxruntime":
-        return ORTBackend(device=device)
-    if name == "mlx":
-        return MLXBackend(device=device)
-    if name == "openvino":
-        return OpenVINOBackend(device=device)
-    raise ValueError(f"Unsupported backend name: {name!r}")
+    raise ValueError(f"Unsupported backend name in v0.1: {name!r} (only 'pytorch' is supported)")
 
 
 def _extract_hardware_backend(hardware: HardwareBackend | Any) -> HardwareBackend:
@@ -57,8 +47,23 @@ def _extract_hardware_backend(hardware: HardwareBackend | Any) -> HardwareBacken
     )
 
 
+def _validate_pytorch_model_spec(spec: ModelSpec) -> None:
+    suffix = spec.local_path.suffix.lower()
+    if suffix in _REJECTED_NON_PYTORCH_SUFFIXES:
+        raise ValueError(
+            f"Model {spec.model_id!r} uses unsupported non-PyTorch format {suffix!r} "
+            f"({spec.local_path}). v0.1 supports PyTorch checkpoints only "
+            f"({', '.join(sorted(_SUPPORTED_PYTORCH_SUFFIXES))})."
+        )
+    if spec.engine_preference and "pytorch" not in spec.engine_preference:
+        raise ValueError(
+            f"Model {spec.model_id!r} does not declare 'pytorch' in engine_preference "
+            f"({spec.engine_preference!r})."
+        )
+
+
 class InferenceRouter:
-    """Selects the optimal InferenceBackend for a given hardware profile and ModelSpec."""
+    """Routes all v0.1 hardware backends exclusively to PyTorchBackend."""
 
     def __init__(self, backend_factory: BackendFactory | None = None) -> None:
         self._backend_factory = (
@@ -70,19 +75,11 @@ class InferenceRouter:
         hardware: HardwareBackend | Any,
         spec: ModelSpec,
     ) -> tuple[BackendName, str]:
-        """Return the (BackendName, device) pair chosen for hardware + spec."""
+        """Return the ('pytorch', device) pair chosen for hardware + spec."""
+        _validate_pytorch_model_spec(spec)
         hw_backend = _extract_hardware_backend(hardware)
-        candidates = _BACKEND_PRIORITY.get(hw_backend, _BACKEND_PRIORITY["cpu"])
-        allowed = set(spec.engine_preference) if spec.engine_preference else set()
-
-        # First pass: honor both hardware priority and model engine_preference.
-        if allowed:
-            for backend_name, device in candidates:
-                if backend_name in allowed:
-                    return backend_name, device
-
-        # Second pass: fall back to the highest-priority hardware candidate.
-        return candidates[0]
+        device = _BACKEND_DEVICE.get(hw_backend, "cpu")
+        return "pytorch", device
 
     def select_backend(
         self,

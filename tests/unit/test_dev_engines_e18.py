@@ -33,8 +33,8 @@ class TestEngineMappingAndParsing(unittest.TestCase):
     def test_engine_venv_mapping(self) -> None:
         expected = {
             "cuda": ".venv",
-            "directml": ".venv-directml",
             "cpu": ".venv-cpu",
+            "rocm": ".venv-rocm",
             "xpu": ".venv-xpu",
         }
         self.assertEqual(dev_engines.ENGINE_VENV_DIRS, expected)
@@ -46,17 +46,25 @@ class TestEngineMappingAndParsing(unittest.TestCase):
                     (root / rel_dir).resolve(),
                 )
             with self.assertRaises(ValueError):
-                dev_engines.get_engine_venv_dir("rocm", root)
+                dev_engines.get_engine_venv_dir("directml", root)
 
     def test_parse_engines(self) -> None:
-        self.assertEqual(dev_engines.parse_engines(None), ["cuda", "directml", "cpu"])
+        self.assertEqual(dev_engines.parse_engines(None), ["cuda", "cpu"])
         self.assertEqual(
-            dev_engines.parse_engines(None, include_xpu=True),
-            ["cuda", "directml", "cpu", "xpu"],
+            dev_engines.parse_engines(None, include_rocm=True),
+            ["cuda", "cpu", "rocm"],
         )
         self.assertEqual(
-            dev_engines.parse_engines("cpu, cuda, CPU, directml, cuda"),
-            ["cpu", "cuda", "directml"],
+            dev_engines.parse_engines(None, include_xpu=True),
+            ["cuda", "cpu", "xpu"],
+        )
+        self.assertEqual(
+            dev_engines.parse_engines(None, include_rocm=True, include_xpu=True),
+            ["cuda", "cpu", "rocm", "xpu"],
+        )
+        self.assertEqual(
+            dev_engines.parse_engines("cpu, cuda, CPU, rocm, cuda"),
+            ["cpu", "cuda", "rocm"],
         )
         self.assertEqual(
             dev_engines.parse_engines("xpu,cpu,xpu", include_xpu=True),
@@ -68,7 +76,7 @@ class TestEngineMappingAndParsing(unittest.TestCase):
             dev_engines.parse_engines("   ,  ")
 
     def test_build_sync_command(self) -> None:
-        for engine in ("cuda", "directml", "cpu", "xpu"):
+        for engine in ("cuda", "cpu", "rocm", "xpu"):
             dev_cmd = dev_engines.build_sync_command(engine, include_dev=True, uv_exe="uv")
             self.assertEqual(dev_cmd, ["uv", "sync", "--frozen", "--dev", "--extra", engine])
 
@@ -89,7 +97,7 @@ class TestCmdSetup(unittest.TestCase):
 
     def test_cmd_setup_sets_uv_project_environment_per_engine(self) -> None:
         parser = dev_engines.build_parser()
-        args = parser.parse_args(["setup", "--engines", "cuda,directml,cpu,xpu"])
+        args = parser.parse_args(["setup", "--engines", "cuda,cpu,rocm,xpu"])
         completed = subprocess.CompletedProcess(args=[], returncode=0)
 
         with (
@@ -104,8 +112,8 @@ class TestCmdSetup(unittest.TestCase):
 
         expected_pairs = [
             ("cuda", ".venv"),
-            ("directml", ".venv-directml"),
             ("cpu", ".venv-cpu"),
+            ("rocm", ".venv-rocm"),
             ("xpu", ".venv-xpu"),
         ]
         for call, (engine, rel_dir) in zip(run_mock.call_args_list, expected_pairs, strict=True):
@@ -135,7 +143,7 @@ class TestCmdSetup(unittest.TestCase):
 
     def test_cmd_setup_dry_run_skips_subprocess(self) -> None:
         parser = dev_engines.build_parser()
-        args = parser.parse_args(["setup", "--dry-run", "--include-xpu"])
+        args = parser.parse_args(["setup", "--dry-run", "--include-rocm", "--include-xpu"])
         stdout = io.StringIO()
 
         with (
@@ -148,7 +156,7 @@ class TestCmdSetup(unittest.TestCase):
         self.assertEqual(rc, 0)
         run_mock.assert_not_called()
         out = stdout.getvalue()
-        for rel_dir in (".venv", ".venv-directml", ".venv-cpu", ".venv-xpu"):
+        for rel_dir in (".venv", ".venv-cpu", ".venv-rocm", ".venv-xpu"):
             self.assertIn(rel_dir, out)
 
     def test_cmd_setup_missing_uv_exits_nonzero(self) -> None:
@@ -204,9 +212,8 @@ class TestCmdStatusAndProbe(unittest.TestCase):
                 return {
                     "torch": "2.6.0+cu124",
                     "cuda_available": True,
-                    "onnxruntime": None,
-                    "dml_provider": False,
-                    "openvino": None,
+                    "xpu_available": False,
+                    "mps_available": False,
                 }
 
             stdout = io.StringIO()
@@ -225,7 +232,7 @@ class TestCmdStatusAndProbe(unittest.TestCase):
         self.assertEqual(rc, 0)
         out = stdout.getvalue()
         self.assertIn("ready", out)
-        self.assertIn("2.6.0+cu124 (cuda=True)", out)
+        self.assertIn("2.6.0+cu124 (cuda=True, xpu=False, mps=False)", out)
         self.assertIn("missing", out)
         self.assertIn("error", out)
         self.assertIn("probe timed out after 30s", stderr.getvalue())
@@ -237,10 +244,10 @@ class TestCmdRun(unittest.TestCase):
     def test_cmd_run_sets_backend_override_and_forwards_args(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fake_root = Path(tmp).resolve()
-            venv_py = _make_fake_venv_python(fake_root, ".venv-directml")
+            venv_py = _make_fake_venv_python(fake_root, ".venv-rocm")
             completed = subprocess.CompletedProcess(args=[], returncode=0)
             parser = dev_engines.build_parser()
-            args = parser.parse_args(["run", "directml", "--", "--port", "8123"])
+            args = parser.parse_args(["run", "rocm", "--", "--port", "8123"])
 
             with (
                 mock.patch.object(dev_engines, "REPO_ROOT", fake_root),
@@ -253,7 +260,7 @@ class TestCmdRun(unittest.TestCase):
         cmd = run_mock.call_args.args[0]
         env = run_mock.call_args.kwargs["env"]
         self.assertEqual(cmd, [str(venv_py), "-m", "alchemix.app", "--port", "8123"])
-        self.assertEqual(env["ALCHEMIX_BACKEND_OVERRIDE"], "directml")
+        self.assertEqual(env["ALCHEMIX_BACKEND_OVERRIDE"], "rocm")
 
     def test_cmd_run_missing_venv_returns_nonzero_with_helpful_message(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

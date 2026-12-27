@@ -27,7 +27,7 @@
       "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["vocals", "instrumental"],
-      "engines": ["onnxruntime", "pytorch", "mlx", "openvino"],
+      "engines": ["pytorch"],
       "size_bytes": 448101203,
       "sha256": "49d51472769e34a2501cd1da782346a3212555c3a5619fc2c53507445528d816",
       "requirements": {
@@ -57,7 +57,7 @@
       "format": "th",
       "sample_rate": 44100,
       "stems": ["vocals", "drums", "bass", "other"],
-      "engines": ["pytorch", "mlx", "onnxruntime", "openvino"],
+      "engines": ["pytorch"],
       "size_bytes": 84141911,
       "sha256": "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4",
       "requirements": {
@@ -87,7 +87,7 @@
       "format": "th",
       "sample_rate": 44100,
       "stems": ["vocals", "drums", "bass", "guitar", "piano", "other"],
-      "engines": ["pytorch", "mlx", "onnxruntime", "openvino"],
+      "engines": ["pytorch"],
       "size_bytes": 54996327,
       "sha256": "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd",
       "requirements": {
@@ -117,7 +117,7 @@
       "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["vocals"],
-      "engines": ["pytorch", "mlx", "onnxruntime"],
+      "engines": ["pytorch"],
       "size_bytes": 913107578,
       "sha256": "a05961310cc55fbb901290c2e8be02682942f73522b6ac76bf2ec11e347ed95a",
       "requirements": {
@@ -147,7 +147,7 @@
       "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["instrumental"],
-      "engines": ["pytorch", "mlx", "onnxruntime"],
+      "engines": ["pytorch"],
       "size_bytes": 913106900,
       "sha256": "a8da6632a1c25efb1c9be783ce9ea367d226d4b918cd6c3717c8b1d7a396041d",
       "requirements": {
@@ -177,7 +177,7 @@
       "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["vocals", "instrumental"],
-      "engines": ["pytorch", "mlx"],
+      "engines": ["pytorch"],
       "size_bytes": 639331213,
       "sha256": "5b84f37e8d444c8cb30c79d77f613a41c05868ff9c9ac6c7049c00aefae115aa",
       "requirements": {
@@ -207,7 +207,7 @@
       "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["vocals", "drums", "bass", "guitar", "piano", "other"],
-      "engines": ["pytorch", "mlx"],
+      "engines": ["pytorch"],
       "size_bytes": 699412152,
       "sha256": "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e",
       "requirements": {

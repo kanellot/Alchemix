@@ -17,22 +17,35 @@ from typing import Any, Literal
 logger = logging.getLogger("alchemix.launcher.detect_hardware")
 
 ModeId = Literal["light", "normal", "studio"]
-BackendId = Literal["cuda", "rocm", "xpu", "directml", "macos", "cpu"]
+BackendId = Literal["cuda", "rocm", "xpu", "macos", "cpu"]
 OsName = Literal["windows", "linux", "macos"]
 ArchName = Literal["x86_64", "arm64"]
 GpuVendor = Literal["nvidia", "amd", "intel", "apple", "unknown"]
 
 WARN_NVIDIA_DRIVER_OUTDATED = "WARN_NVIDIA_DRIVER_OUTDATED"
 WARN_LINUX_KFD_PERMISSIONS = "WARN_LINUX_KFD_PERMISSIONS"
+WARN_ROCM_WINDOWS_WHEELS_PENDING = "WARN_ROCM_WINDOWS_WHEELS_PENDING"
 
 MIN_NVIDIA_DRIVER_MAJOR = 550
+MIN_CUDA_COMPUTE_CAP: tuple[int, int] = (7, 5)
+WIN11_MIN_BUILD = 22000
 LINUX_KFD_PATH = "/dev/kfd"
 LINUX_KFD_FIX_CMD = "sudo usermod -aG render,video $USER"
 _BASIC_RENDER_RE = re.compile(r"microsoft\s+basic\s+render|llvmpipe|software", re.IGNORECASE)
 _DRIVER_MAJOR_RE = re.compile(r"(\d+)")
-_INTEL_DISCRETE_RE = re.compile(r"\barc\b|a\d{3}|b\d{3}", re.IGNORECASE)
+_COMPUTE_CAP_RE = re.compile(r"^(\d+)\.(\d+)$")
+_INTEL_DISCRETE_RE = re.compile(r"\barc\b|a[3-7]\d{2}|b[5-9]\d{2}", re.IGNORECASE)
 _AMD_IGPU_RE = re.compile(
     r"radeon\s*\(?\s*tm\s*\)?\s*graphics|vega\s+\d+|radeon\s+\d{3}m\b",
+    re.IGNORECASE,
+)
+_AMD_RDNA34_RE = re.compile(
+    r"\brx\s*[79]\d{3}(?:xtx?|gre|m|s)?\b"
+    r"|\b(?:pro\s*)?w7\d{3}\b"
+    r"|\b(?:pro\s*)?r9\d{3}\b"
+    r"|\bai\s+pro\b"
+    r"|\bradeon\s*(?:\(\s*tm\s*\)\s*)?8\d{2,3}[ms]?\b"
+    r"|\bryzen\s+ai\b",
     re.IGNORECASE,
 )
 
@@ -47,6 +60,7 @@ class GPUAdapter:
     driver_version: str | None
     is_discrete: bool
     score: int
+    compute_cap: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -56,6 +70,7 @@ class GPUAdapter:
             "driver_version": self.driver_version,
             "is_discrete": self.is_discrete,
             "score": self.score,
+            "compute_cap": self.compute_cap,
         }
 
 
@@ -108,6 +123,34 @@ def parse_driver_major(driver_version: str | None) -> int | None:
     return int(match.group(1))
 
 
+def parse_compute_cap(compute_cap: str | None) -> tuple[int, int] | None:
+    """Parse an NVIDIA CUDA compute capability string (e.g. '8.6') into (major, minor)."""
+    if not compute_cap:
+        return None
+    match = _COMPUTE_CAP_RE.match(compute_cap.strip())
+    if not match:
+        return None
+    return (int(match.group(1)), int(match.group(2)))
+
+
+def is_windows_11(os_version: str) -> bool:
+    """Return True if a Windows version string corresponds to Windows 11 (build >= 22000)."""
+    ver = (os_version or "").strip()
+    if not ver:
+        return False
+    parts = parse_os_version_tuple(ver)
+    if len(parts) >= 3 and parts[0] == 10:
+        return parts[2] >= WIN11_MIN_BUILD
+    if parts and parts[0] >= 11:
+        return True
+    return bool(re.search(r"\b11\b", ver))
+
+
+def is_rdna34_amd_gpu(name: str) -> bool:
+    """Return True for AMD RDNA 3/4 GPUs and Ryzen AI / Radeon 8xx APUs."""
+    return bool(_AMD_RDNA34_RE.search(name or ""))
+
+
 def parse_os_version_tuple(version_str: str) -> tuple[int, ...]:
     """Parse a dotted OS version string (e.g. '14.5.1') into an integer tuple."""
     parts: list[int] = []
@@ -145,6 +188,7 @@ def _make_adapter(
     driver_version: str | None = None,
     *,
     is_discrete: bool | None = None,
+    compute_cap: str | None = None,
 ) -> GPUAdapter:
     clean_name = name.strip() or "Unknown GPU"
     clean_vram = max(0.0, float(vram_gb))
@@ -168,6 +212,7 @@ def _make_adapter(
         driver_version=driver_version.strip() if driver_version else None,
         is_discrete=inferred_discrete,
         score=_score_gpu(vendor, inferred_discrete, clean_vram),
+        compute_cap=compute_cap.strip() if compute_cap else None,
     )
 
 
@@ -188,6 +233,7 @@ def _select_best_gpu(
             driver_version=gpu.driver_version,
             is_discrete=gpu.is_discrete,
             score=gpu.score if gpu.score else _score_gpu(gpu.vendor, gpu.is_discrete, gpu.vram_gb),
+            compute_cap=gpu.compute_cap,
         )
         for gpu in filtered
     ]
@@ -220,19 +266,6 @@ def _evaluate_vram_modes(
         return ("light",), "light", restrictions
 
     effective_vram = vram_gb if is_discrete else min(vram_gb, 0.0)
-
-    if backend == "directml":
-        restrictions["studio"] = (
-            "Studio mode is disabled on DirectML; Windows requires native "
-            "CUDA, XPU, or ROCm with at least 8 GB VRAM."
-        )
-        if effective_vram >= 6.0:
-            return ("light", "normal"), "normal", restrictions
-        restrictions["normal"] = (
-            f"Normal mode requires a dedicated GPU with at least 6 GB VRAM "
-            f"(detected: {vram_gb:.1f} GB)."
-        )
-        return ("light",), "light", restrictions
 
     if effective_vram < 6.0:
         restrictions["normal"] = (
@@ -271,7 +304,7 @@ def _evaluate_macos_modes(
 
     if arch != "arm64" or version_tuple[0] < 14:
         reason = (
-            "Requires Apple Silicon (arm64) with macOS 14.0+ for MLX acceleration "
+            "Requires Apple Silicon (arm64) with macOS 14.0+ for PyTorch MPS acceleration "
             f"(detected: {arch}, macOS {os_version})."
         )
         restrictions["normal"] = reason
@@ -365,12 +398,19 @@ def evaluate_hardware_profile(
         return profile
 
     backend = "cpu"
+    cpu_reason_override: str | None = None
     if selected_gpu is not None:
         vendor = selected_gpu.vendor
         if vendor == "nvidia":
+            cc = parse_compute_cap(selected_gpu.compute_cap)
             driver_major = parse_driver_major(selected_gpu.driver_version)
-            if driver_major is not None and driver_major < MIN_NVIDIA_DRIVER_MAJOR:
-                degraded: BackendId = "directml" if os_name == "windows" else "cpu"
+            if cc is not None and cc < MIN_CUDA_COMPUTE_CAP:
+                backend = "cpu"
+                cpu_reason_override = (
+                    "Requires Turing (sm_75) or newer GPU for CUDA 13.0 "
+                    f"(detected compute capability {selected_gpu.compute_cap})."
+                )
+            elif driver_major is not None and driver_major < MIN_NVIDIA_DRIVER_MAJOR:
                 warnings.append(
                     {
                         "code": WARN_NVIDIA_DRIVER_OUTDATED,
@@ -381,12 +421,35 @@ def evaluate_hardware_profile(
                         ),
                     }
                 )
-                backend = degraded
+                backend = "cpu"
             else:
                 backend = "cuda"
         elif vendor == "amd":
             if os_name == "windows":
-                backend = "directml"
+                if is_windows_11(os_version) and is_rdna34_amd_gpu(selected_gpu.name):
+                    backend = "rocm"
+                    warnings.append(
+                        {
+                            "code": WARN_ROCM_WINDOWS_WHEELS_PENDING,
+                            "i18n_key": "errors.warn_rocm_windows_wheels_pending",
+                            "message": (
+                                "AMD RDNA 3/4 detected on Windows 11. ROCm Windows wheels "
+                                "are tracked in E26; CPU fallback may apply until available."
+                            ),
+                        }
+                    )
+                else:
+                    backend = "cpu"
+                    if not is_windows_11(os_version):
+                        cpu_reason_override = (
+                            "AMD ROCm on Windows requires Windows 11 and an RDNA 3/4 GPU "
+                            "(falling back to CPU; light mode only)."
+                        )
+                    else:
+                        cpu_reason_override = (
+                            "AMD GPU is older than RDNA 3/4 and not supported by ROCm on "
+                            "Windows (falling back to CPU; light mode only)."
+                        )
             else:
                 has_kfd = linux_kfd_accessible
                 if has_kfd is None:
@@ -407,8 +470,8 @@ def evaluate_hardware_profile(
                 backend = "xpu"
             else:
                 backend = "cpu"
-        elif os_name == "windows":
-            backend = "directml"
+        else:
+            backend = "cpu"
 
     vram_gb = selected_gpu.vram_gb if selected_gpu is not None else 0.0
     is_discrete = selected_gpu.is_discrete if selected_gpu is not None else False
@@ -417,6 +480,9 @@ def evaluate_hardware_profile(
         vram_gb=vram_gb,
         is_discrete=is_discrete,
     )
+    if backend == "cpu" and cpu_reason_override:
+        restrictions["normal"] = cpu_reason_override
+        restrictions["studio"] = cpu_reason_override
 
     profile = HardwareProfile(
         os_name=os_name,
@@ -522,10 +588,18 @@ def _probe_nvidia_smi() -> list[GPUAdapter]:
     out = _run_cmd(
         [
             "nvidia-smi",
-            "--query-gpu=name,memory.total,driver_version",
+            "--query-gpu=name,memory.total,driver_version,compute_cap",
             "--format=csv,noheader,nounits",
         ]
     )
+    if not out:
+        out = _run_cmd(
+            [
+                "nvidia-smi",
+                "--query-gpu=name,memory.total,driver_version",
+                "--format=csv,noheader,nounits",
+            ]
+        )
     if not out:
         return []
     adapters: list[GPUAdapter] = []
@@ -534,12 +608,20 @@ def _probe_nvidia_smi() -> list[GPUAdapter]:
         if len(parts) < 3:
             continue
         name, mem_mb_str, driver = parts[0], parts[1], parts[2]
+        compute_cap = parts[3] if len(parts) >= 4 and parts[3] else None
         try:
             vram_gb = float(mem_mb_str) / 1024.0
         except ValueError:
             vram_gb = 0.0
         adapters.append(
-            _make_adapter(name, "nvidia", vram_gb, driver_version=driver, is_discrete=True)
+            _make_adapter(
+                name,
+                "nvidia",
+                vram_gb,
+                driver_version=driver,
+                is_discrete=True,
+                compute_cap=compute_cap,
+            )
         )
     return adapters
 
@@ -671,9 +753,12 @@ def detect_hardware() -> HardwareProfile:
 
 __all__ = [
     "LINUX_KFD_FIX_CMD",
+    "MIN_CUDA_COMPUTE_CAP",
     "MIN_NVIDIA_DRIVER_MAJOR",
     "WARN_LINUX_KFD_PERMISSIONS",
     "WARN_NVIDIA_DRIVER_OUTDATED",
+    "WARN_ROCM_WINDOWS_WHEELS_PENDING",
+    "WIN11_MIN_BUILD",
     "ArchName",
     "BackendId",
     "GPUAdapter",
@@ -682,6 +767,9 @@ __all__ = [
     "detect_hardware",
     "evaluate_hardware_profile",
     "is_ignored_adapter",
+    "is_rdna34_amd_gpu",
+    "is_windows_11",
+    "parse_compute_cap",
     "parse_driver_major",
     "parse_os_version_tuple",
 ]

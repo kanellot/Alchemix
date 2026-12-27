@@ -23,7 +23,7 @@ last_updated: "2026-12-23"
 1. **Plano de Arranque y Provisionamiento (`launcher/`):** *Thin Bootstrapper* ligero (`< 80 MB`) sin dependencias pesadas que detecta el hardware del equipo, provisiona Python (`python-build-standalone`) y el entorno aislado `.venv` con `uv sync --extra <backend>` (ADR-003).
 2. **Plano de Presentación (`frontend/` + `pywebview`):** Ventana nativa del SO (`pywebview`, ADR-001) que renderiza un bundle estático ligero (Vite + TypeScript + `wavesurfer.js` core + Web Audio API + `i18n/{cat,es,en}.json` + SVG vectorial nativo y piedra WebGL 3-Pass *event-driven* con 0 % GPU en reposo e iconos SVG en `frontend/public/assets/ui/`, ADR-002, ADR-009, ADR-011) servido localmente por FastAPI.
 3. **Plano de Control y Servicios (`src/alchemix/`):** Servidor local **FastAPI** enlazado exclusivamente a `127.0.0.1` en puerto efímero con autenticación por token de sesión por arranque. Orquesta configuración (`config.json`), catálogo (`models_manifest.json`), descargas transaccionales, decodificación/picos de audio (`soundfile`) y ciclo de vida de trabajos.
-4. **Plano de Cómputo Aislado (Subproceso de Inferencia — Política Zero-Idle):** Cada tarea de separación de audio (**Acapella**, **Instrumental**, **Stems**) se ejecuta en un **subproceso hijo aislado** (`spawn`) que carga el modelo bajo demanda desde caché local, invoca el `InferenceRouter` (`PyTorch`, `ONNX Runtime`, `Apple MLX`, `OpenVINO`, ADR-004), escribe en `.tmp_<job_id>/` y garantiza cancelación instantánea con 0 residuos (ADR-008) y liberación del 100 % de VRAM/RAM al terminar (ADR-010).
+4. **Plano de Cómputo Aislado (Subproceso de Inferencia — Política Zero-Idle):** Cada tarea de separación de audio (**Acapella**, **Instrumental**, **Stems**) se ejecuta en un **subproceso hijo aislado** (`spawn`) que carga el modelo (`.ckpt` / `.th`) bajo demanda desde caché local, invoca el `InferenceRouter` sobre el único backend activo de v0.1 (`PyTorchBackend` vía `audio-separator`: `cuda`, `rocm`, `xpu`, `macos` MPS o `cpu`, ADR-004), escribe en `.tmp_<job_id>/` y garantiza cancelación instantánea con 0 residuos (ADR-008) y liberación del 100 % de VRAM/RAM al terminar (ADR-010).
 
 > **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`).
 
@@ -44,7 +44,7 @@ flowchart TD
 
     subgraph WorkerProc["Subproceso Hijo Aislado (multiprocessing spawn)"]
         ROUTER["InferenceRouter (Hardware → Backend)"]
-        ENG["InferenceBackend: PyTorch | ONNX Runtime | MLX | OpenVINO"]
+        ENG["PyTorchBackend (audio-separator): cuda | rocm | xpu | macos (MPS) | cpu"]
         TMP["Directorio Temporal .tmp_<job_id>/ → WAV PCM_24"]
     end
 
@@ -130,11 +130,8 @@ Alchemix/
 │       │   └── manager.py             # Almacenamiento atómico por modo (install_mode, activar, reparar, borrar)
 │       ├── engines/
 │       │   ├── base.py                # Protocol InferenceBackend y dataclasses de entrada/salida
-│       │   ├── router.py              # InferenceRouter (hardware + modelo → backend óptimo)
-│       │   ├── pytorch_backend.py     # PyTorch (CUDA / ROCm / XPU / CPU)
-│       │   ├── ort_backend.py         # ONNX Runtime (DirectML / CUDA / OpenVINO / CoreML / CPU)
-│       │   ├── mlx_backend.py         # Apple MLX (macOS arm64 >= 14)
-│       │   └── openvino_backend.py    # OpenVINO (CPU x86_64 / Intel GPU)
+│       │   ├── router.py              # InferenceRouter (hardware efectivo → PyTorchBackend)
+│       │   └── pytorch_backend.py     # Único backend activo v0.1: PyTorch (CUDA cu130 / ROCm / XPU / MPS / CPU, .ckpt/.th)
 │       ├── tasks/
 │       │   ├── base.py                # Contrato común SeparationTask
 │       │   ├── acapella.py            # Pipeline Acapella (light / normal / studio)
@@ -159,13 +156,13 @@ Alchemix/
 
 * **Versión de Python soportada:** `requires-python = ">=3.11,<3.13"`.
 * **Dependencias base (`dependencies`):** `fastapi`, `uvicorn[standard]`, `pywebview`, `pydantic>=2.9`, `numpy>=1.26`, `scipy>=1.13`, `soundfile>=0.12`, `audio-separator>=0.24` (MIT — `python-audio-separator`, orquestación de arquitecturas MDX23C/RoFormer/Demucs en `engines/`), `huggingface-hub>=0.27`, `platformdirs>=4.3`, `httpx>=0.27`.
-* **Extras mutuamente excluyentes (`[tool.uv] conflicts`):** exactamente uno por entorno `.venv`:
-  * `cuda`: `torch`, `torchaudio` (índice explícito `pytorch-cu126`), `onnxruntime-gpu`.
-  * `rocm`: `torch`, `torchaudio` (índice explícito `pytorch-rocm`).
-  * `xpu`: `torch`, `torchaudio` (índice explícito `pytorch-xpu`), `openvino`, `onnxruntime-openvino`.
-  * `directml`: `torch`, `torchaudio` (índice explícito `pytorch-cpu`), `onnxruntime-directml`.
-  * `macos`: `torch`, `torchaudio`, `mlx`, `mlx-audio-separator`, `demucs-mlx` (condicionados a `sys_platform == 'darwin' and platform_machine == 'arm64'`), `onnxruntime`.
-  * `cpu`: `torch`, `torchaudio` (índice explícito `pytorch-cpu`), `onnxruntime`, `openvino`.
+* **Extras mutuamente excluyentes (`[tool.uv] conflicts`):** exactamente uno por entorno `.venv` (v0.1 **solo `PyTorch`**, 5 configuraciones):
+  * `cuda`: `torch`, `torchaudio` (índice explícito `pytorch-cu130`) — NVIDIA Turing+ (`>= sm_75`, GTX 16xx / RTX 20–50) en Windows/Linux.
+  * `rocm`: `torch`, `torchaudio` (índice explícito `pytorch-rocm` / `rocm6.2` en Linux; *wheels oficiales AMD Windows 11 seguidos en `E26`*).
+  * `xpu`: `torch`, `torchaudio` (índice explícito `pytorch-xpu`) — Intel Arc / Core Ultra en Windows/Linux.
+  * `macos`: `torch`, `torchaudio` (condicionados a `sys_platform == 'darwin' and platform_machine == 'arm64'`, aceleración **`PyTorch MPS`** en macOS 14.0+).
+  * `cpu`: `torch`, `torchaudio` (índice explícito `pytorch-cpu`) — fallback universal limitado estrictamente a modo **`light`**.
+* **Rutas opcionales futuras (fuera de v0.1 / v0.2+):** CUDA `cu126` (Maxwell/Pascal `< sm_75`), ONNX Runtime / DirectML, OpenVINO y Apple MLX nativo no forman parte de los extras activos de v0.1.
 * **Grupo de desarrollo (`[dependency-groups] dev`):** `pytest`, `pytest-asyncio`, `httpx`, `ruff`, `mypy`.
 * **Grupo de empaquetado (`[dependency-groups] packaging`):** `pyinstaller` (separado de `dev` para no instalarse en `ci.yml`).
 
@@ -175,7 +172,7 @@ Alchemix/
 
 ### 2.1. Módulo 1: Gestión de Motores de Inferencia y Ejecución de Tareas
 
-**Responsabilidad:** Abstraer los 4 motores de inferencia open source (ADR-004), ejecutar los pipelines de **Acapella**, **Instrumental** y **Stems** en subproceso aislado bajo política **Zero-Idle** (ADR-010, [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md)), garantizar salida `WAV` PCM lineal (ADR-006) y cancelación transaccional con 0 residuos (ADR-008).
+**Responsabilidad:** Ejecutar el **único backend activo de v0.1 (`PyTorchBackend` vía `audio-separator`, ADR-004)** con formato único **`.ckpt` / `.th`**, ejecutar los pipelines de **Acapella**, **Instrumental** y **Stems** en subproceso aislado bajo política **Zero-Idle** (ADR-010, [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md)), garantizar salida `WAV` PCM lineal (ADR-006) y cancelación transaccional con 0 residuos (ADR-008).
 
 #### Interfaz `InferenceBackend` (`src/alchemix/engines/base.py`)
 
@@ -185,7 +182,7 @@ from pathlib import Path
 from typing import Callable, Literal, Protocol
 import numpy as np
 
-BackendName = Literal["pytorch", "onnxruntime", "mlx", "openvino"]
+BackendName = Literal["pytorch"]
 TaskType = Literal["acapella", "instrumental", "stems"]
 ModeId = Literal["light", "normal", "studio"]
 ProgressCallback = Callable[[float, str], None]  # (progress_0_to_100, stage_key)
@@ -204,7 +201,7 @@ class InferenceBackend(Protocol):
     @property
     def name(self) -> BackendName: ...
     @property
-    def device(self) -> str: ...  # "cuda:0", "rocm:0", "xpu:0", "dml:0", "mps", "mlx", "cpu"
+    def device(self) -> str: ...  # "cuda:0", "rocm:0", "xpu:0", "mps", "cpu"
 
     def smoke_test(self) -> bool:
         """Verifica ejecución mínima de tensor en el dispositivo objetivo."""
@@ -225,15 +222,27 @@ class InferenceBackend(Protocol):
         ...
 ```
 
-#### Reglas de Enrutamiento (`InferenceRouter`) y Pipelines
+#### Reglas de Enrutamiento (`InferenceRouter`) y Tabla Maestra Hardware × SO
 
-1. **Selección de motor por hardware y modelo:**
-   * **Windows / Linux NVIDIA (`cuda`):** `PyTorchBackend(cuda)` (FP16 `autocast`) como principal; `ORTBackend(CUDAExecutionProvider)` opcional para modelos ONNX ligeros.
-   * **Windows AMD / DX12 (`directml`):** `ORTBackend(DirectMLExecutionProvider)` para modelos ONNX (`light` y `normal`). Regla estricta de audio: **STFT / iSTFT se ejecutan siempre fuera del grafo ONNX** (NumPy/SciPy o PyTorch CPU) para evitar fallos en DirectML, OpenVINO y CoreML.
-   * **Linux AMD (`rocm`):** `PyTorchBackend(rocm)` (con verificación previa de `/dev/kfd`).
-   * **Windows / Linux Intel Arc / Core Ultra (`xpu`):** `PyTorchBackend(xpu)` + `OpenVINOBackend` / `ORTBackend(OpenVINOExecutionProvider)`.
-   * **macOS Apple Silicon (`arm64`, macOS ≥ 14):** `MLXBackend` (`mlx-audio-separator` / `demucs-mlx`) como motor prioritario para toda separación.
-   * **CPU universal (`cpu` — Windows, Linux, macOS Intel):** `ORTBackend(OpenVINOExecutionProvider | CPUExecutionProvider)` y `PyTorchBackend(cpu)` con `torch.set_num_threads(physical_cores)`.
+En **v0.1**, todos los equipos enrutan al único motor **`PyTorchBackend`** (`audio-separator`, modelos **`.ckpt` / `.th`**), aplicando la siguiente matriz normativa (precedencia del backend efectivo: **`override > config > detected > fallback`**):
+
+| SO | Hardware | Config PyTorch | Aceleración | Modos permitidos |
+| :--- | :--- | :--- | :---: | :--- |
+| **Windows** | NVIDIA `>= sm_75` (GTX 16xx / RTX 20–50) | `cuda` (`cu130`) | GPU | `light` (`<6 GB`), `light+normal` (`6–8 GB`), `light+normal+studio` (`>=8 GB`, *chunking* `<12 GB`) |
+| **Windows** | NVIDIA `< sm_75` (GTX 10xx Pascal / GTX 9xx Maxwell) | `cpu` | CPU | `light` únicamente |
+| **Windows 11** | AMD RDNA 3/4 (RX 7000/9000, Ryzen AI) | `rocm` *(wheels Win11 en `E26`)* | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Windows 10** | AMD RDNA 3/4 | `cpu` | CPU | `light` únicamente |
+| **Windows** | AMD RX 6000 / anteriores, iGPUs antiguas, ARM/Snapdragon, sin GPU | `cpu` | CPU | `light` únicamente |
+| **Windows** | Intel Arc / Core Ultra | `xpu` | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Linux** | NVIDIA `>= sm_75` | `cuda` (`cu130`) | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Linux** | AMD ROCm soportado | `rocm` (`rocm6.2`) | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Linux** | Intel Arc / Core Ultra | `xpu` | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Linux** | NVIDIA `< sm_75`, iGPUs antiguas, sin GPU | `cpu` | CPU | `light` únicamente |
+| **macOS 14+** | Apple Silicon (`arm64`) | `macos` (`PyTorch MPS`, MLX futuro) | GPU | `light` (`<16 GB`), `light+normal` (`16–24 GB`), `light+normal+studio` (`>=24 GB`) |
+| **macOS** | Intel (`x86_64`) o macOS `< 14` | `cpu` | CPU | `light` únicamente |
+
+* En **`cpu`** se fija `torch.set_num_threads(physical_cores)` y solo se permite el modo **`light`**.
+* **Fuera de v0.1 (futuro v0.2+):** CUDA `cu126` (Maxwell/Pascal), ONNX Runtime / DirectML (`ORTBackend`), OpenVINO (`OpenVINOBackend`) y Apple MLX nativo (`MLXBackend`).
 2. **Pipelines por tarea (`src/alchemix/tasks/`):**
    * **`AcapellaTask`:** Carga el modelo asignado al modo activo (`MDX23C` / `Mel-Band RoFormer Vocals` / `BS-RoFormer Viperx 1297`) y devuelve `{"vocals": ndarray}`.
    * **`InstrumentalTask`:**
@@ -291,19 +300,20 @@ class HardwareProfile:
     ram_total_gb: float
     gpus: tuple[GPUAdapter, ...]
     selected_gpu: GPUAdapter | None
-    recommended_backend: Literal["cuda", "rocm", "xpu", "directml", "macos", "cpu"]
+    recommended_backend: Literal["cuda", "rocm", "xpu", "macos", "cpu"]
     allowed_modes: tuple[ModeId, ...]
     recommended_mode: ModeId
     warnings: tuple[dict[str, str], ...]  # code, i18n_key, actionable_cmd (opcional)
 ```
 
 * **Sondeo y mitigaciones obligatorias por plataforma (ADR-003, ADR-004):**
-  * **Windows NVIDIA:** Consulta `nvml.dll` vía `ctypes` (fallback `nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader`). Verifica **driver ≥ 550** para `cuda` (`torch+cu126`). Si es `< 550`, añade advertencia accionable (`WARN_NVIDIA_DRIVER_OUTDATED`) y propone degradación a `directml` o `cpu`.
-  * **Windows AMD / Intel / DX12:** Enumera **todos** los adaptadores vía DXGI (`dxgi.dll` o `Get-CimInstance Win32_VideoController`), descartando *Microsoft Basic Render Driver* y puntuando para elegir siempre la GPU discreta en portátiles híbridos (Optimus / Switchable Graphics).
+  * **Windows / Linux NVIDIA:** Consulta `nvml.dll` / `/dev/nvidia0` (fallback `nvidia-smi`). Verifica **arquitectura Turing+ (`compute capability >= 7.5`, `sm_75`: GTX 16xx / RTX 20–50)** y driver compatible para **`cuda` (`cu130`)**. Si la GPU es `< sm_75` (Pascal GTX 10xx / Maxwell GTX 9xx) o el driver es incompatible, añade advertencia accionable (`WARN_NVIDIA_DRIVER_OUTDATED` cuando proceda) y degrada a **`cpu` (solo `light`)**.
+  * **Windows AMD / Intel:** Enumera **todos** los adaptadores vía DXGI (`dxgi.dll` o `Get-CimInstance Win32_VideoController`), descartando *Microsoft Basic Render Driver* y puntuando para elegir siempre la GPU discreta en portátiles híbridos (Optimus / Switchable Graphics).
     * **Intel Arc / Core Ultra** → `xpu`.
-    * **AMD Radeon (todas las DX12)** → **`directml` como opción prioritaria por defecto** (ADR-004); `rocm` solo como opción avanzada opcional en Win 11 RDNA 3/4 con fallback automático a `directml` si falla el *smoke test*.
-  * **Linux:** Comprueba `/dev/nvidia0` + `nvidia-smi` (`cuda`, driver ≥ 550); `/dev/kfd` + `lspci -nn` (`1002:`) verificando acceso real `os.access("/dev/kfd", os.R_OK | os.W_OK)`. Si falta permiso, añade advertencia `WARN_LINUX_KFD_PERMISSIONS` con comando accionable `sudo usermod -aG render,video $USER` y degrada automáticamente a `cpu`. Para Intel Arc (`8086:`) usa `xpu`.
-  * **macOS:** Comprueba `platform.machine()`, `sysctl -n hw.memsize` y `sw_vers -productVersion`. Si `arm64` y macOS `>= 14.0` → `macos` (Apple MLX); si `x86_64` o macOS `< 14.0` → `cpu`.
+    * **AMD RDNA 3/4 (RX 7000, RX 9000, Ryzen AI) en Windows 11** → `rocm` (*wheels oficiales AMD Windows 11 seguidos en `E26`*; hasta entonces o si falla el *smoke test* → **`cpu` solo `light`**).
+    * **AMD RDNA 3/4 en Windows 10, AMD RX 6000 / anteriores, iGPUs antiguas, ARM/Snapdragon o sin GPU** → **`cpu` (solo `light`)**.
+  * **Linux:** Comprueba `/dev/nvidia0` + `nvidia-smi` (`cuda` si `>= sm_75`, si no `cpu` solo `light`); `/dev/kfd` + `lspci -nn` (`1002:`) verificando acceso real `os.access("/dev/kfd", os.R_OK | os.W_OK)` (`rocm` `rocm6.2`). Si falta permiso, añade advertencia `WARN_LINUX_KFD_PERMISSIONS` con comando accionable `sudo usermod -aG render,video $USER` y degrada automáticamente a **`cpu` (solo `light`)**. Para Intel Arc / Core Ultra (`8086:`) usa `xpu`.
+  * **macOS:** Comprueba `platform.machine()`, `sysctl -n hw.memsize` y `sw_vers -productVersion`. Si `arm64` y macOS `>= 14.0` → **`macos` (`PyTorch MPS`, MLX futuro)**; si `x86_64` o macOS `< 14.0` → **`cpu` (solo `light`)**.
 
 #### Bootstrapper `uv` (`launcher/bootstrap.py`)
 
@@ -311,7 +321,7 @@ class HardwareProfile:
 2. Verifica si ya existe `.venv` y compara el hash SHA-256 de `uv.lock` empaquetado contra `.venv/.alchemix_lock_hash`:
    * **Si coincide:** omite la sincronización de motores y arranca inmediatamente (crucial para actualizaciones rápidas y redespliegues locales).
    * **Si no existe o cambió `uv.lock`:** ejecuta `uv python install 3.12` (si hace falta) y `uv sync --frozen --extra <backend>` en el `.venv` aislado.
-3. Ejecuta un *smoke test* mínimo de tensor en el backend elegido; si falla por driver/entorno, registra aviso y degrada de forma segura (`directml` en Windows o `cpu`).
+3. Ejecuta un *smoke test* mínimo de tensor en el backend elegido; si falla por driver/entorno, registra aviso y degrada de forma segura a **`cpu` (solo `light`)**.
 
 #### Descargador Resiliente y Gestor de Modos (`src/alchemix/installer/`)
 
@@ -368,7 +378,7 @@ class HardwareProfile:
 1. **Asistente de Primer Arranque (`OnboardingWizard` — `02`):**
    * **Barra superior persistente:** Selector de idioma en orden obligatorio **`CAT | ES | EN`** (Español seleccionado por defecto al primer arranque).
    * **Diagnóstico de Hardware:** Barra de piedra hundida mostrando SO, GPU detectada, VRAM / Memoria unificada, backend asignado y avisos accionables si existen (ej. driver NVIDIA antiguo o `/dev/kfd`).
-   * **Selección de Modo (sin checkboxes de tareas):** 3 pergaminos para **Ligero**, **Normal** y **Estudio**. Cada modo incluye automáticamente las **3 tareas** (**Acapella**, **Instrumental** y **Stems**) y muestra su tamaño en disco. Los modos fuera de capacidad del hardware aparecen **deshabilitados** con explicación contextual exacta de la memoria requerida vs. detectada.
+   * **Selección de Modo (sin checkboxes de tareas):** 3 pergaminos para **Ligero**, **Normal** y **Estudio**. Cada modo incluye automáticamente las **3 tareas** (**Acapella**, **Instrumental** y **Stems**) y muestra su tamaño en disco. Los modos no incluidos en `allowed_modes` para el **backend efectivo** aparecen **deshabilitados** tanto para selección como para descarga, mostrando la razón exacta de restricción (`mode_restrictions`).
    * **Confirmación y Descarga:** Botón *Confirmar e Instalar* que abre el diálogo modal de descarga **`08`** con **barra de progreso en mármol azul**, fases de descarga + verificación SHA-256 en pergamino y botón *Cancelar descarga* (0 residuos).
 2. **Vista Principal de Trabajo (`MainWorkspace` — `01a`, `01b`, `01c`):**
    * **Cabecera (`TopBar`):**
@@ -387,7 +397,7 @@ class HardwareProfile:
    * **Barra inferior `Carpeta de guardado` siempre visible:** Barra de piedra hundida debajo del panel de resultados que siempre muestra una ruta: la ruta por defecto (`output_dir`) o configurada cuando no hay resultado (`01a` y estado inicial sin canción cargada), y la subcarpeta generada cuando hay resultado (`01b`/`01c`), junto al botón *Abrir carpeta*.
 3. **Pantalla de Gestión de Modos y Modelos (`ModeManager` — `05`):**
    * **3 pergaminos de modo** con el desglose de modelos por tarea (`Acapella`, `Instrumental`, `Stems`). **Los modos no descargados muestran candado y no se pueden seleccionar** hasta descargarlos desde la tabla inferior.
-   * **Tabla de acciones por modo:** Muestra el tamaño individual de cada modo y las acciones directas **`↓ DESCARGAR`** (abre `08` con barra azul), **`REPARAR`** (si está incompleto, abre `08` con barra azul) y **`ELIMINAR`** (borrado íntegro de `<models_dir>/<mode_id>/`, permitido incluso si es el activo o el último modo instalado). **Sin indicador/barra de espacio total ocupado en disco y sin flujo de «conservar vs. eliminar modo anterior».**
+   * **Tabla de acciones por modo:** Muestra el tamaño individual de cada modo y las acciones directas **`↓ DESCARGAR`** (abre `08` con barra azul; **deshabilitada si el modo no está en `allowed_modes`, mostrando el motivo exacto de `mode_restrictions`**), **`REPARAR`** (si está incompleto, abre `08` con barra azul) y **`ELIMINAR`** (borrado íntegro de `<models_dir>/<mode_id>/`, permitido incluso si es el activo o el último modo instalado). **Sin indicador/barra de espacio total ocupado en disco y sin flujo de «conservar vs. eliminar modo anterior».**
    * **Barra inferior de piedra hundida:** Muestra el **Motor de inferencia activo**.
 4. **Diálogos de Aviso y Error (`07`):**
    * Plantilla unificada de pergamino con iconos a pluma para *Espacio insuficiente en disco*, *Sin conexión a internet*, *Archivo de audio no válido/corrupto* y *Asset inaccesible por URL / error SHA-256*.
@@ -400,7 +410,7 @@ class HardwareProfile:
 
 | Método y Ruta | Descripción | Payload / Respuesta Clave |
 | :--- | :--- | :--- |
-| `GET /api/v1/system/hardware` | Devuelve `HardwareProfile` detectado + modos habilitados/deshabilitados con razón i18n. | `{ os_name, selected_gpu, recommended_backend, allowed_modes, mode_restrictions, warnings }` |
+| `GET /api/v1/system/hardware` | Devuelve `HardwareProfile` detectado + `allowed_modes` y `mode_restrictions` calculados contra el **backend efectivo** (`override > config > detected > fallback`). | `{ os_name, selected_gpu, recommended_backend, effective_backend, allowed_modes, mode_restrictions, warnings }` |
 | `GET /api/v1/system/config` | Lee `config.json` actual. | `{ language, onboarding_completed, active_mode, installed_modes, output_dir, ... }` |
 | `PATCH /api/v1/system/config` | Actualiza idioma (`cat`/`es`/`en`), `output_dir` o preferencias (escritura atómica). | `{ language?, output_dir? }` → `200 OK` |
 | `POST /api/v1/system/select-folder` | Abre diálogo nativo del SO vía `pywebview` para elegir `output_dir`. | `{ path: string \| null }` |
@@ -413,8 +423,8 @@ class HardwareProfile:
 | `POST /api/v1/system/logs/open-folder` | Crea `<data_dir>/logs/` si no existe y la abre en el explorador de archivos del SO (`E17`, requiere `X-Session-Token`). | `{ ok: boolean, path: string }` |
 | `POST /api/v1/system/logs/client-error` | Registra un error crítico del frontend en el log de sesión activo si `enable_diagnostic_logs` está activo (`E17`, payload acotado, requiere `X-Session-Token`). | Req: `{ message, source?, stack? }` → `{ ok: boolean }` |
 | `GET /api/v1/models/catalog` | Catálogo completo por modo con estado de integridad (`installed` / `incomplete` / `not_installed`), desglose de modelos por tarea, tamaño por modo y requisitos de memoria. | `{ manifest_version, modes, models }` |
-| `POST /api/v1/models/plan` | Calcula descarga y espacio necesario para las 3 tareas de `mode` antes de confirmar. | Req: `{ mode }` → `{ mode, assets_to_download, total_bytes, disk_free_bytes, sufficient_space }` |
-| `POST /api/v1/models/download` | Inicia descarga transaccional atómica de todos los assets de `mode` en `<models_dir>/<mode>/` sin modificar otros modos. | Req: `{ mode }` → `{ download_id }` |
+| `POST /api/v1/models/plan` | Calcula descarga y espacio necesario para las 3 tareas de `mode` antes de confirmar. **Rechaza con HTTP `409` (`ERR_MODE_UNSUPPORTED_BY_BACKEND`) cualquier modo fuera de `allowed_modes`.** | Req: `{ mode }` → `{ mode, assets_to_download, total_bytes, disk_free_bytes, sufficient_space }` |
+| `POST /api/v1/models/download` | Inicia descarga transaccional atómica de todos los assets de `mode` en `<models_dir>/<mode>/` sin modificar otros modos. **Rechaza con HTTP `409` (`ERR_MODE_UNSUPPORTED_BY_BACKEND`) cualquier modo fuera de `allowed_modes`.** | Req: `{ mode }` → `{ download_id }` |
 | `POST /api/v1/models/download/{id}/cancel` | Cancela descarga en curso y borra todos los `*.part` (y carpeta parcial si el modo era nuevo). | `200 OK` `{ status: "cancelled" }` |
 | `POST /api/v1/modes/{mode_id}/activate` | Activa un modo ya instalado e íntegro como `active_mode` (rechaza modos no descargados con `409`). | `200 OK` `{ active_mode, installed_modes }` |
 | `POST /api/v1/modes/{mode_id}/repair` | Valida integridad y redescarga transaccionalmente solo los archivos faltantes o corruptos de `mode_id`. | `200 OK` `{ download_id, missing_assets }` |
@@ -489,27 +499,29 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
 
 ### 3.3. Umbrales Exactos por Modelo Individual
 
-| `model_id` | Tamaño aprox. | Formato / Motor Principal | Win/Linux VRAM Mín. / Rec. | Win/Linux RAM Mín. | macOS Mem. Unif. Mín. / Rec. |
+| `model_id` | Tamaño aprox. | Formato / Motor v0.1 | Win/Linux VRAM Mín. / Rec. | Win/Linux RAM Mín. | macOS Mem. Unif. Mín. / Rec. |
 | :--- | :---: | :--- | :---: | :---: | :---: |
-| `mdx23c_instvoc_hq` | ~300 MB | ONNX / PyTorch / MLX | 0 GB (CPU) · 2 GB (GPU) / 4–8 GB | 8 GB | 8 GB / 16 GB |
-| `htdemucs_v4` | ~300 MB | PyTorch / ONNX / `demucs-mlx` | 0 GB (CPU) · 3 GB (GPU) / 4–6 GB | 8 GB | 8 GB / 16 GB |
-| `htdemucs_6s` | ~300 MB | PyTorch / ONNX / `demucs-mlx` | 4 GB (CPU ok) / 6 GB | 8 GB | 8 GB (16 GB en Normal) / 16 GB |
-| `mel_band_roformer_vocals` | ~450 MB | PyTorch (FP16) / ONNX / MLX | 6 GB / 8–10 GB | 8 GB | 16 GB / 16–24 GB |
-| `mel_band_roformer_inst` | ~450 MB | PyTorch (FP16) / ONNX / MLX | 6 GB / 8–10 GB | 8 GB | 16 GB / 16–24 GB |
-| `bs_roformer_viperx_1297` | ~375 MB | PyTorch (FP16) / MLX | 6 GB (8 GB Studio) / 10–12 GB | 16 GB | 16 GB (24 GB Studio) / 24–32 GB |
-| `bs_roformer_sw_6s` | ~450 MB | PyTorch (FP16) / MLX | 8 GB (chunking) / ≥ 12 GB | 16 GB | 24 GB / 32 GB |
+| `mdx23c_instvoc_hq` | ~300 MB | `.ckpt` / PyTorch | 0 GB (CPU) · 2 GB (GPU) / 4–8 GB | 8 GB | 8 GB / 16 GB |
+| `htdemucs_v4` | ~300 MB | `.th` / PyTorch | 0 GB (CPU) · 3 GB (GPU) / 4–6 GB | 8 GB | 8 GB / 16 GB |
+| `htdemucs_6s` | ~300 MB | `.th` / PyTorch | 4 GB (6 GB Normal) / 6 GB | 8 GB | 8 GB (16 GB en Normal) / 16 GB |
+| `mel_band_roformer_vocals` | ~450 MB | `.ckpt` / PyTorch | 6 GB / 8–10 GB | 8 GB | 16 GB / 16–24 GB |
+| `mel_band_roformer_inst` | ~450 MB | `.ckpt` / PyTorch | 6 GB / 8–10 GB | 8 GB | 16 GB / 16–24 GB |
+| `bs_roformer_viperx_1297` | ~375 MB | `.ckpt` / PyTorch | 6 GB (8 GB Studio) / 10–12 GB | 16 GB | 16 GB (24 GB Studio) / 24–32 GB |
+| `bs_roformer_sw_6s` | ~450 MB | `.ckpt` / PyTorch | 8 GB (chunking) / ≥ 12 GB | 16 GB | 24 GB / 32 GB |
 
-### 3.4. Reglas Deterministas de Habilitación / Restricción en UI
+### 3.4. Reglas Deterministas de Habilitación / Restricción en API y UI
 
-1. **Windows (`cuda`, `xpu`, `rocm`, `directml`, `cpu`) y Linux (`cuda`, `rocm`, `xpu`, `cpu`):**
-   * `cpu` o VRAM `< 6 GB`: solo `light` habilitado (`normal` y `studio` bloqueados con explicación).
-   * VRAM `6.0 – 7.9 GB`: `light` + `normal` (`normal` recomendado); `studio` bloqueado.
-   * VRAM `8.0 – 11.9 GB` (`cuda`/`xpu`/`rocm`): todos habilitados (`normal` recomendado; `studio` con nota de *chunking* automático).
-   * VRAM `≥ 12.0 GB` (`cuda`/`xpu`/`rocm`): todos habilitados (`studio` recomendado).
-   * **`directml` (Windows AMD/DX12):** `light` siempre habilitado; `normal` habilitado si VRAM ≥ 6 GB; **`studio` siempre deshabilitado en DirectML** (explicación contextual: requiere CUDA/XPU/ROCm nativo ≥ 8 GB).
+Evaluadas siempre contra el **backend efectivo** (`override > config > detected > fallback`) y aplicadas tanto en `GET /api/v1/system/hardware` como en `POST /api/v1/models/plan` y `POST /api/v1/models/download` (HTTP `409 ERR_MODE_UNSUPPORTED_BY_BACKEND`), alineadas con la tabla maestra **Hardware × SO** de `§2.1`:
+
+1. **Windows (`cuda`, `rocm`, `xpu`, `cpu`) y Linux (`cuda`, `rocm`, `xpu`, `cpu`):**
+   * **`cpu`** (NVIDIA `< sm_75`, AMD Win 10, AMD RX 6000 / anteriores, iGPUs antiguas, ARM/Snapdragon, sin GPU) o GPU acelerada con VRAM `< 6 GB`: solo `light` habilitado (`normal` y `studio` bloqueados con explicación).
+   * VRAM `6.0 – 7.9 GB` (`cuda` `>= sm_75`, `rocm`, `xpu`): `light` + `normal` (`normal` recomendado); `studio` bloqueado.
+   * VRAM `8.0 – 11.9 GB` (`cuda` `>= sm_75`, `rocm`, `xpu`): todos habilitados (`normal` recomendado; `studio` con nota de *chunking* automático).
+   * VRAM `≥ 12.0 GB` (`cuda` `>= sm_75`, `rocm`, `xpu`): todos habilitados (`studio` recomendado).
+   * **AMD RDNA 3/4 en Windows 11 (`rocm`):** *wheels oficiales seguidos en `E26`*; hasta entonces o si falla el *smoke test* → `cpu` (solo `light`).
    * **Linux AMD sin acceso a `/dev/kfd`:** degrada a `cpu` → solo `light` habilitado + comando `sudo usermod -aG render,video $USER`.
 2. **macOS:**
-   * **Apple Silicon (`arm64`, macOS ≥ 14, backend `macos` / MLX):** 8 GB → solo `light`; 16 GB → `light` + `normal` (`normal` rec.); 24 GB → todos (`studio` con *chunking*); ≥ 32 GB → todos (`studio` rec.).
+   * **Apple Silicon (`arm64`, macOS ≥ 14, backend `macos` / `PyTorch MPS`):** `< 16 GB` → solo `light`; `16 – < 24 GB` → `light` + `normal` (`normal` rec.); `>= 24 GB` → todos (`studio` con *chunking* en 24 GB; `studio` rec. en `≥ 32 GB`).
    * **Intel (`x86_64`) o macOS `< 14`:** backend `cpu` → solo `light` habilitado.
 
 ---
@@ -580,10 +592,10 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
       "name": "MDX23C InstVoc HQ",
       "license": "MIT",
       "gated": false,
-      "format": "onnx_or_ckpt",
+      "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["vocals", "instrumental"],
-      "engines": ["onnxruntime", "pytorch", "mlx", "openvino"],
+      "engines": ["pytorch"],
       "size_bytes": 314572800,
       "sha256": "<sha256-verificado-en-fase-1>",
       "requirements": {
@@ -608,7 +620,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
       "format": "th",
       "sample_rate": 44100,
       "stems": ["vocals", "drums", "bass", "other"],
-      "engines": ["pytorch", "mlx", "onnxruntime", "openvino"],
+      "engines": ["pytorch"],
       "size_bytes": 314572800,
       "sha256": "<sha256-verificado-en-fase-1>",
       "requirements": {
@@ -633,7 +645,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
       "format": "th",
       "sample_rate": 44100,
       "stems": ["vocals", "drums", "bass", "guitar", "piano", "other"],
-      "engines": ["pytorch", "mlx", "onnxruntime", "openvino"],
+      "engines": ["pytorch"],
       "size_bytes": 314572800,
       "sha256": "<sha256-verificado-en-fase-1>",
       "requirements": {
@@ -658,7 +670,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
       "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["vocals"],
-      "engines": ["pytorch", "mlx", "onnxruntime"],
+      "engines": ["pytorch"],
       "size_bytes": 471859200,
       "sha256": "<sha256-verificado-en-fase-1>",
       "requirements": {
@@ -683,7 +695,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
       "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["instrumental"],
-      "engines": ["pytorch", "mlx", "onnxruntime"],
+      "engines": ["pytorch"],
       "size_bytes": 471859200,
       "sha256": "<sha256-verificado-en-fase-1>",
       "requirements": {
@@ -708,7 +720,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
       "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["vocals", "instrumental"],
-      "engines": ["pytorch", "mlx"],
+      "engines": ["pytorch"],
       "size_bytes": 393216000,
       "sha256": "<sha256-verificado-en-fase-1>",
       "requirements": {
@@ -733,7 +745,7 @@ Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1
       "format": "ckpt",
       "sample_rate": 44100,
       "stems": ["vocals", "drums", "bass", "guitar", "piano", "other"],
-      "engines": ["pytorch", "mlx"],
+      "engines": ["pytorch"],
       "size_bytes": 471859200,
       "sha256": "<sha256-verificado-en-fase-1>",
       "requirements": {
@@ -841,11 +853,11 @@ Permite capturar registros detallados en texto plano durante el *beta testing* m
 
 #### 3. Contenido Obligatorio y Privacidad Estricta (Redacción de Tokens)
 
-1. **Cabecera de sesión:** versión de la app, SO y arquitectura, perfil de hardware completo (CPU, RAM, GPUs detectadas, drivers), `recommended_backend`, `active_backend`, disponibilidad efectiva de los motores (`PyTorch`, `ONNX Runtime`, `MLX`, `OpenVINO`), `active_mode` e `installed_modes`.
+1. **Cabecera de sesión:** versión de la app, SO y arquitectura, perfil de hardware completo (CPU, RAM, GPUs detectadas, drivers), `recommended_backend`, `active_backend`, disponibilidad efectiva de **`PyTorch`** (`cuda`, `rocm`, `xpu`, `mps`, `cpu`), `active_mode` e `installed_modes`.
 2. **Llamadas API (middleware FastAPI):** timestamp ISO, método HTTP, ruta, código de estado HTTP, duración (`ms`) y `error_code` cuando exista.
    * **Redacción obligatoria de secretos:** enmascarar **siempre** el encabezado **`X-Session-Token`** y cualquier query param **`?token=...`** (sustituidos por `[REDACTED]`). Ningún token de sesión ni credencial puede aparecer en el log.
 3. **Detección de hardware (`launcher/detect_hardware.py`, 100 % stdlib `logging`):** resultado, fallos y *timeouts* de cada sonda del sistema (`nvidia-smi`, `Win32_VideoController`, `lspci`, `sw_vers`, RAM/SO), errores de JSON inválido, adaptadores ignorados (p. ej. *Microsoft Basic Render Driver*), GPU seleccionada y `recommended_backend`, advertencias accionables (`warnings`) y restricciones de modos.
-4. **Descarga y bootstrap del motor de inferencia (`launcher/bootstrap.py`, 100 % stdlib `logging`):** verificación del hash de `uv.lock` (`lock_hash` vs. hash almacenado y `needs_sync`), ejecución de `uv python install` y `uv sync --frozen --extra <backend>` con códigos de salida y `stdout`/`stderr` redactados, resultado y `stderr` del *smoke test* por backend, degradación/fallback (`cuda -> directml -> cpu`, etc.) y `BootstrapResult` final. Cuando el bootstrap corre antes de `app.py`, admite adjuntar el log de sesión pre-app en `<data_dir>/logs/` respetando `enable_diagnostic_logs` y la rotación `MAX_LOG_FILES = 5`.
+4. **Descarga y bootstrap del motor de inferencia (`launcher/bootstrap.py`, 100 % stdlib `logging`):** verificación del hash de `uv.lock` (`lock_hash` vs. hash almacenado y `needs_sync`), ejecución de `uv python install` y `uv sync --frozen --extra <backend>` con códigos de salida y `stdout`/`stderr` redactados, resultado y `stderr` del *smoke test* por backend, degradación/fallback (`cuda -> cpu`, `rocm -> cpu`, etc.) y `BootstrapResult` final. Cuando el bootstrap corre antes de `app.py`, admite adjuntar el log de sesión pre-app en `<data_dir>/logs/` respetando `enable_diagnostic_logs` y la rotación `MAX_LOG_FILES = 5`.
 5. **Descarga, verificación, reparación y borrado de modelos (`installer/downloader.py`, `installer/manager.py`, `api/routes_models.py`) e higiene de arranque (`app.py`):** plan previo de operación (`mode`, assets faltantes/omitidos, bytes totales, requeridos y libres en disco), inicio/fin/cancelación/duración/velocidad de descarga, cada intento y salto entre *mirrors* (URL redactada sin credenciales ni tokens, código HTTP o fallo de red), resultado de la verificación SHA-256 (mismatch esperado vs. real), operaciones de reparación/borrado de modo, limpieza de carpetas y parciales huérfanos (`*.tmp_*` / `*.part`) en `run_startup_hygiene` y ***traceback* completo** ante excepciones inesperadas (incluido el trabajador en segundo plano).
 6. **Inferencia (incluyendo subproceso aislado de `jobs.py`):** modo activo, tarea (`acapella` / `instrumental` / `stems`), motor y dispositivo real utilizado (p. ej. en `pytorch_backend.py`), mensajes de `audio-separator`, duraciones de carga e inferencia y ***traceback* completo** ante cualquier fallo.
 7. **Errores críticos de frontend (acotados):** fallos JS/WebGL recibidos vía `POST /api/v1/system/logs/client-error` (`message`, `source?`, `stack?`) truncados a un tamaño máximo seguro.
@@ -875,8 +887,9 @@ Todas las respuestas de error HTTP devuelven el contrato JSON uniforme `{ "error
 | **Hash SHA-256 inválido** | `ERR_CHECKSUM_MISMATCH` | `502` | Discrepancia al verificar el archivo `.part` descargado. | Borra `.part` inmediatamente, intenta siguiente `source`; si persiste, informa error de integridad. |
 | **Espacio insuficiente (descarga o inferencia)** | `ERR_INSUFFICIENT_DISK_SPACE` | `507` | `shutil.disk_usage()` `< 1.5x` en descargas o `< 2.0x` en inferencia. | Bloquea la operación antes de escribir en disco; muestra espacio requerido vs. disponible. |
 | **Archivo de audio corrupto o no soportado** | `ERR_AUDIO_UNSUPPORTED_OR_CORRUPT` | `422` | Excepción `soundfile.LibsndfileError` o duración `<= 0` s. | Muestra mensaje claro indicando formatos válidos (`WAV`, `FLAC`, `MP3`) sin alterar el estado previo. |
-| **Driver NVIDIA antiguo (< 550)** | `WARN_NVIDIA_DRIVER_OUTDATED` | `200` *(warning)* | `detect_hardware.py` detecta driver `< 550`. | Muestra enlace/instrucción de actualización NVIDIA y ofrece degradar a `directml` (Win) o `cpu`. |
-| **Linux AMD sin permisos `/dev/kfd`** | `WARN_LINUX_KFD_PERMISSIONS` | `200` *(warning)* | `os.access("/dev/kfd", R_OK\|W_OK) == False`. | Degrada a `cpu` (habilita `light`) y muestra comando `sudo usermod -aG render,video $USER`. |
+| **Driver NVIDIA antiguo o GPU `< sm_75`** | `WARN_NVIDIA_DRIVER_OUTDATED` | `200` *(warning)* | `detect_hardware.py` detecta driver incompatible con `cu130` o GPU `< sm_75`. | Muestra aviso accionable para actualizar drivers NVIDIA y degrada a **`cpu` (solo `light`)**. |
+| **Linux AMD sin permisos `/dev/kfd`** | `WARN_LINUX_KFD_PERMISSIONS` | `200` *(warning)* | `os.access("/dev/kfd", R_OK\|W_OK) == False`. | Degrada a `cpu` (habilita solo `light`) y muestra comando `sudo usermod -aG render,video $USER`. |
+| **Modo no soportado por el backend efectivo** | `ERR_MODE_UNSUPPORTED_BY_BACKEND` | `409` | `POST /api/v1/models/plan` o `POST /api/v1/models/download` con un modo fuera de `allowed_modes` (p. ej. `normal`/`studio` en `cpu`). | Rechaza la planificación/descarga y devuelve el motivo exacto de restricción (`mode_restrictions`). |
 | **Sin ningún modo instalado al extraer** | `ERR_NO_MODE_INSTALLED` | `409` | `POST /api/v1/jobs` con `active_mode == null` o `installed_modes == []`. | La UI redirige/abre directamente la pantalla de Gestión/Descarga de Modos indicando que se requiere al menos un modo instalado. |
 | **Modo instalado incompleto o corrupto** | `ERR_MODE_INCOMPLETE` | `409` | Falta algún checkpoint o falla SHA-256 en `<models_dir>/<mode_id>/`. | Marca el modo como `incomplete` y ofrece el botón *«Reparar / Redescargar faltantes»* (`POST /api/v1/modes/{mode_id}/repair`). |
 | **OOM en GPU durante inferencia** | `ERR_INFERENCE_OOM` | `500` | `torch.OutOfMemoryError` / error de asignación en subproceso. | Reintenta automáticamente 1 vez con `chunk_size` reducido a la mitad; si persiste, limpia `.tmp_<job_id>/` y sugiere liberar apps o bajar de modo. |
@@ -896,7 +909,7 @@ Todas las respuestas de error HTTP devuelven el contrato JSON uniforme `{ "error
 ### 6.2. Instalación del Entorno de Desarrollo
 
 ```bash
-# 1. Instalar dependencias Python + backend local (sustituir <backend> por cuda|rocm|xpu|directml|macos|cpu)
+# 1. Instalar dependencias Python + backend local (sustituir <backend> por cuda|rocm|xpu|macos|cpu)
 uv sync --extra <backend> --dev
 
 # 2. Instalar dependencias del frontend
@@ -958,7 +971,7 @@ uv run --only-group packaging python scripts/build_local.py --format native --uv
 * Tanto el modo desarrollo como `scripts/build_local.py --install-local` **preservan intactos**:
   1. Todos los **modelos descargados** en el directorio gestionado de `platformdirs` (`models/`).
   2. El archivo de preferencias del usuario (`config.json`).
-  3. El entorno aislado **`.venv` y la caché global de `uv`** con los motores de inferencia (`PyTorch`, `ONNX Runtime`, `MLX`, `OpenVINO`).
+  3. El entorno aislado **`.venv` y la caché global de `uv`** con el motor de inferencia (`PyTorch`: `cuda` / `rocm` / `xpu` / `macos` MPS / `cpu`).
 * Cuando **`uv.lock` no ha cambiado**, el bootstrapper detecta que el hash `.venv/.alchemix_lock_hash` coincide y **omite por completo `uv sync`**: reconstruir y redesplegar una modificación de código Python o frontend tarda solo unos segundos y **nunca vuelve a descargar modelos ni motores**.
 
 ---
@@ -1003,8 +1016,7 @@ Ningún componente de v0.1 utiliza licencias comerciales, GPL copyleft fuerte ni
 | **`PyInstaller`** | Empaquetado nativo del lanzador (`[dependency-groups] packaging`) | GPLv2 con excepción de *bootloader* |
 | **`NSIS`** | Instalador único de Windows (`Alchemix-x64-windows.exe`) | zlib/libpng (OSI) |
 | **`AppImageKit`** (`appimagetool`) | Empaquetado único de Linux (`Alchemix-x86_64-linux.AppImage`) | MIT |
-| **PyTorch / `torchaudio`** | Motor de inferencia GPU/CPU | BSD-3-Clause |
-| **ONNX Runtime** (`gpu`/`directml`/`openvino`/`cpu`) | Motor de inferencia portable | MIT |
-| **Apple MLX** (`mlx`, `mlx-audio-separator`, `demucs-mlx`) | Motor de inferencia macOS Apple Silicon | MIT |
-| **OpenVINO** | Acelerador CPU / Intel GPU | Apache-2.0 |
-| **Modelos v0.1** (`MDX23C`, `HTDemucs`, `Mel-Band`, `BS-RoFormer`) | Pesos de separación (sin tokens) | MIT |
+| **PyTorch / `torchaudio`** | Único motor de inferencia activo en v0.1 (`cuda` `cu130` / `rocm` / `xpu` / `macos` MPS / `cpu`) | BSD-3-Clause |
+| **Modelos v0.1** (`MDX23C`, `HTDemucs`, `Mel-Band`, `BS-RoFormer`) | Pesos de separación en formato único `.ckpt` / `.th` (sin tokens) | MIT |
+
+> **Nota sobre rutas futuras opcionales (fuera de v0.1):** `CUDA cu126` (Maxwell/Pascal `< sm_75`), `ONNX Runtime` / `DirectML`, `OpenVINO` y `Apple MLX` nativo no se empaquetan ni instalan en v0.1 y quedan documentados como posibles optimizaciones opcionales en v0.2+.

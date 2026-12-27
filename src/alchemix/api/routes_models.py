@@ -14,6 +14,10 @@ from pydantic import BaseModel
 from alchemix.api.server import AppState
 from alchemix.core.config import VALID_MODES, ModeId
 from alchemix.core.errors import AlchemixError
+from alchemix.core.runtime_backend import (
+    compute_effective_mode_policy,
+    resolve_effective_backend,
+)
 from alchemix.installer.downloader import DownloadCancelledError, _redact_urls_in_text
 
 logger = logging.getLogger("alchemix.api.models")
@@ -123,12 +127,43 @@ def build_models_router(state: AppState) -> APIRouter:
             "models": [entry.to_dict() for entry in state.manifest.models.values()],
         }
 
+    def _enforce_mode_supported(mode_id: ModeId) -> None:
+        profile = state.get_hardware_profile()
+        profile_dict = dict(profile.to_dict())
+        detected_backend = profile_dict.get("recommended_backend")
+        eff = resolve_effective_backend(
+            state.config_manager.load().active_backend,
+            detected_backend=detected_backend,
+        )
+        allowed_modes, mode_restrictions = compute_effective_mode_policy(
+            profile_dict,
+            eff.backend,
+        )
+        if mode_id not in allowed_modes:
+            reason = mode_restrictions.get(
+                mode_id,
+                f"Mode '{mode_id}' is not supported on backend '{eff.backend}'.",
+            )
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "error_code": "ERR_MODE_UNSUPPORTED_BY_BACKEND",
+                    "i18n_key": "errors.mode_unsupported_by_backend",
+                    "details": {
+                        "mode": mode_id,
+                        "backend": eff.backend,
+                        "reason": reason,
+                    },
+                },
+            )
+
     @router.post("/models/plan")
     async def plan_download(body: ModeRequest) -> dict[str, Any]:
         try:
             mode_id = _validate_mode(body.mode)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _enforce_mode_supported(mode_id)
         plan = state.mode_manager.downloader.plan_mode_download(mode_id, check_disk_space=False)
         return plan.to_dict()
 
@@ -138,6 +173,7 @@ def build_models_router(state: AppState) -> APIRouter:
             mode_id = _validate_mode(body.mode)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _enforce_mode_supported(mode_id)
         download_id = _spawn_download(mode_id, repair=False)
         return {"download_id": download_id}
 
@@ -157,6 +193,7 @@ def build_models_router(state: AppState) -> APIRouter:
             valid_mode = _validate_mode(mode_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _enforce_mode_supported(valid_mode)
         return state.mode_manager.activate_mode(valid_mode)
 
     @router.post("/modes/{mode_id}/repair")
@@ -165,6 +202,7 @@ def build_models_router(state: AppState) -> APIRouter:
             valid_mode = _validate_mode(mode_id)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
+        _enforce_mode_supported(valid_mode)
         _status, missing = state.mode_manager.validate_mode_integrity(valid_mode)
         download_id = _spawn_download(valid_mode, repair=True)
         return {"download_id": download_id, "missing_assets": missing}

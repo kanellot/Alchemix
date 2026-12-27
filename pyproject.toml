@@ -28,7 +28,6 @@ dependencies = [
 cuda = [
   "torch",
   "torchaudio",
-  "onnxruntime-gpu",
 ]
 rocm = [
   "torch",
@@ -37,27 +36,14 @@ rocm = [
 xpu = [
   "torch",
   "torchaudio",
-  "openvino",
-  "onnxruntime-openvino",
-]
-directml = [
-  "torch",
-  "torchaudio",
-  "onnxruntime-directml",
 ]
 macos = [
   "torch",
   "torchaudio",
-  "mlx; sys_platform == 'darwin' and platform_machine == 'arm64'",
-  "mlx-audio-separator; sys_platform == 'darwin' and platform_machine == 'arm64'",
-  "demucs-mlx; sys_platform == 'darwin' and platform_machine == 'arm64'",
-  "onnxruntime",
 ]
 cpu = [
   "torch",
   "torchaudio",
-  "onnxruntime",
-  "openvino",
 ]
 
 [dependency-groups]
@@ -81,7 +67,6 @@ conflicts = [
     { extra = "cuda" },
     { extra = "rocm" },
     { extra = "xpu" },
-    { extra = "directml" },
     { extra = "macos" },
     { extra = "cpu" },
   ],
@@ -112,14 +97,12 @@ torch = [
   { index = "pytorch-cu130", extra = "cuda" },
   { index = "pytorch-rocm", extra = "rocm" },
   { index = "pytorch-xpu", extra = "xpu" },
-  { index = "pytorch-cpu", extra = "directml" },
   { index = "pytorch-cpu", extra = "cpu" },
 ]
 torchaudio = [
   { index = "pytorch-cu130", extra = "cuda" },
   { index = "pytorch-rocm", extra = "rocm" },
   { index = "pytorch-xpu", extra = "xpu" },
-  { index = "pytorch-cpu", extra = "directml" },
   { index = "pytorch-cpu", extra = "cpu" },
 ]
 

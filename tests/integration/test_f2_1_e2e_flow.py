@@ -92,7 +92,7 @@ def _make_e2e_manifest(payloads: dict[str, bytes]) -> ModelsManifest:
             format="ckpt",
             sample_rate=OUTPUT_SAMPLE_RATE,
             stems=stems,
-            engines=("pytorch", "onnxruntime"),
+            engines=("pytorch",),
             size_bytes=len(data),
             sha256=_sha256_bytes(data),
             requirements=reqs,

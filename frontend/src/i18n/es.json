@@ -221,6 +221,10 @@
       "title": "Modo incompleto",
       "body": "Faltan archivos del modo activo o están dañados. Usa Reparar en Gestión de Modos y Modelos."
     },
+    "mode_unsupported_by_backend": {
+      "title": "Modo no compatible con el motor actual",
+      "body": "El modo '{mode}' no está disponible en el motor '{backend}'. {reason}"
+    },
     "inference_oom": {
       "title": "Memoria insuficiente durante la extracción",
       "body": "No hay suficiente memoria GPU/RAM disponible para completar la tarea. Prueba un modo más ligero o cierra otras aplicaciones."

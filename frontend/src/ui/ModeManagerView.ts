@@ -50,8 +50,10 @@ export function updateModeSwitchingState(
   root: ParentNode,
   switchingMode: ModeId | null,
   modes: ModeSummary[],
+  allowedModes?: readonly ModeId[],
 ): void {
   const modeMap = new Map(modes.map((m) => [m.mode, m]));
+  const allowedSet = allowedModes ? new Set<ModeId>(allowedModes) : null;
   const busy = switchingMode !== null;
 
   root.querySelectorAll<HTMLButtonElement>("[data-activate-mode]").forEach((btn) => {
@@ -60,18 +62,23 @@ export function updateModeSwitchingState(
     const summary = modeMap.get(mode);
     if (!summary) return;
     const isInstalled = summary.status === "installed";
+    const isAllowed = allowedSet ? allowedSet.has(mode) : btn.dataset.allowed !== "false";
+    const canSelect = isInstalled && isAllowed;
     const isSwitchingThis = busy && mode === switchingMode;
-    const isSelected = summary.is_active && isInstalled;
+    const isSelected = summary.is_active && canSelect;
 
+    btn.dataset.allowed = String(isAllowed);
     btn.classList.toggle("is-switching", isSwitchingThis);
     btn.classList.toggle("selected", isSelected);
-    btn.disabled = busy || !isInstalled;
-    if (busy) {
+    btn.classList.toggle("disabled", !canSelect);
+    btn.disabled = busy || !canSelect;
+    if (busy || !canSelect) {
       btn.setAttribute("aria-disabled", "true");
-      btn.setAttribute("aria-busy", String(isSwitchingThis));
-    } else if (!isInstalled) {
-      btn.setAttribute("aria-disabled", "true");
-      btn.removeAttribute("aria-busy");
+      if (busy) {
+        btn.setAttribute("aria-busy", String(isSwitchingThis));
+      } else {
+        btn.removeAttribute("aria-busy");
+      }
     } else {
       btn.removeAttribute("aria-disabled");
       btn.removeAttribute("aria-busy");
@@ -162,28 +169,30 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
       const isInstalled = summary.status === "installed";
       const isIncomplete = summary.status === "incomplete";
       const isAllowed = allowedSet.has(summary.mode);
-      const canSelect = isInstalled;
-      const isSelected = summary.is_active && isInstalled;
+      const canSelect = isInstalled && isAllowed;
+      const isSelected = summary.is_active && isInstalled && isAllowed;
       const isSwitchingThis = isBusySwitching && summary.mode === switchingMode;
       const isDisabled = isBusySwitching || !canSelect;
       const sizeBytes = summary.expected_bytes > 0 ? summary.expected_bytes : summary.disk_bytes;
       const sizeText = formatBytes(sizeBytes);
+      const restrictionText = props.hardware.mode_restrictions[summary.mode];
 
-      const pillText = isInstalled
-        ? `${t(`common.modeTiers.${summary.mode}`)} · ${sizeText}`
-        : isIncomplete
-          ? `${t("modes.statusIncomplete")} · ${sizeText}`
-          : isAllowed
-            ? t("modes.lockedNotInstalled", { size: sizeText })
-            : props.hardware.mode_restrictions[summary.mode] || t("modes.lockedHw");
+      const pillText = !isAllowed
+        ? restrictionText || t("modes.lockedHw")
+        : isInstalled
+          ? `${t(`common.modeTiers.${summary.mode}`)} · ${sizeText}`
+          : isIncomplete
+            ? `${t("modes.statusIncomplete")} · ${sizeText}`
+            : t("modes.lockedNotInstalled", { size: sizeText });
 
-      const pillClass = isInstalled ? "ok" : "warn";
+      const pillClass = isInstalled && isAllowed ? "ok" : "warn";
 
       return `
         <button
           type="button"
           class="bg2-parchment-card ${isSelected ? "selected" : ""} ${!canSelect ? "disabled" : ""} ${isSwitchingThis ? "is-switching" : ""}"
           data-activate-mode="${summary.mode}"
+          data-allowed="${isAllowed}"
           data-parchment-idx="${idx % 3}"
           ${isDisabled ? 'disabled aria-disabled="true"' : `aria-pressed="${isSelected}"`}
           ${isBusySwitching ? `aria-busy="${isSwitchingThis}"` : ""}
@@ -235,9 +244,12 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
           missingCount > 0
             ? t("modes.repairAction", { count: missingCount })
             : t("modes.repairActionSimple");
+        const restrictionText = !isAllowed
+          ? props.hardware.mode_restrictions[summary.mode] || t("modes.lockedHw")
+          : "";
         actionBtns = `
           <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;">
-            <button class="bg2-btn bg2-btn-sm bg2-gold-btn" type="button" data-repair-mode="${summary.mode}">
+            <button class="bg2-btn bg2-btn-sm bg2-gold-btn" type="button" data-repair-mode="${summary.mode}" ${!isAllowed ? `disabled title="${escapeHtml(restrictionText)}"` : ""}>
               <span>${escapeHtml(repairLabel)}</span>
             </button>
             <button class="bg2-btn bg2-btn-sm bg2-btn-danger" type="button" data-delete-mode="${summary.mode}">
@@ -246,10 +258,20 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
           </div>
         `;
       } else {
+        const restrictionText = !isAllowed
+          ? props.hardware.mode_restrictions[summary.mode] || t("modes.lockedHw")
+          : "";
         actionBtns = `
-          <button class="bg2-btn bg2-btn-sm" type="button" data-download-mode="${summary.mode}" ${!isAllowed ? "disabled" : ""}>
-            <span>${escapeHtml(t("modes.downloadAction", { size: formatBytes(summary.expected_bytes) }))}</span>
-          </button>
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px;">
+            <button class="bg2-btn bg2-btn-sm" type="button" data-download-mode="${summary.mode}" ${!isAllowed ? `disabled title="${escapeHtml(restrictionText)}"` : ""}>
+              <span>${escapeHtml(t("modes.downloadAction", { size: formatBytes(summary.expected_bytes) }))}</span>
+            </button>
+            ${
+              restrictionText
+                ? `<span style="font-size:11px;color:var(--bg2-text-carved-muted);text-align:right;max-width:260px;">${escapeHtml(restrictionText)}</span>`
+                : ""
+            }
+          </div>
         `;
       }
 
@@ -334,6 +356,7 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
 
   main.querySelectorAll<HTMLButtonElement>("[data-repair-mode]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      if (btn.disabled) return;
       const mode = btn.dataset.repairMode as ModeId | undefined;
       if (!mode) return;
       props.coordinator.stopAll();

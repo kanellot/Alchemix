@@ -221,6 +221,10 @@
       "title": "Incomplete Mode",
       "body": "Some files for the active mode are missing or damaged. Use Repair in Modes & Models Management."
     },
+    "mode_unsupported_by_backend": {
+      "title": "Mode Unsupported by Current Backend",
+      "body": "Mode '{mode}' is not available on backend '{backend}'. {reason}"
+    },
     "inference_oom": {
       "title": "Out of Memory During Extraction",
       "body": "Not enough GPU/RAM memory is available to complete the task. Try a lighter mode or close other apps."

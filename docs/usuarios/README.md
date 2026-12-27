@@ -52,13 +52,24 @@ Cada modo almacena sus propios modelos de forma **atómica e independiente**. Lo
 | **Modo Normal** *(Equilibrado)* | `Mel-Band RoFormer Vocals` | `Mel-Band RoFormer Inst` | `HTDemucs 6s` (6 pistas: Voz, Batería, Bajo, Guitarra, Piano, Otros) | 6 GB (GPU dedicada) / 8–10 GB | 8 GB / 16 GB | 16 GB / 16–24 GB | ~1.200 MB |
 | **Modo Estudio** *(Máxima fidelidad)* | `BS-RoFormer Viperx 1297` | Ensemble secuencial (`BS-RoFormer Viperx 1297` + `Mel-Band RoFormer Inst`) | `BS-RoFormer-SW` (6 pistas: Voz, Batería, Bajo, Guitarra, Piano, Otros) | 8 GB (*chunking* en 6s) / ≥ 12 GB | 16 GB / 32 GB | 24 GB / ≥ 32 GB | ~1.275 MB |
 
-**Reglas según tu equipo:**
+**Compatibilidad de GPU vs. solo CPU (resumen por sistema operativo):**
 
-* **Solo CPU, GPU con < 6 GB VRAM, Mac Intel o macOS < 14:** solo está disponible **Modo Ligero**.
-* **Windows con GPU AMD / DirectX 12 (`directml`):** **Modo Ligero** está siempre disponible y **Modo Normal** se habilita con ≥ 6 GB de VRAM. **Modo Estudio** permanece deshabilitado en `directml` (requiere aceleración nativa CUDA, XPU o ROCm ≥ 8 GB).
-* **GPU dedicada (CUDA / XPU / ROCm) de 6–7,9 GB:** **Modo Ligero** y **Modo Normal** disponibles (**Normal** recomendado).
-* **GPU dedicada (CUDA / XPU / ROCm) de 8–11,9 GB:** los 3 modos disponibles (**Normal** recomendado; **Estudio** activa *chunking* automático en Stems 6s).
-* **GPU dedicada ≥ 12 GB o Apple Silicon ≥ 32 GB:** los 3 modos disponibles (**Estudio** recomendado).
+En **Alchemix v0.1** se utiliza un único motor unificado (**PyTorch** con modelos `.ckpt`/`.th`) para garantizar máxima estabilidad y calidad en todos los equipos:
+
+| Sistema operativo | Tu tarjeta gráfica / equipo | ¿Usa GPU o CPU? | Modos disponibles |
+| :--- | :--- | :---: | :--- |
+| **Windows / Linux** | NVIDIA **GTX 16xx o RTX 20–50** (`>= sm_75`, CUDA `cu130`) | **GPU** | Según VRAM: **Ligero** (`< 6 GB`), **Ligero + Normal** (`6–8 GB`), **los 3 modos** (`≥ 8 GB`; *chunking* automático si `< 12 GB`) |
+| **Windows / Linux** | NVIDIA **GTX 10xx / GTX 9xx** o más antiguas (`< sm_75`) | **CPU** | **Solo Modo Ligero** |
+| **Windows 11** | AMD **RDNA 3/4** (RX 7000 / RX 9000 / Ryzen AI) | **GPU** *(soporte Win11 ROCm en integración; hasta entonces CPU)* | Según VRAM (`< 6` / `6–8` / `≥ 8 GB`) o solo **Ligero** si corre en CPU |
+| **Windows 10** | AMD RDNA 3/4 | **CPU** | **Solo Modo Ligero** |
+| **Windows** | AMD **RX 6000 o anteriores**, gráficas integradas antiguas, ARM/Snapdragon o sin GPU dedicada | **CPU** | **Solo Modo Ligero** |
+| **Linux** | AMD con **ROCm** soportado y permisos en `/dev/kfd` | **GPU** | Según VRAM (`< 6` / `6–8` / `≥ 8 GB`) |
+| **Windows / Linux** | Intel **Arc / Core Ultra** (`xpu`) | **GPU** | Según VRAM (`< 6` / `6–8` / `≥ 8 GB`) |
+| **Linux** | Gráficas integradas antiguas o sin GPU compatible | **CPU** | **Solo Modo Ligero** |
+| **macOS 14 o superior** | Apple Silicon (`M1`–`M4`, `arm64`, mediante `PyTorch MPS`) | **GPU** | **Ligero** (`< 16 GB`), **Ligero + Normal** (`16–24 GB`), **los 3 modos** (`≥ 24 GB` de memoria unificada) |
+| **macOS** | Mac **Intel** (`x86_64`) o macOS `< 14` | **CPU** | **Solo Modo Ligero** |
+
+* **En resumen:** si tu equipo trabaja **en CPU** (por ejemplo, sin GPU dedicada, con una NVIDIA GTX 10xx o anterior, AMD RX 6000 o anterior en Windows, o Mac Intel), Alchemix funciona correctamente en **Modo Ligero** y mantiene bloqueados **Normal** y **Estudio** para evitar errores de memoria o tiempos excesivos. En versiones futuras (v0.2+) se podrán valorar aceleradores opcionales adicionales (como CUDA `cu126`, ONNX/DirectML, OpenVINO o Apple MLX nativo).
 
 ---
 
@@ -175,15 +186,16 @@ Pulsa **`Ajustes`** en la cabecera para cambiar:
 | **Error de integridad (SHA-256)** | Un archivo descargado no coincidía con su firma SHA-256 y se descartó automáticamente. | Reintenta la descarga desde **Modelos y espacio** (`↓ Descargar` o **`Reparar`**). |
 | **Espacio insuficiente en disco** | No hay espacio libre suficiente para completar la descarga (`≥ 1,5×` el tamaño pendiente) o la extracción (`≥ 2,0×` el tamaño estimado de salida). | Libera espacio, elimina un modo que no uses en **`Gestionar espacio`** o cambia la carpeta de resultados en **Ajustes**. |
 | **Archivo de audio no válido** | El archivo está dañado, truncado o en un formato no soportado. | Pulsa **`Elegir otro archivo`** y usa `WAV`, `FLAC`, `MP3`, `OGG` o `AIFF`. |
+| **Modo no disponible para tu motor** | Intentaste descargar o activar un modo (`Normal` o `Estudio`) que tu configuración actual (por ejemplo, **CPU**) no soporta. | Usa **Modo Ligero**, que está optimizado para funcionar en CPU y cualquier equipo. |
 | **Sin modo instalado** | Intentaste extraer audio sin ningún modo descargado. | Ve a **`Ir a Modelos`** y descarga un modo compatible con tu equipo. |
 | **Modo incompleto** | Falta algún archivo del modo activo o está corrupto. | Pulsa **`Reparar modo`** en **Modelos y espacio**. |
 | **Memoria insuficiente durante la extracción** | La GPU o la RAM se quedaron sin memoria durante el procesamiento. | Cierra otras aplicaciones pesadas (navegadores, juegos, editores) o cambia a un modo más ligero (**Normal** o **Ligero**). |
 
 ### Problemas específicos de controladores y aceleración GPU
 
-* **Controlador NVIDIA desactualizado (`< 550`)** (`WARN_NVIDIA_DRIVER_OUTDATED`):
-  * Alchemix requiere controladores NVIDIA de la rama **550 o superior** para la aceleración `CUDA` óptima.
-  * **Solución:** actualiza tus drivers desde la web oficial de NVIDIA (o el gestor de paquetes de tu distribución en Linux). Mientras tanto, en Windows puedes usar `directml` o `cpu`, y en Linux `cpu`.
+* **Tarjeta NVIDIA antigua o controlador desactualizado** (`WARN_NVIDIA_DRIVER_OUTDATED`):
+  * En Alchemix v0.1, la aceleración GPU NVIDIA (`cuda` `cu130`) requiere tarjetas **GTX 16xx / RTX 20–50** o posteriores y controladores actualizados.
+  * **Solución:** si tienes una GPU compatible, actualiza tus drivers desde la web oficial de NVIDIA (o el gestor de paquetes de tu distribución en Linux). Si usas una **GTX 10xx / GTX 9xx** o prefieres no actualizar, Alchemix utiliza **CPU** de forma segura en **Modo Ligero**.
 * **Linux AMD sin permisos en `/dev/kfd`** (`WARN_LINUX_KFD_PERMISSIONS`):
   * Tu usuario no tiene permisos de lectura/escritura sobre `/dev/kfd`, por lo que Alchemix degrada automáticamente a **CPU** (solo **Modo Ligero**).
   * **Solución:** añade tu usuario a los grupos `render` y `video`, cierra sesión y vuelve a entrar (o reinicia):

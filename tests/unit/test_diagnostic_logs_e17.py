@@ -609,10 +609,10 @@ def _make_test_manifest(
         name="Test Model",
         license="MIT",
         gated=False,
-        format="onnx",
+        format="ckpt",
         sample_rate=44100,
         stems=("vocals", "instrumental"),
-        engines=("onnxruntime",),
+        engines=("pytorch",),
         size_bytes=size_bytes,
         sha256=sha256,
         requirements=ModelRequirements(
@@ -952,19 +952,19 @@ def test_bootstrap_environment_logs_degradation_and_detaches_handler(tmp_path: P
         data_dir=data_dir,
         profile=profile,
         command_runner=lambda _cmd, _cwd: 0,
-        smoke_test=lambda _py, backend: backend == "directml",
+        smoke_test=lambda _py, backend: backend == "cpu",
         log_path=log_path,
     )
     assert result.requested_backend == "cuda"
-    assert result.backend == "directml"
+    assert result.backend == "cpu"
     assert result.degraded is True
     assert list(root_alchemix.handlers) == handlers_before
 
     text = log_path.read_text(encoding="utf-8")
     assert "Lockfile check:" in text
     assert "uv python install" in text
-    assert "uv sync --frozen --extra cuda" in text
-    assert "degrading backend cuda -> directml" in text
+    assert "uv sync --frozen --no-default-groups --extra cuda" in text
+    assert "degrading backend cuda -> cpu" in text
     assert "Bootstrap complete:" in text
 
     # Also verify handler is detached & closed when command_runner raises.

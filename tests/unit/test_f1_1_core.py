@@ -30,8 +30,8 @@ class TestPyprojectConfiguration(unittest.TestCase):
         self.assertEqual(project["version"], "0.1.0")
         self.assertEqual(project["requires-python"], ">=3.11,<3.13")
 
-    def test_six_mutually_exclusive_backend_extras(self) -> None:
-        expected_extras = {"cuda", "rocm", "xpu", "directml", "macos", "cpu"}
+    def test_five_mutually_exclusive_backend_extras(self) -> None:
+        expected_extras = {"cuda", "rocm", "xpu", "macos", "cpu"}
         optional_deps = self.pyproject["project"]["optional-dependencies"]
         self.assertEqual(set(optional_deps.keys()), expected_extras)
         for extra in expected_extras:
@@ -113,8 +113,7 @@ class TestModelsManifest(unittest.TestCase):
             self.assertGreater(model["size_bytes"], 0)
             self.assertIsInstance(model["stems"], list)
             self.assertGreater(len(model["stems"]), 0)
-            self.assertIsInstance(model["engines"], list)
-            self.assertGreater(len(model["engines"]), 0)
+            self.assertEqual(model["engines"], ["pytorch"])
             self.assertTrue(required_req_fields.issubset(model["requirements"].keys()))
             self.assertIsInstance(model["sources"], list)
             self.assertGreater(len(model["sources"]), 0)

@@ -46,6 +46,7 @@ from launcher.bootstrap import (  # noqa: E402
     LOCK_HASH_FILENAME,
     bootstrap_environment,
     compute_file_sha256,
+    fallback_backend,
     get_venv_python,
 )
 from launcher.detect_hardware import (  # noqa: E402
@@ -148,8 +149,9 @@ class TestDetectHardware(unittest.TestCase):
             ram_total_gb=32.0,
             gpus=[gpu],
         )
-        self.assertEqual(win.recommended_backend, "directml")
-        self.assertEqual(win.allowed_modes, ("light", "normal"))
+        self.assertEqual(win.recommended_backend, "cpu")
+        self.assertEqual(win.allowed_modes, ("light",))
+        self.assertIn("normal", win.mode_restrictions)
         self.assertIn("studio", win.mode_restrictions)
         self.assertEqual(win.warnings[0]["code"], WARN_NVIDIA_DRIVER_OUTDATED)
 
@@ -165,34 +167,69 @@ class TestDetectHardware(unittest.TestCase):
         self.assertEqual(linux.allowed_modes, ("light",))
         self.assertEqual(linux.warnings[0]["code"], WARN_NVIDIA_DRIVER_OUTDATED)
 
-    def test_windows_amd_directml_disables_studio_always(self) -> None:
-        amd_16gb = GPUAdapter("AMD Radeon RX 7800 XT", "amd", 16.0, "24.10", True, 4160)
-        prof_16 = evaluate_hardware_profile(
+    def test_nvidia_compute_cap_below_7_5_falls_back_to_cpu_light(self) -> None:
+        gtx_1060 = GPUAdapter(
+            "NVIDIA GeForce GTX 1060 6GB", "nvidia", 6.0, "560.70", True, 5060, compute_cap="6.1"
+        )
+        prof = evaluate_hardware_profile(
+            os_name="windows",
+            arch="x86_64",
+            os_version="10.0.22631",
+            cpu_cores_physical=8,
+            ram_total_gb=16.0,
+            gpus=[gtx_1060],
+        )
+        self.assertEqual(prof.recommended_backend, "cpu")
+        self.assertEqual(prof.allowed_modes, ("light",))
+
+    def test_windows_amd_rocm_rdna34_and_cpu_fallback(self) -> None:
+        amd_rdna3 = GPUAdapter("AMD Radeon RX 7800 XT", "amd", 16.0, "24.10", True, 4160)
+        prof_rdna3 = evaluate_hardware_profile(
             os_name="windows",
             arch="x86_64",
             os_version="10.0.22631",
             cpu_cores_physical=8,
             ram_total_gb=32.0,
-            gpus=[amd_16gb],
+            gpus=[amd_rdna3],
         )
-        self.assertEqual(prof_16.recommended_backend, "directml")
-        self.assertEqual(prof_16.allowed_modes, ("light", "normal"))
-        self.assertEqual(prof_16.recommended_mode, "normal")
-        self.assertIn("studio", prof_16.mode_restrictions)
+        self.assertEqual(prof_rdna3.recommended_backend, "rocm")
+        self.assertEqual(prof_rdna3.allowed_modes, ("light", "normal", "studio"))
+        self.assertEqual(prof_rdna3.recommended_mode, "studio")
 
-        amd_4gb = GPUAdapter("AMD Radeon RX 6400", "amd", 4.0, "24.10", True, 4040)
-        prof_4 = evaluate_hardware_profile(
+        amd_rdna4 = GPUAdapter("AMD Radeon RX 9070 XT", "amd", 16.0, "25.1", True, 4160)
+        prof_rdna4 = evaluate_hardware_profile(
+            os_name="windows",
+            arch="x86_64",
+            os_version="10.0.26100",
+            cpu_cores_physical=8,
+            ram_total_gb=32.0,
+            gpus=[amd_rdna4],
+        )
+        self.assertEqual(prof_rdna4.recommended_backend, "rocm")
+
+        amd_win10 = GPUAdapter("AMD Radeon RX 7900 XTX", "amd", 24.0, "24.10", True, 4240)
+        prof_win10 = evaluate_hardware_profile(
+            os_name="windows",
+            arch="x86_64",
+            os_version="10.0.19045",
+            cpu_cores_physical=8,
+            ram_total_gb=32.0,
+            gpus=[amd_win10],
+        )
+        self.assertEqual(prof_win10.recommended_backend, "cpu")
+        self.assertEqual(prof_win10.allowed_modes, ("light",))
+
+        amd_rdna2 = GPUAdapter("AMD Radeon RX 6700 XT", "amd", 12.0, "24.10", True, 4120)
+        prof_rdna2 = evaluate_hardware_profile(
             os_name="windows",
             arch="x86_64",
             os_version="10.0.22631",
-            cpu_cores_physical=6,
-            ram_total_gb=16.0,
-            gpus=[amd_4gb],
+            cpu_cores_physical=8,
+            ram_total_gb=32.0,
+            gpus=[amd_rdna2],
         )
-        self.assertEqual(prof_4.recommended_backend, "directml")
-        self.assertEqual(prof_4.allowed_modes, ("light",))
-        self.assertIn("normal", prof_4.mode_restrictions)
-        self.assertIn("studio", prof_4.mode_restrictions)
+        self.assertEqual(prof_rdna2.recommended_backend, "cpu")
+        self.assertEqual(prof_rdna2.allowed_modes, ("light",))
 
     def test_windows_intel_arc_and_gpu_priority(self) -> None:
         basic = GPUAdapter("Microsoft Basic Render Driver", "unknown", 0.0, None, False, 100)
@@ -393,12 +430,16 @@ class TestBootstrap(unittest.TestCase):
             self.assertEqual(hash_file.read_text(encoding="utf-8").strip(), compute_file_sha256(lock_path))
 
     def test_smoke_test_failure_degrades_safely(self) -> None:
+        for os_name in ("windows", "linux", "macos"):
+            for backend in ("cuda", "rocm", "xpu", "macos", "cpu"):
+                self.assertEqual(fallback_backend(os_name, backend), "cpu")
+
         with tempfile.TemporaryDirectory() as tmp:
             project_dir = Path(tmp) / "project"
             project_dir.mkdir()
             (project_dir / "uv.lock").write_text("lock\n", encoding="utf-8")
 
-            # Windows cuda -> directml fallback
+            # Windows cuda -> cpu fallback
             win_data = Path(tmp) / "win_data"
             win_profile = evaluate_hardware_profile(
                 os_name="windows",
@@ -413,22 +454,11 @@ class TestBootstrap(unittest.TestCase):
                 data_dir=win_data,
                 profile=win_profile,
                 command_runner=lambda cmd, cwd: 0,
-                smoke_test=lambda py, b: b == "directml",
+                smoke_test=lambda py, b: b == "cpu",
             )
             self.assertTrue(win_res.degraded)
             self.assertEqual(win_res.requested_backend, "cuda")
-            self.assertEqual(win_res.backend, "directml")
-
-            # Windows double failure cuda -> directml -> cpu
-            win_cpu_res = bootstrap_environment(
-                project_dir=project_dir,
-                data_dir=Path(tmp) / "win_cpu_data",
-                profile=win_profile,
-                command_runner=lambda cmd, cwd: 0,
-                smoke_test=lambda py, b: b == "cpu",
-            )
-            self.assertTrue(win_cpu_res.degraded)
-            self.assertEqual(win_cpu_res.backend, "cpu")
+            self.assertEqual(win_res.backend, "cpu")
 
             # Linux cuda -> cpu fallback
             linux_profile = evaluate_hardware_profile(

@@ -146,42 +146,6 @@ def collect_runtime_diagnostics() -> dict[str, Any]:
     except Exception:
         info["torch"] = {"installed": False}
 
-    try:
-        import onnxruntime as ort  # type: ignore[import-not-found]
-
-        providers: list[str] = []
-        try:
-            providers = list(ort.get_available_providers())
-        except Exception:
-            pass
-        info["onnxruntime"] = {
-            "installed": True,
-            "version": getattr(ort, "__version__", "unknown"),
-            "providers": providers,
-        }
-    except Exception:
-        info["onnxruntime"] = {"installed": False}
-
-    try:
-        import openvino  # type: ignore[import-not-found]
-
-        info["openvino"] = {
-            "installed": True,
-            "version": getattr(openvino, "__version__", "unknown"),
-        }
-    except Exception:
-        info["openvino"] = {"installed": False}
-
-    try:
-        import mlx  # type: ignore[import-not-found]
-
-        info["mlx"] = {
-            "installed": True,
-            "version": getattr(mlx, "__version__", "unknown"),
-        }
-    except Exception:
-        info["mlx"] = {"installed": False}
-
     return info
 
 

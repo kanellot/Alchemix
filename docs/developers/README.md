@@ -61,7 +61,7 @@ Alchemix/
 │   ├── core/                  # config.py, jobs.py (spawn + .tmp_*), errors.py (códigos e i18n_key)
 │   ├── audio_io/              # audio.py (soundfile: validación, picos, WAV PCM_24; NO reproduce)
 │   ├── installer/             # manifest.py, downloader.py (*.part + SHA-256), manager.py (modos atómicos)
-│   ├── engines/               # base.py, router.py y backends pytorch / ort / mlx / openvino
+│   ├── engines/               # base.py, router.py y pytorch_backend.py (único backend activo v0.1, .ckpt/.th)
 │   ├── tasks/                 # base.py, acapella.py, instrumental.py, stems.py
 │   └── api/                   # server.py (factory create_app), routes_*.py, ws.py
 ├── tests/                     # Suite de pruebas unitarias e integración sin GPU (unittest)
@@ -83,7 +83,7 @@ Alchemix/
 
 ### Instalación
 
-Sustituye `<backend>` por **exactamente uno** de los extras mutuamente excluyentes definidos en `pyproject.toml`: `cuda`, `rocm`, `xpu`, `directml`, `macos` o `cpu`.
+Sustituye `<backend>` por **exactamente uno** de los **5 extras mutuamente excluyentes** definidos en `pyproject.toml`: `cuda` (`cu130`), `rocm` (`rocm6.2` Linux / Win11 `E26`), `xpu`, `macos` (`PyTorch MPS`) o `cpu` (limitado solo a modo `light`).
 
 ```bash
 # 1. Entorno Python + motor de inferencia + dependencias de desarrollo
@@ -93,40 +93,42 @@ uv sync --extra <backend> --dev
 npm --prefix frontend install
 ```
 
-> **Nota sobre conflictos `uv`:** los 6 extras de inferencia están declarados en `[tool.uv] conflicts`, por lo que nunca deben combinarse dos extras en el mismo `.venv`.
+> **Nota sobre conflictos `uv` y rutas retiradas:** los 5 extras de inferencia están declarados en `[tool.uv] conflicts`, por lo que nunca deben combinarse dos extras en el mismo `.venv`. En v0.1 se usa un **único backend (`PyTorchBackend` / `audio-separator`)** con modelos **`.ckpt` / `.th`**; `DirectML`, `ONNX Runtime`, `OpenVINO` y `Apple MLX` quedan fuera del alcance activo de v0.1 (rutas opcionales futuras v0.2+).
 
 ### Entornos multi-motor en paralelo en Windows (`scripts/dev_engines.py`)
 
-Para probar `cuda`, `directml`, `cpu` (y opcionalmente `xpu`) lado a lado en Windows sin sobrescribir el `.venv` principal (`cuda`), el repositorio incluye el helper `scripts/dev_engines.py` (100 % biblioteca estándar de Python). Usa `UV_PROJECT_ENVIRONMENT` junto con `uv sync --frozen` para mantener un entorno aislado por motor:
+Para probar `cuda`, `cpu` (y opcionalmente `xpu` o `rocm`) lado a lado en Windows sin sobrescribir el `.venv` principal (`cuda`), el repositorio incluye el helper `scripts/dev_engines.py` (100 % biblioteca estándar de Python). Usa `UV_PROJECT_ENVIRONMENT` junto con `uv sync --frozen` para mantener un entorno aislado por configuración PyTorch:
 
-| Motor | Virtualenv | Notas |
+| Config PyTorch | Virtualenv | Notas |
 | :--- | :--- | :--- |
-| `cuda` | `.venv` | Entorno principal (incluido por defecto) |
-| `directml` | `.venv-directml` | Incluido por defecto |
-| `cpu` | `.venv-cpu` | Incluido por defecto |
-| `xpu` | `.venv-xpu` | Opcional mediante `--include-xpu` |
+| `cuda` (`cu130`) | `.venv` | Entorno principal (incluido por defecto; NVIDIA `>= sm_75`) |
+| `cpu` | `.venv-cpu` | Incluido por defecto (fallback universal, solo modo `light`) |
+| `xpu` | `.venv-xpu` | Opcional (`--include-xpu` / Intel Arc y Core Ultra) |
+| `rocm` | `.venv-rocm` | Opcional (*wheels oficiales AMD Windows 11 seguidos en `E26`*) |
+
+> **Nota:** El antiguo entorno `.venv-directml` queda **retirado en v0.1** al consolidarse la arquitectura en un único `PyTorchBackend` (`.ckpt`/`.th`).
 
 ```powershell
-# Crear o sincronizar cuda, directml y cpu (añade --include-xpu para .venv-xpu)
+# Crear o sincronizar cuda y cpu (añade --include-xpu para .venv-xpu o --engines cuda,cpu,rocm)
 python scripts/dev_engines.py setup
 python scripts/dev_engines.py setup --include-xpu
-python scripts/dev_engines.py setup --engines directml,cpu --no-dev
+python scripts/dev_engines.py setup --engines cpu --no-dev
 python scripts/dev_engines.py setup --dry-run
 
-# Inspeccionar el estado y proveedores instalados en los 4 virtualenvs
+# Inspeccionar el estado y dispositivos PyTorch en los virtualenvs
 python scripts/dev_engines.py status
 
-# Lanzar Alchemix con el venv elegido y ALCHEMIX_BACKEND_OVERRIDE=<motor>
-python scripts/dev_engines.py run directml
+# Lanzar Alchemix con el venv elegido y ALCHEMIX_BACKEND_OVERRIDE=<config>
+python scripts/dev_engines.py run cpu
 python scripts/dev_engines.py run cpu -- <argumentos-extra>
 ```
 
 * **Flags de `setup`:**
-  * `--engines <lista>`: motores separados por comas a sincronizar (por defecto: `cuda,directml,cpu`).
+  * `--engines <lista>`: configuraciones separadas por comas a sincronizar (por defecto: `cuda,cpu`).
   * `--include-xpu`: añade el virtualenv opcional Intel XPU (`.venv-xpu`).
   * `--no-dev`: usa `--no-default-groups` en lugar de `--dev` al ejecutar `uv sync --frozen`.
   * `--dry-run`: muestra los comandos `uv sync` y `UV_PROJECT_ENVIRONMENT` sin ejecutarlos.
-* **`run <motor>`:** ejecuta `<venv>/Scripts/python.exe -m alchemix.app` (con argumentos opcionales tras `--`) exportando `ALCHEMIX_BACKEND_OVERRIDE=<motor>`.
+* **`run <config>`:** ejecuta `<venv>/Scripts/python.exe -m alchemix.app` (con argumentos opcionales tras `--`) exportando `ALCHEMIX_BACKEND_OVERRIDE=<config>`. Ten en cuenta que `GET /api/v1/system/hardware` calcula `allowed_modes` y `mode_restrictions` contra el backend **efectivo** (`override > config > detected > fallback`).
 * **Alcance e higiene:** `.venv-*/` está ignorado en `.gitignore`. `scripts/dev_engines.py` es estrictamente manual (no se ejecuta en CI) y se excluye de los artefactos de release mediante `scripts/build_local.py`.
 
 ---
@@ -280,6 +282,7 @@ npm --prefix frontend run build
 
 * **Python NO reproduce audio:** `src/alchemix/audio_io/audio.py` solo hace E/S en disco (`soundfile`: validación, metadatos, picos y `WAV` PCM_24). Toda reproducción sincronizada, *Solo/Mute*, pausa mutua y detención global (`AudioTransportCoordinator.stopAll()`) vive en `frontend/src/audio/`.
 * **Política Zero-Idle (ADR-010):** la inferencia corre siempre en un subproceso hijo aislado (`spawn`); en estado *idle* el proceso padre mantiene **0 modelos en VRAM/RAM**.
+* **Backend único v0.1 y gating de modos:** `PyTorchBackend` (`audio-separator`) con **`.ckpt` / `.th`** es el único backend/formato activo en v0.1 (`cuda` `cu130`, `rocm`, `xpu`, `macos` MPS, `cpu`). `allowed_modes` y `mode_restrictions` se calculan sobre el backend efectivo (`override > config > detected > fallback`), y `POST /api/v1/models/plan` y `POST /api/v1/models/download` rechazan con HTTP `409` (`ERR_MODE_UNSUPPORTED_BY_BACKEND`) cualquier modo no permitido (en `cpu`, solo `light`).
 * **Modos atómicos e i18n:** los modos viven aislados en `<models_dir>/<mode_id>/` sin compartir archivos entre modos distintos. Todos los textos de usuario se añaden simultáneamente en `frontend/src/i18n/{cat,es,en}.json` manteniendo el orden de selector **`CAT | ES | EN`** y Español (`es`) por defecto.
 * **Licencias y modelos:** solo dependencias open source permisivas/OSI (`SIL OFL 1.1` para fuentes) y modelos públicos sin token (`gated: false`).
 * **Versionado y trazabilidad:** cualquier cambio en `spec/`, `docs/` o `Research/` debe mantener cabecera YAML Frontmatter válida y pasar `python .agents/hooks/check_versions.py`. Nunca modifiques `status` a `approved` ni incrementes `MAJOR`/`MINOR` sin aprobación explícita del usuario.

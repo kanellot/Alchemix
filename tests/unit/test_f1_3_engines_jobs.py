@@ -33,13 +33,9 @@ from alchemix.core.jobs import (  # noqa: E402
     write_wav_pcm24,
 )
 from alchemix.engines import (  # noqa: E402
-    STFT_OUTSIDE_ONNX,
     InferenceBackend,
     InferenceRouter,
-    MLXBackend,
     ModelSpec,
-    OpenVINOBackend,
-    ORTBackend,
     PyTorchBackend,
 )
 from alchemix.installer.manager import ModeManager  # noqa: E402
@@ -112,24 +108,24 @@ def _make_manifest(models_dir: Path, *, create_files: bool = True) -> ModelsMani
     digest = hashlib.sha256(payload).hexdigest()
 
     specs = {
-        "mdx23c_instvoc_hq": ("mdx.ckpt", ("vocals", "instrumental"), ("onnxruntime", "pytorch")),
-        "htdemucs_v4": ("htdemucs.th", ("vocals", "drums", "bass", "other"), ("pytorch", "mlx")),
-        "mel_band_roformer_vocals": ("mbr_voc.ckpt", ("vocals",), ("pytorch", "mlx")),
-        "mel_band_roformer_inst": ("mbr_inst.ckpt", ("instrumental",), ("pytorch", "mlx")),
+        "mdx23c_instvoc_hq": ("mdx.ckpt", ("vocals", "instrumental"), ("pytorch",)),
+        "htdemucs_v4": ("htdemucs.th", ("vocals", "drums", "bass", "other"), ("pytorch",)),
+        "mel_band_roformer_vocals": ("mbr_voc.ckpt", ("vocals",), ("pytorch",)),
+        "mel_band_roformer_inst": ("mbr_inst.ckpt", ("instrumental",), ("pytorch",)),
         "htdemucs_6s": (
             "htdemucs_6s.th",
             ("vocals", "drums", "bass", "guitar", "piano", "other"),
-            ("pytorch", "mlx"),
+            ("pytorch",),
         ),
         "bs_roformer_viperx_1297": (
             "bs_1297.ckpt",
             ("vocals", "instrumental"),
-            ("pytorch", "mlx"),
+            ("pytorch",),
         ),
         "bs_roformer_sw_6s": (
             "bs_sw_6s.ckpt",
             ("vocals", "drums", "bass", "guitar", "piano", "other"),
-            ("pytorch", "mlx"),
+            ("pytorch",),
         ),
     }
     models: dict[str, ModelEntry] = {}
@@ -247,52 +243,41 @@ class _RecordingBackend:
 
 
 class TestEnginesAndRouter(unittest.TestCase):
-    """Verify InferenceBackend protocol, InferenceRouter mapping, and ORT/unload rules."""
+    """Verify PyTorchBackend protocol, InferenceRouter mapping, and non-PyTorch rejection."""
 
-    def test_all_concrete_backends_satisfy_protocol_and_unload_safely(self) -> None:
-        backends = [
-            PyTorchBackend("cpu"),
-            ORTBackend("cpu"),
-            MLXBackend("mlx"),
-            OpenVINOBackend("cpu"),
-        ]
-        for backend in backends:
-            self.assertIsInstance(backend, InferenceBackend)
-            backend.unload()  # Must succeed even with no model loaded / missing heavy libs.
-
-    def test_ort_backend_keeps_stft_outside_onnx(self) -> None:
-        self.assertIs(STFT_OUTSIDE_ONNX, True)
-        ort = ORTBackend("dml:0")
-        self.assertIs(ort.stft_outside_onnx, True)
-        self.assertEqual(ort.resolve_providers(), ["DmlExecutionProvider", "CPUExecutionProvider"])
+    def test_pytorch_backend_satisfies_protocol_and_unloads_safely(self) -> None:
+        backend = PyTorchBackend("cpu")
+        self.assertIsInstance(backend, InferenceBackend)
+        backend.unload()  # Must succeed even with no model loaded / missing heavy libs.
 
     def test_router_selection_for_all_hardware_backends(self) -> None:
         router = InferenceRouter()
-        all_prefs = ModelSpec(
+        ckpt_spec = ModelSpec(
             model_id="test",
             local_path=Path("model.ckpt"),
-            engine_preference=("pytorch", "onnxruntime", "mlx", "openvino"),
+            engine_preference=("pytorch",),
         )
-        self.assertEqual(router.resolve_selection("cuda", all_prefs), ("pytorch", "cuda:0"))
-        self.assertEqual(router.resolve_selection("rocm", all_prefs), ("pytorch", "rocm:0"))
-        self.assertEqual(router.resolve_selection("xpu", all_prefs), ("pytorch", "xpu:0"))
-        self.assertEqual(router.resolve_selection("directml", all_prefs), ("onnxruntime", "dml:0"))
-        self.assertEqual(router.resolve_selection("macos", all_prefs), ("mlx", "mlx"))
-        self.assertEqual(router.resolve_selection("cpu", all_prefs), ("openvino", "cpu"))
+        self.assertEqual(router.resolve_selection("cuda", ckpt_spec), ("pytorch", "cuda:0"))
+        self.assertEqual(router.resolve_selection("rocm", ckpt_spec), ("pytorch", "rocm:0"))
+        self.assertEqual(router.resolve_selection("xpu", ckpt_spec), ("pytorch", "xpu:0"))
+        self.assertEqual(router.resolve_selection("macos", ckpt_spec), ("pytorch", "mps"))
+        self.assertEqual(router.resolve_selection("cpu", ckpt_spec), ("pytorch", "cpu"))
 
         # Honors HardwareProfile-like objects with recommended_backend attribute.
         class _FakeProfile:
             recommended_backend = "macos"
 
-        self.assertEqual(router.resolve_selection(_FakeProfile(), all_prefs), ("mlx", "mlx"))
+        self.assertEqual(router.resolve_selection(_FakeProfile(), ckpt_spec), ("pytorch", "mps"))
 
-        # Respects model engine_preference order on cpu.
-        ort_only = ModelSpec(
-            model_id="ort_only",
-            local_path=Path("m.onnx"),
-            engine_preference=("onnxruntime",),
-        )
-        self.assertEqual(router.resolve_selection("cpu", ort_only), ("onnxruntime", "cpu"))
+        # Rejects non-PyTorch model formats explicitly.
+        for suffix in (".onnx", ".xml"):
+            bad_spec = ModelSpec(
+                model_id="unsupported",
+                local_path=Path(f"model{suffix}"),
+                engine_preference=("pytorch",),
+            )
+            with self.assertRaises(ValueError):
+                router.resolve_selection("cpu", bad_spec)
 
 
 class TestSeparationTasks(unittest.TestCase):

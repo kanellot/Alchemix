@@ -7,10 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
-BackendName = Literal["pytorch", "onnxruntime", "mlx", "openvino"]
+BackendName = Literal["pytorch"]
 TaskType = Literal["acapella", "instrumental", "stems"]
 ModeId = Literal["light", "normal", "studio"]
-HardwareBackend = Literal["cuda", "rocm", "xpu", "directml", "macos", "cpu"]
+HardwareBackend = Literal["cuda", "rocm", "xpu", "macos", "cpu"]
 ProgressCallback = Callable[[float, str], None]
 
 
@@ -41,7 +41,7 @@ class ModelSpec:
 
 @runtime_checkable
 class InferenceBackend(Protocol):
-    """Common contract for PyTorch, ONNX Runtime, Apple MLX, and OpenVINO backends."""
+    """Common contract for the PyTorch inference backend (CUDA/ROCm/XPU/MPS/CPU)."""
 
     @property
     def name(self) -> BackendName: ...
