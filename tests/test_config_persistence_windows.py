@@ -95,7 +95,9 @@ class TestConfigPersistenceWindows(unittest.TestCase):
             nonlocal attempts
             attempts += 1
             if attempts == 1:
-                raise _SharingViolationError("The process cannot access the file because it is in use")
+                raise _SharingViolationError(
+                    "The process cannot access the file because it is in use"
+                )
             real_replace(src, dst)
 
         with tempfile.TemporaryDirectory() as tmpdir:

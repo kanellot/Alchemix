@@ -6,44 +6,99 @@
 
 ## English
 
-Alchemix is an open-source, offline-first desktop application for extracting **Acapella**, **Instrumental**, and multi-track **Stems** (4 or 6 tracks) from `WAV`, `FLAC`, and `MP3` files with zero cloud dependencies, zero mandatory accounts/tokens, and a **Zero-Idle VRAM/RAM** isolated subprocess inference architecture.
+Alchemix is an open-source, offline-first desktop application for extracting **Acapella**, **Instrumental**, and multi-track **Stems** (4 or 6 tracks) with zero cloud dependencies, zero mandatory accounts/tokens, and a **Zero-Idle VRAM/RAM** isolated subprocess inference architecture. Its trilingual UI (`CAT | ES | EN`, defaulting to Spanish) pairs a native `pywebview` desktop window with a synchronized Web Audio API multitrack player.
 
-### Key Features (v0.1.0)
+### Alpha Testing / Installation
 
-* **3 Separation Tasks:** Acapella (vocals), Instrumental, and Stems (`vocals`, `drums`, `bass`, `guitar`, `piano`, `other`).
-* **3 Atomic Quality Modes:** `light` (CPU/iGPU friendly), `normal` (6+ GB VRAM / 16 GB Apple Silicon), and `studio` (8+ GB VRAM / 24+ GB Apple Silicon, including sequential Instrumental ensemble).
-* **Single Unified Inference Stack (v0.1.0):** PyTorch (`PyTorchBackend`) with native `.ckpt`/`.th` checkpoints across `cuda` (NVIDIA `>= sm_75`), `rocm` (AMD RDNA 3/4 on Win11 [tracked in E26] / Linux), `xpu` (Intel Arc / Core Ultra), `macos` (Apple Silicon `arm64` macOS 14+ PyTorch MPS), and `cpu` (`light` mode only).
-* **100% MIT Open-Source Models (`gated: false`):** MDX23C InstVoc HQ, HTDemucs v4, HTDemucs 6s, Mel-Band RoFormer, and BS-RoFormer.
-* **Lossless Linear PCM Output:** Direct `WAV` (`PCM_24`, 44.1 kHz) output with collision-safe folder numbering (`_1`, `_2`, ...).
-* **Trilingual UI (`CAT | ES | EN`):** Native desktop window (`pywebview`) + Web Audio API multitrack player with Solo/Mute and `wavesurfer.js` core.
+1. Download the single-file installer for your platform from **GitHub Releases**:
+   * **Windows (`x64`):** `Alchemix-x64-windows.exe`
+   * **Linux (`x86_64`):** `Alchemix-x86_64-linux.AppImage`
+   * **macOS (Apple Silicon `arm64`):** `Alchemix-arm64-macos.dmg`
+2. On first launch, Alchemix automatically detects your hardware and sets up an isolated Python `.venv` via `uv` — no global Python or PATH changes required.
+3. **Note:** Alpha builds are currently **unsigned** (you may see a **Windows SmartScreen** or **macOS Gatekeeper** prompt on first run).
+
+### Quick Start (Mini-Manual)
+
+1. **Load audio:** Open or drop a `WAV`, `FLAC`, or `MP3` file (also supports `OGG`, `AIFF`, `AIF`).
+2. **Choose & download a quality mode:** Pick `light`, `normal`, or `studio`. Downloads are atomic per mode and show a **blue** progress bar.
+3. **Separate:** Press the main action button (`✦ DALE VA` / `✦ FOT-LI` / `✦ JUST DO IT`) and choose **Acapella**, **Instrumental**, or **Stems**. Extraction runs in an isolated subprocess with a **red** progress bar and transactional cancel.
+4. **Preview:** Play the synchronized tracks with **Solo / Mute** and mutual pause (`stopAll()`).
+5. **Auto-saved lossless output:** Results are saved automatically as **`WAV` (`PCM_24`, 44.1 kHz)** in `~/Music/Alchemix` (`%USERPROFILE%\Music\Alchemix` on Windows) using anti-collision folder numbering (`_1`, `_2`, ...).
+
+### Quality Modes & Hardware
+
+Alchemix uses a single unified **`PyTorch`** backend with 7 MIT-licensed, non-gated (`gated: false`) models:
+
+| Backend | Platform / Hardware | Modes Available |
+| :--- | :--- | :--- |
+| `cuda` (`cu130`) | NVIDIA Turing (`sm_75`+) on Windows / Linux | `light`, `normal`, `studio` (VRAM-gated) |
+| `rocm` | AMD GPUs on Linux (`/dev/kfd`); native Windows 11 RDNA 3/4 wheels planned for a future update | `light`, `normal`, `studio` (VRAM-gated) |
+| `xpu` | Intel Arc / Core Ultra | `light`, `normal`, `studio` (VRAM-gated) |
+| `macos` (MPS) | Apple Silicon (`arm64`, macOS 14+) | `light` (8 GB+), `normal` (16 GB+), `studio` (24 GB+) |
+| `cpu` | Fallback when no supported GPU backend is available | `light` only |
+
+* **Diagnostic Logs:** Toggleable in **Settings** (enabled by default), stored as up to 5 rotating plain-text files in `<data_dir>/logs/` with secret redaction.
+* **Clean Uninstall:** Use **Settings → Uninstall Alchemix…** or run `python scripts/uninstall.py`. Exported audio in `output_dir` is **never** deleted.
 
 ---
 
 ## Español
 
-Alchemix es una aplicación de escritorio open source y 100 % local para extraer **Acapella**, **Instrumental** y **Stems** (4 o 6 pistas) a partir de archivos `WAV`, `FLAC` y `MP3`, sin nube, sin cuentas ni tokens obligatorios y con ejecución aislada en subprocesos (**Zero-Idle VRAM/RAM**).
+Alchemix es una aplicación de escritorio open source y 100 % local para extraer **Acapella**, **Instrumental** y **Stems** (4 o 6 pistas), sin nube, sin cuentas ni tokens obligatorios y con ejecución aislada en subprocesos (**Zero-Idle VRAM/RAM**). Su interfaz trilingüe (`CAT | ES | EN`, por defecto en español) combina una ventana nativa `pywebview` con un reproductor multipista sincronizado Web Audio API.
 
-### Características Principales (v0.1.0)
+### Pruebas Alpha / Instalación
 
-* **3 Tareas de Separación:** Acapella (voz), Instrumental y Stems (`vocals`, `drums`, `bass`, `guitar`, `piano`, `other`).
-* **3 Modos Atómicos de Calidad:** `light` (apto para CPU/iGPU), `normal` (≥ 6 GB VRAM / 16 GB Apple Silicon) y `studio` (≥ 8 GB VRAM / ≥ 24 GB Apple Silicon, con Ensemble secuencial para Instrumental).
-* **Motor Único Unificado (v0.1.0):** PyTorch (`PyTorchBackend`) con checkpoints nativos `.ckpt`/`.th` en `cuda` (NVIDIA `>= sm_75`), `rocm` (AMD RDNA 3/4 en Win11 [seguimiento en E26] / Linux), `xpu` (Intel Arc / Core Ultra), `macos` (Apple Silicon `arm64` macOS 14+ PyTorch MPS) y `cpu` (solo modo `light`).
-* **Modelos 100 % MIT (`gated: false`):** MDX23C InstVoc HQ, HTDemucs v4, HTDemucs 6s, Mel-Band RoFormer y BS-RoFormer.
-* **Salida PCM Lineal Sin Pérdida:** Archivos `WAV` (`PCM_24`, 44.1 kHz) con numeración anti-colisión (`_1`, `_2`, ...).
-* **Interfaz Trilingüe (`CAT | ES | EN`):** Ventana nativa (`pywebview`) y reproductor multipista Web Audio API con Solo/Mute y `wavesurfer.js` core.
+1. Descarga el instalador de archivo único para tu sistema desde **GitHub Releases**:
+   * **Windows (`x64`):** `Alchemix-x64-windows.exe`
+   * **Linux (`x86_64`):** `Alchemix-x86_64-linux.AppImage`
+   * **macOS (Apple Silicon `arm64`):** `Alchemix-arm64-macos.dmg`
+2. Al abrir Alchemix por primera vez, detecta tu hardware automáticamente y crea un entorno aislado `.venv` mediante `uv`, sin tocar el Python global ni el `PATH` del sistema.
+3. **Nota:** Las compilaciones alpha actualmente **no están firmadas** (pueden mostrar avisos de **Windows SmartScreen** o **macOS Gatekeeper** en la primera ejecución).
+
+### Inicio Rápido (Mini-Manual)
+
+1. **Carga un audio:** Abre o arrastra un archivo `WAV`, `FLAC` o `MP3` (también compatible con `OGG`, `AIFF`, `AIF`).
+2. **Elige y descarga un modo de calidad:** `light`, `normal` o `studio`. La descarga es atómica por modo y muestra una barra de progreso **azul**.
+3. **Separa:** Pulsa el botón principal (`✦ DALE VA` / `✦ FOT-LI` / `✦ JUST DO IT`) y elige **Acapella**, **Instrumental** o **Stems**. La extracción corre en un subproceso aislado con barra de progreso **roja** y cancelación transaccional.
+4. **Escucha:** Previsualiza las pistas sincronizadas con **Solo / Mute** y pausa mutua (`stopAll()`).
+5. **Guardado automático sin pérdida:** Los resultados se guardan automáticamente como **`WAV` (`PCM_24`, 44.1 kHz)** en `~/Music/Alchemix` (`%USERPROFILE%\Music\Alchemix` en Windows) con numeración anti-colisión (`_1`, `_2`, ...).
+
+### Modos de Calidad y Hardware
+
+Alchemix utiliza un único motor **`PyTorch`** unificado con 7 modelos bajo licencia MIT (`gated: false`):
+
+| Backend | Plataforma / Hardware | Modos Disponibles |
+| :--- | :--- | :--- |
+| `cuda` (`cu130`) | NVIDIA Turing (`sm_75`+) en Windows / Linux | `light`, `normal`, `studio` (según VRAM) |
+| `rocm` | GPU AMD en Linux (`/dev/kfd`); wheels nativos para Windows 11 RDNA 3/4 previstos en una futura actualización | `light`, `normal`, `studio` (según VRAM) |
+| `xpu` | Intel Arc / Core Ultra | `light`, `normal`, `studio` (según VRAM) |
+| `macos` (MPS) | Apple Silicon (`arm64`, macOS 14+) | `light` (8 GB+), `normal` (16 GB+), `studio` (24 GB+) |
+| `cpu` | Respaldo cuando no hay GPU compatible disponible | Solo `light` |
+
+* **Logs de diagnóstico:** Activables desde **Ajustes** (activos por defecto); hasta 5 archivos rotativos en texto plano dentro de `<data_dir>/logs/` con ocultación de secretos.
+* **Desinstalación limpia:** Usa **Ajustes → Desinstalar Alchemix…** o ejecuta `python scripts/uninstall.py`. Los audios exportados en `output_dir` **nunca** se borran.
 
 ---
 
-## Development Setup / Entorno de Desarrollo
+## Development Setup & Verification / Desarrollo y Verificación
 
 ```bash
-# Install Python environment with target backend (cuda | rocm | xpu | macos | cpu)
+# Install Python environment (backend extra: cuda | rocm | xpu | macos | cpu)
 uv sync --extra cpu --dev
 
-# Run unit tests
-uv run pytest tests/
+# Install frontend dependencies
+npm --prefix frontend ci
+
+# Run tests, lint, typecheck, and local build
+uv run pytest tests/ -v
+uv run ruff check .
+uv run mypy src/ launcher/
+python scripts/build_local.py
 ```
 
-## License / Licencia
+## Documentation & Licenses / Documentación y Licencias
 
-MIT License. See individual model and runtime specifications in `manifests/models_manifest.json` and `spec/`.
+* User Guide / Guía de Usuario: [docs/usuarios/README.md](./docs/usuarios/README.md)
+* Developer Guide / Guía de Desarrollo: [docs/developers/README.md](./docs/developers/README.md)
+* Project License / Licencia del Proyecto: [LICENSE](./LICENSE) (**MIT**)
+* Third-Party & Model Notices / Avisos de Terceros y Modelos: [THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md) — *Note: `audio-separator` transitively installs `diffq`/`diffq-fixed` (`CC-BY-NC-4.0`) from PyPI at runtime; it is not vendored by Alchemix.*

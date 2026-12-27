@@ -60,7 +60,7 @@ def test_resize_edge_hittest_mapping() -> None:
         "bottom-left": 16,  # HTBOTTOMLEFT
         "bottom-right": 17,  # HTBOTTOMRIGHT
     }
-    assert window_bounds.RESIZE_EDGE_HITTEST == expected
+    assert expected == window_bounds.RESIZE_EDGE_HITTEST
     assert len(window_bounds.RESIZE_EDGE_HITTEST) == 8
     assert window_bounds.HTLEFT == 10
     assert window_bounds.HTRIGHT == 11
@@ -256,7 +256,9 @@ def test_start_resize_guard_when_window_none_maximized_or_no_native_drag(tmp_pat
         state.window = None
         state.is_maximized = False
         state.use_native_drag = True
-        r1 = client.post("/api/v1/system/window/start-resize", headers=headers, json={"edge": "right"})
+        r1 = client.post(
+            "/api/v1/system/window/start-resize", headers=headers, json={"edge": "right"}
+        )
         assert r1.status_code == 200
         assert r1.json() == {"ok": False, "supported": True}
 
@@ -264,14 +266,18 @@ def test_start_resize_guard_when_window_none_maximized_or_no_native_drag(tmp_pat
         state.window = _make_fake_window()
         state.is_maximized = True
         state.use_native_drag = True
-        r2 = client.post("/api/v1/system/window/start-resize", headers=headers, json={"edge": "bottom"})
+        r2 = client.post(
+            "/api/v1/system/window/start-resize", headers=headers, json={"edge": "bottom"}
+        )
         assert r2.status_code == 200
         assert r2.json() == {"ok": False, "supported": True}
 
         # window present, restored, use_native_drag=False
         state.is_maximized = False
         state.use_native_drag = False
-        r3 = client.post("/api/v1/system/window/start-resize", headers=headers, json={"edge": "left"})
+        r3 = client.post(
+            "/api/v1/system/window/start-resize", headers=headers, json={"edge": "left"}
+        )
         assert r3.status_code == 200
         assert r3.json() == {"ok": False, "supported": False}
 
@@ -549,7 +555,8 @@ def test_main_ts_resize_handles_lifecycle_contract() -> None:
     assert "const resizeHandles = createWindowResizeHandles({" in src
     assert "appRoot.append(viewContainer, modalContainer, resizeHandles.element);" in src
     assert re.search(
-        r"function syncResizeHandlesState\(\): void\s*\{\s*resizeHandles\.setActive\(!state\.isWindowMaximized && state\.nativeDrag\);",
+        r"function syncResizeHandlesState\(\): void\s*\{\s*"
+        r"resizeHandles\.setActive\(!state\.isWindowMaximized && state\.nativeDrag\);",
         src,
     )
     # Called in bootstrap, handleToggleMaximizeWindow, and window resize handler
@@ -587,7 +594,8 @@ def test_main_ts_dynamic_min_width_sync_contract() -> None:
     assert "lastSyncedMinWidth = minW;" in src
     assert "api.setWindowMinSize(minW, DEFAULT_WINDOW_MIN_HEIGHT)" in src
 
-    # Called on mode switch (handleActivateMode) and on renderView branches (onboarding, modes, workspace)
+    # Called on mode switch (handleActivateMode) and on renderView branches
+    # (onboarding, modes, workspace).
     assert len(re.findall(r"\bscheduleWindowMinSizeSync\(\);", src)) >= 4
     # Called after fonts.ready
     assert re.search(

@@ -8,6 +8,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[2]
 SRC_DIR = ROOT / "src"
@@ -133,13 +134,15 @@ class TestModelsManifest(unittest.TestCase):
                 self.assertIsInstance(task_models, list)
                 self.assertGreater(len(task_models), 0, f"Empty task list for {mode}.{task}")
                 for model_id in task_models:
-                    self.assertIn(model_id, model_ids, f"Unknown model {model_id!r} in {mode}.{task}")
+                    self.assertIn(
+                        model_id, model_ids, f"Unknown model {model_id!r} in {mode}.{task}"
+                    )
 
 
 class TestCoreErrors(unittest.TestCase):
     """Verify domain error/warning codes, HTTP statuses, registry, and to_dict contract."""
 
-    EXPECTED_SPECS: dict[str, tuple[int, bool]] = {
+    EXPECTED_SPECS: ClassVar[dict[str, tuple[int, bool]]] = {
         errors.ERR_NO_INTERNET: (503, False),
         errors.ERR_ASSET_UNREACHABLE: (502, False),
         errors.ERR_CHECKSUM_MISMATCH: (502, False),
@@ -303,7 +306,9 @@ class TestCoreConfig(unittest.TestCase):
                 installed_modes=["light", "normal"],
                 active_mode="normal",
                 output_dir=str(Path(tmp) / "out"),
-                ui_preferences=config.UiPreferences(volume=0.75, window_width=1440, window_height=900),
+                ui_preferences=config.UiPreferences(
+                    volume=0.75, window_width=1440, window_height=900
+                ),
             )
             returned_path = manager.save(saved_cfg)
             self.assertEqual(returned_path, config_path)
@@ -330,13 +335,18 @@ class TestCoreConfig(unittest.TestCase):
 
             # Update with UiPreferences instance replaces preferences cleanly.
             updated_prefs = manager.update(
-                ui_preferences=config.UiPreferences(volume=0.2, window_width=1024, window_height=768)
+                ui_preferences=config.UiPreferences(
+                    volume=0.2, window_width=1024, window_height=768
+                )
             )
-            self.assertEqual(updated_prefs.ui_preferences.to_dict(), {
-                "volume": 0.2,
-                "window_width": 1024,
-                "window_height": 768,
-            })
+            self.assertEqual(
+                updated_prefs.ui_preferences.to_dict(),
+                {
+                    "volume": 0.2,
+                    "window_width": 1024,
+                    "window_height": 768,
+                },
+            )
 
             # Unknown field rejected.
             with self.assertRaises(KeyError):

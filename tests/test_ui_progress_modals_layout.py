@@ -1,8 +1,8 @@
 """Contract tests for E02.1 (B01): progress modal width & static parchment padding."""
 
-from pathlib import Path
 import re
 import unittest
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 THEME_CSS = REPO_ROOT / "frontend" / "src" / "styles" / "theme-bg2.css"
@@ -50,12 +50,8 @@ class TestProgressModalsLayout(unittest.TestCase):
 
     def test_base_and_sibling_parchment_rules_remain_isolated(self) -> None:
         base_block = _extract_css_block(self.css, ".bg2-parchment-content")
-        row_block = _extract_css_block(
-            self.css, ".bg2-parchment-row .bg2-parchment-content"
-        )
-        norod_block = _extract_css_block(
-            self.css, ".bg2-parchment-norod .bg2-parchment-content"
-        )
+        row_block = _extract_css_block(self.css, ".bg2-parchment-row .bg2-parchment-content")
+        norod_block = _extract_css_block(self.css, ".bg2-parchment-norod .bg2-parchment-content")
         self.assertIsNotNone(base_block)
         self.assertIn("padding: 22px 48px 22px 24px;", base_block or "")
         self.assertIsNotNone(row_block)

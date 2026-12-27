@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import multiprocessing
 import os
 import shutil
@@ -56,7 +57,7 @@ RMTREE_RETRY_DELAY_SEC = 0.15
 DEFAULT_INITIAL_CHUNK_SIZE = 352800  # 8 s @ 44.1 kHz
 
 DiskFreeFn = Callable[[Path], int]
-EventCallback = Callable[[str, dict[str, Any]], None]
+EventCallback = Callable[[str, dict[str, Any]], Any]
 WorkerTarget = Callable[..., None]
 
 
@@ -90,8 +91,7 @@ class JobRecord:
             payload["output_dir"] = str(self.final_dir)
         if self.output_files:
             payload["tracks"] = [
-                {"stem": stem, "file_path": path}
-                for stem, path in self.output_files.items()
+                {"stem": stem, "file_path": path} for stem, path in self.output_files.items()
             ]
         if self.error is not None:
             payload["error"] = dict(self.error)
@@ -100,10 +100,7 @@ class JobRecord:
 
 def estimate_output_bytes(duration_sec: float, task: TaskType, mode_id: ModeId) -> int:
     """Estimate PCM_24 stereo 44.1 kHz output size in bytes."""
-    if task == "stems":
-        num_stems = 4 if mode_id == "light" else 6
-    else:
-        num_stems = 1
+    num_stems = (4 if mode_id == "light" else 6) if task == "stems" else 1
     dur = max(0.0, float(duration_sec))
     bytes_per_sec = OUTPUT_SAMPLE_RATE * OUTPUT_CHANNELS * BYTES_PER_SAMPLE_PCM24
     return int(dur * num_stems * bytes_per_sec)
@@ -174,7 +171,7 @@ def write_wav_pcm24(
                 sample = 1.0
             elif sample < -1.0:
                 sample = -1.0
-            val = int(round(sample * scale))
+            val = round(sample * scale)
             packed = struct.pack("<i", val)
             raw[pos : pos + 3] = packed[:3]
             pos += 3
@@ -188,10 +185,7 @@ def write_wav_pcm24(
 
 
 def _normalize_to_channels(audio: Any) -> list[list[float]]:
-    if hasattr(audio, "tolist"):
-        data = audio.tolist()
-    else:
-        data = list(audio)
+    data = audio.tolist() if hasattr(audio, "tolist") else list(audio)
     if not data:
         return [[], []]
     first = data[0]
@@ -598,10 +592,8 @@ class JobManager:
                     self._active_job_id = None
                 self._jobs.pop(job_id, None)
                 self._processes.pop(job_id, None)
-            try:
+            with contextlib.suppress(OSError):
                 _rmtree_with_retry(tmp_dir)
-            except OSError:
-                pass
             raise
 
         monitor = threading.Thread(

@@ -1,9 +1,9 @@
 """Contract tests for fixed-width progress percentage readout in progress modals."""
 
-from html.parser import HTMLParser
-from pathlib import Path
 import re
 import unittest
+from html.parser import HTMLParser
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 THEME_CSS = REPO_ROOT / "frontend" / "src" / "styles" / "theme-bg2.css"
@@ -55,18 +55,14 @@ class TestProgressPercentFixedWidth(unittest.TestCase):
         self.assertRegex(block or "", r"width:\s*100%\s*;")
         self.assertRegex(block or "", r"justify-content:\s*center\s*;")
         self.assertRegex(block or "", r"text-align:\s*center\s*;")
-        self.assertRegex(
-            block or "", r"font-variant-numeric:[^;]*\btabular-nums\b[^;]*;"
-        )
+        self.assertRegex(block or "", r"font-variant-numeric:[^;]*\btabular-nums\b[^;]*;")
 
     def test_progress_modals_render_pct_inside_progress_row(self) -> None:
         for filename in ("TaskProgressModal.ts", "DownloadProgressModal.ts"):
             source = (UI_DIR / filename).read_text(encoding="utf-8")
             with self.subTest(modal=filename):
                 match = re.search(r"backdrop\.innerHTML\s*=\s*`([\s\S]*?)`;", source)
-                self.assertIsNotNone(
-                    match, f"Expected backdrop.innerHTML template in {filename}"
-                )
+                self.assertIsNotNone(match, f"Expected backdrop.innerHTML template in {filename}")
                 parser = _ProgressPctNestingParser()
                 parser.feed(match.group(1) if match else "")
                 parser.close()

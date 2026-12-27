@@ -1,10 +1,9 @@
-"""Unit and contract tests for Epic E16 clean uninstall (E16.1–E16.3)."""
+"""Unit and contract tests for Epic E16 clean uninstall (E16.1-E16.3)."""
 
 from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 import threading
 from pathlib import Path
@@ -19,6 +18,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from scripts import build_local, uninstall  # noqa: E402
+
 from alchemix.api import routes_system  # noqa: E402
 from alchemix.api.server import AppState, create_app  # noqa: E402
 from alchemix.core.config import ConfigManager  # noqa: E402
@@ -46,9 +46,7 @@ def _seed_managed_data_dir(data_dir: Path) -> None:
     (data_dir / "models" / "normal" / "model.onnx").write_bytes(b"m" * 256)
     (data_dir / "logs").mkdir(parents=True, exist_ok=True)
     (data_dir / "logs" / "alchemix.log").write_text("log entry\n", encoding="utf-8")
-    (data_dir / "config.json").write_text(
-        json.dumps({"language": "cat"}), encoding="utf-8"
-    )
+    (data_dir / "config.json").write_text(json.dumps({"language": "cat"}), encoding="utf-8")
 
 
 def _make_api_state(tmp_path: Path, *, window: Any = None) -> AppState:
@@ -289,9 +287,7 @@ def test_uninstall_endpoint_requires_valid_session_token(tmp_path: Path) -> None
     resp_missing = client.post("/api/v1/system/uninstall")
     assert resp_missing.status_code == 401
 
-    resp_invalid = client.post(
-        "/api/v1/system/uninstall", headers=_auth_headers("wrong-token")
-    )
+    resp_invalid = client.post("/api/v1/system/uninstall", headers=_auth_headers("wrong-token"))
     assert resp_invalid.status_code == 401
 
 
@@ -354,14 +350,8 @@ def test_select_uninstall_python_rejects_windowsapps_and_venv(
     winapps_stub.parent.mkdir(parents=True, exist_ok=True)
     winapps_stub.write_bytes(b"stub")
 
-    assert (
-        routes_system._is_valid_external_python(winapps_stub, data_dir / ".venv")
-        is None
-    )
-    assert (
-        routes_system._is_valid_external_python(venv_python, data_dir / ".venv")
-        is None
-    )
+    assert routes_system._is_valid_external_python(winapps_stub, data_dir / ".venv") is None
+    assert routes_system._is_valid_external_python(venv_python, data_dir / ".venv") is None
 
     monkeypatch.setattr(sys, "_base_executable", str(winapps_stub), raising=False)
     monkeypatch.setattr(sys, "base_prefix", str(data_dir / ".venv"))
@@ -421,9 +411,7 @@ def test_uninstall_endpoint_happy_path_spawns_temp_copy_and_schedules_destroy(
 
     monkeypatch.setattr(routes_system, "_resolve_repo_root", lambda: fake_repo)
     monkeypatch.setattr(routes_system, "get_data_dir", lambda: data_dir)
-    monkeypatch.setattr(
-        routes_system, "_select_uninstall_python", lambda _dd: str(ext_python)
-    )
+    monkeypatch.setattr(routes_system, "_select_uninstall_python", lambda _dd: str(ext_python))
     monkeypatch.setattr(routes_system.tempfile, "mkstemp", fake_mkstemp)
     monkeypatch.setattr(routes_system.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(threading, "Timer", FakeTimer)
@@ -445,12 +433,8 @@ def test_uninstall_endpoint_happy_path_spawns_temp_copy_and_schedules_destroy(
     assert "--remove-self" in cmd
     assert cmd[cmd.index("--wait-pid") + 1] == str(os.getpid())
     assert cmd[cmd.index("--data-dir") + 1] == str(data_dir)
-    assert cmd[cmd.index("--config-dir") + 1] == str(
-        api_state.config_manager.config_path.parent
-    )
-    assert cmd[cmd.index("--output-dir") + 1] == str(
-        api_state.config_manager.load().output_dir
-    )
+    assert cmd[cmd.index("--config-dir") + 1] == str(api_state.config_manager.config_path.parent)
+    assert cmd[cmd.index("--output-dir") + 1] == str(api_state.config_manager.load().output_dir)
 
     api_state.cancel_all_operations.assert_called_once()
     assert len(timers) == 1
@@ -505,8 +489,6 @@ def test_main_ts_handles_uninstall_confirm_modal_and_escape_back_to_settings() -
 
 
 def test_client_ts_exposes_uninstall_app() -> None:
-    content = (REPO_ROOT / "frontend" / "src" / "api" / "client.ts").read_text(
-        encoding="utf-8"
-    )
+    content = (REPO_ROOT / "frontend" / "src" / "api" / "client.ts").read_text(encoding="utf-8")
     assert "uninstallApp():" in content
     assert '"/api/v1/system/uninstall"' in content

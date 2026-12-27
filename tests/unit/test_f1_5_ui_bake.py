@@ -129,7 +129,9 @@ class TestI18nContracts(unittest.TestCase):
 
     def test_mandatory_language_order_and_default_es(self) -> None:
         self.assertIn('DEFAULT_LANGUAGE: LanguageCode = "es"', self.index_ts)
-        self.assertIn('LANGUAGE_ORDER: readonly LanguageCode[] = ["cat", "es", "en"]', self.index_ts)
+        self.assertIn(
+            'LANGUAGE_ORDER: readonly LanguageCode[] = ["cat", "es", "en"]', self.index_ts
+        )
 
     def test_primary_action_labels_and_url_sha_error_keys(self) -> None:
         self.assertEqual(self.dicts["cat"]["workspace"]["primaryAction"], "✦ FOT-LI")

@@ -1,9 +1,9 @@
 """Contract tests for fixed-width transport timecode readouts in MainWorkspace."""
 
-from html.parser import HTMLParser
-from pathlib import Path
 import re
 import unittest
+from html.parser import HTMLParser
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 THEME_CSS = REPO_ROOT / "frontend" / "src" / "styles" / "theme-bg2.css"
@@ -26,7 +26,7 @@ class _TimecodeMarkupParser(HTMLParser):
         attr_map = dict(attrs)
         classes = set((attr_map.get("class") or "").split())
 
-        if "data-time" in attr_map and attr_map["data-time"]:
+        if attr_map.get("data-time"):
             key = attr_map["data-time"]
             self.timecodes[key] = {
                 "classes": classes,

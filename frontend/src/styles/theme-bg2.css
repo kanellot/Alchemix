@@ -175,7 +175,7 @@ input:focus-visible,
 }
 
 /* ==========================================================================
-   Frameless Window Resize Handles (E15.2 — active only when restored)
+   Frameless Window Resize Handles (active only when restored)
    ========================================================================== */
 .bg2-resize-handles {
   position: fixed;

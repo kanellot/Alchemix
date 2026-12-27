@@ -217,12 +217,10 @@ def compute_effective_mode_policy(
     if effective_backend == "cpu":
         allowed = [m for m in allowed if m == "light"] or ["light"]
         restrictions["normal"] = (
-            "Normal mode requires a dedicated GPU with at least 6 GB VRAM "
-            "(current backend: CPU)."
+            "Normal mode requires a dedicated GPU with at least 6 GB VRAM (current backend: CPU)."
         )
         restrictions["studio"] = (
-            "Studio mode requires a dedicated GPU with at least 8 GB VRAM "
-            "(current backend: CPU)."
+            "Studio mode requires a dedicated GPU with at least 8 GB VRAM (current backend: CPU)."
         )
 
     manifest = _load_manifest_data(manifest_path)
@@ -257,9 +255,7 @@ def compute_effective_mode_policy(
                         fmt = str(model.get("format", "")).lower().lstrip(".")
                         engines = model.get("engines")
                         engine_list = (
-                            [str(e).lower() for e in engines]
-                            if isinstance(engines, list)
-                            else []
+                            [str(e).lower() for e in engines] if isinstance(engines, list) else []
                         )
                         if fmt not in SUPPORTED_PYTORCH_FORMATS or "pytorch" not in engine_list:
                             unsupported_reason = (

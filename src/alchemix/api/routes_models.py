@@ -6,7 +6,7 @@ import logging
 import threading
 import traceback
 import uuid
-from typing import Any, cast
+from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
@@ -32,7 +32,7 @@ class ModeRequest(BaseModel):
 def _validate_mode(raw_mode: str) -> ModeId:
     if raw_mode not in VALID_MODES:
         raise ValueError(f"Unsupported mode {raw_mode!r}; expected one of {VALID_MODES}")
-    return cast(ModeId, raw_mode)
+    return raw_mode
 
 
 def build_models_router(state: AppState) -> APIRouter:

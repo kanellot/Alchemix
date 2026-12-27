@@ -34,8 +34,13 @@ jobs:
       - name: Validate uv.lock
         run: uv lock --check
 
-      - name: Validate versioning and YAML frontmatter
-        run: python .agents/hooks/check_versions.py
+      - name: Validate versioning and YAML frontmatter (when .agents/ is present)
+        run: |
+          if [ -f .agents/hooks/check_versions.py ]; then
+            python .agents/hooks/check_versions.py
+          else
+            echo "Skipping check_versions.py (.agents/ is not tracked in this repository)."
+          fi
 
       - name: Validate prebaked UI assets hash (no GPU/WebGL)
         run: python scripts/bake_ui_assets.py --check
@@ -44,16 +49,16 @@ jobs:
         run: uv sync --extra cpu --dev --frozen
 
       - name: Ruff lint
-        run: uv run ruff check .
+        run: uv run --no-sync ruff check src/ launcher/ scripts/ tests/
 
       - name: Ruff format check
-        run: uv run ruff format --check .
+        run: uv run --no-sync ruff format --check src/ launcher/ scripts/ tests/
 
       - name: Mypy strict typecheck
-        run: uv run mypy src/ launcher/
+        run: uv run --no-sync mypy src/ launcher/
 
       - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+        run: uv run --no-sync pytest tests/ -v
 
       - name: Build frontend bundle
         run: |

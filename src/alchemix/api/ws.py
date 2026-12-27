@@ -6,7 +6,10 @@ import asyncio
 import hmac
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
 
 try:
     from fastapi import WebSocket, WebSocketDisconnect
@@ -97,7 +100,7 @@ class EventHub:
         return message
 
 
-def register_ws_routes(app: Any, state: Any) -> None:
+def register_ws_routes(app: FastAPI, state: Any) -> None:
     """Attach the /ws/events WebSocket endpoint onto a FastAPI app."""
 
     @app.websocket("/ws/events")

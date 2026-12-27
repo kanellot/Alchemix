@@ -316,10 +316,7 @@ class TestRoutesJobsContract(unittest.TestCase):
 
             if isinstance(node, ast.Assign):
                 for target in node.targets:
-                    if (
-                        isinstance(target, ast.Subscript)
-                        and isinstance(target.slice, ast.Constant)
-                    ):
+                    if isinstance(target, ast.Subscript) and isinstance(target.slice, ast.Constant):
                         if target.slice.value == "stem":
                             assigns_stem = True
                         elif target.slice.value == "file_path":
@@ -359,7 +356,7 @@ class TestRoutesJobsContract(unittest.TestCase):
 
                     return _decorator
 
-            class _FakeHTTPException(Exception):
+            class _FakeHTTPError(Exception):
                 def __init__(self, status_code: int, detail: str = "") -> None:
                     super().__init__(detail)
                     self.status_code = status_code
@@ -367,7 +364,7 @@ class TestRoutesJobsContract(unittest.TestCase):
 
             fake_fastapi = types.ModuleType("fastapi")
             fake_fastapi.APIRouter = _FakeAPIRouter  # type: ignore[attr-defined]
-            fake_fastapi.HTTPException = _FakeHTTPException  # type: ignore[attr-defined]
+            fake_fastapi.HTTPException = _FakeHTTPError  # type: ignore[attr-defined]
             modules_patch["fastapi"] = fake_fastapi
 
             if importlib.util.find_spec("pydantic") is None:
@@ -440,9 +437,7 @@ class TestRoutesJobsContract(unittest.TestCase):
                     payload = asyncio.run(get_job_ep("job-1"))
 
                 spy_to_dict.assert_called_once_with(track_rec, include_peaks=True)
-                state.audio_service.register_result_track.assert_called_once_with(
-                    "/tmp/vocals.wav"
-                )
+                state.audio_service.register_result_track.assert_called_once_with("/tmp/vocals.wav")
                 self.assertEqual(len(payload["tracks"]), 1)
                 track = payload["tracks"][0]
                 self.assertEqual(track["stem"], "vocals")

@@ -183,7 +183,9 @@ def test_subprocess_file_handler_attach_redact_and_detach(tmp_path: Path) -> Non
             logger = logging.getLogger(name)
             assert handler in logger.handlers
 
-        logging.getLogger("audio_separator").info("Starting separator Authorization: Bearer tok-sep-1")
+        logging.getLogger("audio_separator").info(
+            "Starting separator Authorization: Bearer tok-sep-1"
+        )
         logging.getLogger("separator").info("Query ?token=tok-sep-2 loaded")
         logging.getLogger("alchemix").info('Header {"X-Session-Token": "tok-sep-3"}')
         handler.flush()
@@ -389,14 +391,16 @@ def test_i18n_diagnostic_logs_keys_present_and_non_empty(lang: str) -> None:
     required_keys = ("label", "help", "toggleOn", "toggleOff", "openFolder")
     for key in required_keys:
         value = section.get(key)
-        assert isinstance(value, str) and value.strip(), f"Missing {lang}: settings.diagnosticLogs.{key}"
+        assert isinstance(value, str) and value.strip(), (
+            f"Missing {lang}: settings.diagnosticLogs.{key}"
+        )
 
 
 def test_settings_modal_contract() -> None:
     source = (FRONTEND_DIR / "ui" / "SettingsModal.ts").read_text(encoding="utf-8")
     assert 'role="switch"' in source
-    assert 'data-toggle-diagnostic-logs' in source
-    assert 'data-open-logs-folder' in source
+    assert "data-toggle-diagnostic-logs" in source
+    assert "data-open-logs-folder" in source
     assert "props.config.enable_diagnostic_logs ?? true" in source
     assert "enable_diagnostic_logs: draftDiagnosticLogs" in source
 
@@ -486,7 +490,8 @@ def test_b01_real_uvicorn_preserves_alchemix_logs_with_log_config_none(tmp_path:
             f"http://127.0.0.1:{port}/api/v1/system/config",
             headers={SESSION_TOKEN_HEADER: state.session_token},
         )
-        with urllib.request.urlopen(req, timeout=5.0) as resp:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(req, timeout=5.0) as resp:
             assert resp.status == 200
 
         logging.getLogger("alchemix.test").info("parent logger alive")
@@ -545,12 +550,16 @@ def test_app_py_passes_log_config_none_to_uvicorn_config() -> None:
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             func = node.func
-            if isinstance(func, ast.Attribute) and func.attr == "Config":
-                if isinstance(func.value, ast.Name) and func.value.id == "uvicorn":
-                    for kw in node.keywords:
-                        if kw.arg == "log_config":
-                            assert isinstance(kw.value, ast.Constant) and kw.value.value is None
-                            found = True
+            if (
+                isinstance(func, ast.Attribute)
+                and func.attr == "Config"
+                and isinstance(func.value, ast.Name)
+                and func.value.id == "uvicorn"
+            ):
+                for kw in node.keywords:
+                    if kw.arg == "log_config":
+                        assert isinstance(kw.value, ast.Constant) and kw.value.value is None
+                        found = True
     assert found, "app.py must call uvicorn.Config(..., log_config=None)"
 
 
@@ -587,7 +596,7 @@ def test_redact_urls_in_text_preserves_surrounding_text() -> None:
         "after 3 retries."
     )
     redacted = _redact_urls_in_text(text)
-    assert "Failed fetching https://example.com/a.ckpt after 3 retries." == redacted
+    assert redacted == "Failed fetching https://example.com/a.ckpt after 3 retries."
     for leaked in ("secret", "sig1", "t1", "f1"):
         assert leaked not in redacted
 
@@ -670,9 +679,11 @@ def test_resilient_downloader_redacts_failing_mirror_url_and_logs_lifecycle(
         disk_free_fn=lambda _p: 10_000_000,
         fetch_fn=_failing_fetch,
     )
-    with caplog.at_level(logging.INFO, logger="alchemix.installer.downloader"):
-        with pytest.raises(AssetUnreachableError):
-            dl_fail.download_mode("light", is_new_mode=True)
+    with (
+        caplog.at_level(logging.INFO, logger="alchemix.installer.downloader"),
+        pytest.raises(AssetUnreachableError),
+    ):
+        dl_fail.download_mode("light", is_new_mode=True)
 
     fail_logs = caplog.text
     assert "Source unreachable" in fail_logs
@@ -729,9 +740,11 @@ def test_resilient_downloader_redacts_failing_mirror_url_and_logs_lifecycle(
         disk_free_fn=lambda _p: 10_000_000,
         fetch_fn=_cancel_fetch,
     )
-    with caplog.at_level(logging.INFO, logger="alchemix.installer.downloader"):
-        with pytest.raises(DownloadCancelledError):
-            dl_cancel.download_mode("light", is_new_mode=True, cancel_event=cancel_event)
+    with (
+        caplog.at_level(logging.INFO, logger="alchemix.installer.downloader"),
+        pytest.raises(DownloadCancelledError),
+    ):
+        dl_cancel.download_mode("light", is_new_mode=True, cancel_event=cancel_event)
 
     cancel_logs = caplog.text
     assert "Download cancelled:" in cancel_logs
@@ -797,7 +810,9 @@ def test_launcher_modules_import_only_stdlib() -> None:
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     top = alias.name.split(".")[0]
-                    assert top in allowed_roots, f"{rel_path} imports non-stdlib module: {alias.name}"
+                    assert top in allowed_roots, (
+                        f"{rel_path} imports non-stdlib module: {alias.name}"
+                    )
             elif isinstance(node, ast.ImportFrom):
                 if node.level > 0:
                     continue
@@ -857,10 +872,10 @@ def test_open_bootstrap_log_if_enabled_zero_io_when_disabled(tmp_path: Path) -> 
 
 
 def test_open_bootstrap_log_if_enabled_missing_or_null_rotates_max_5(tmp_path: Path) -> None:
+    from launcher.bootstrap import LOG_FILE_PREFIX as BOOT_PREFIX
+    from launcher.bootstrap import LOG_FILE_SUFFIX as BOOT_SUFFIX
+    from launcher.bootstrap import MAX_LOG_FILES as BOOT_MAX
     from launcher.bootstrap import (
-        LOG_FILE_PREFIX as BOOT_PREFIX,
-        LOG_FILE_SUFFIX as BOOT_SUFFIX,
-        MAX_LOG_FILES as BOOT_MAX,
         _detach_file_handler,
         open_bootstrap_log_if_enabled,
     )

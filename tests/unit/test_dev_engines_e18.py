@@ -80,9 +80,7 @@ class TestEngineMappingAndParsing(unittest.TestCase):
             dev_cmd = dev_engines.build_sync_command(engine, include_dev=True, uv_exe="uv")
             self.assertEqual(dev_cmd, ["uv", "sync", "--frozen", "--dev", "--extra", engine])
 
-            nodev_cmd = dev_engines.build_sync_command(
-                engine, include_dev=False, uv_exe="/opt/uv"
-            )
+            nodev_cmd = dev_engines.build_sync_command(engine, include_dev=False, uv_exe="/opt/uv")
             self.assertEqual(
                 nodev_cmd,
                 ["/opt/uv", "sync", "--frozen", "--no-default-groups", "--extra", engine],
@@ -251,7 +249,9 @@ class TestCmdRun(unittest.TestCase):
 
             with (
                 mock.patch.object(dev_engines, "REPO_ROOT", fake_root),
-                mock.patch.object(dev_engines.subprocess, "run", return_value=completed) as run_mock,
+                mock.patch.object(
+                    dev_engines.subprocess, "run", return_value=completed
+                ) as run_mock,
             ):
                 rc = dev_engines.cmd_run(args)
 
@@ -292,8 +292,7 @@ class TestReleaseExclusionAndGitignore(unittest.TestCase):
 
     def test_gitignore_ignores_per_engine_venvs(self) -> None:
         lines = [
-            line.strip()
-            for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+            line.strip() for line in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
         ]
         self.assertIn(".venv-*/", lines)
 

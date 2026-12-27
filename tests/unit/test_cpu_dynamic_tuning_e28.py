@@ -9,6 +9,7 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -16,8 +17,8 @@ _SRC_DIR = str(_REPO_ROOT / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
-from alchemix.core import cpu_tuning
-from alchemix.core.cpu_tuning import (
+from alchemix.core import cpu_tuning  # noqa: E402
+from alchemix.core.cpu_tuning import (  # noqa: E402
     CPU_DEMUCS_SHIFTS,
     CPU_MDXC_OVERLAP,
     NORMAL_PRIORITY_CLASS,
@@ -27,15 +28,15 @@ from alchemix.core.cpu_tuning import (
     compute_cpu_tuning_policy,
     detect_cpu_topology,
 )
-from alchemix.engines.base import ModelSpec
-from alchemix.engines.pytorch_backend import PyTorchBackend
+from alchemix.engines.base import ModelSpec  # noqa: E402
+from alchemix.engines.pytorch_backend import PyTorchBackend  # noqa: E402
 
 
 class _FakeSeparator:
     """Stub recording kwargs passed by PyTorchBackend._SoundfileSeparator."""
 
-    init_calls: list[dict[str, object]] = []
-    loaded_filenames: list[str] = []
+    init_calls: ClassVar[list[dict[str, object]]] = []
+    loaded_filenames: ClassVar[list[str]] = []
 
     def __init__(self, **kwargs: object) -> None:
         type(self).init_calls.append(dict(kwargs))

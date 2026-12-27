@@ -1,9 +1,9 @@
 """Contract tests for ErrorModal long-token wrapping inside .bg2-parchment-norod."""
 
-from html.parser import HTMLParser
-from pathlib import Path
 import re
 import unittest
+from html.parser import HTMLParser
+from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 THEME_CSS = REPO_ROOT / "frontend" / "src" / "styles" / "theme-bg2.css"
@@ -57,7 +57,8 @@ class TestErrorModalWrap(unittest.TestCase):
         parser.close()
         self.assertTrue(
             parser.desc_inside_norod,
-            "Expected .bg2-parchment-desc to be nested inside .bg2-parchment-norod in ErrorModal.ts",
+            "Expected .bg2-parchment-desc to be nested inside .bg2-parchment-norod"
+            " in ErrorModal.ts",
         )
 
 

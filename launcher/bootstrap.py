@@ -229,9 +229,7 @@ def find_uv_executable(search_dirs: Sequence[Path] | None = None) -> str:
     for directory in candidates_dirs:
         for name in exe_names:
             candidate = directory / name
-            if candidate.is_file() and (
-                sys.platform == "win32" or os.access(candidate, os.X_OK)
-            ):
+            if candidate.is_file() and (sys.platform == "win32" or os.access(candidate, os.X_OK)):
                 return str(candidate)
 
     which_uv = shutil.which("uv")

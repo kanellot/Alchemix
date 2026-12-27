@@ -1,14 +1,18 @@
 ---
 doc_id: DOC-USER-INDEX
-version: "0.1.2"
+version: "0.1.3"
 status: "draft"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-23"
+last_updated: "2026-12-27"
 ---
 
 # Guía de Usuario — Alchemix (v0.1)
 
 **Alchemix** es una aplicación de escritorio **100 % local y de código abierto** para separar pistas de audio con inteligencia artificial directamente en tu ordenador, sin cuentas, sin tokens y sin subir tus canciones a la nube.
+
+> **Nota de *Alpha Testing* (`v0.1.0-alpha.1`):**
+> * **Instaladores aún sin firma comercial:** En esta prerelease de pruebas, **Windows SmartScreen** o **macOS Gatekeeper** pueden mostrar un aviso de editor no verificado al abrir el instalador. Asegúrate de descargar el archivo únicamente desde los **GitHub Releases oficiales** y verificar su suma SHA-256 con `SHA256SUMS.txt`.
+> * **Licencias:** Alchemix se distribuye bajo licencia **MIT** ([`LICENSE`](../../LICENSE)). El listado completo de licencias de terceros se publica en `THIRD_PARTY_LICENSES.md` *(incluido en el repositorio/release)*.
 
 ---
 
@@ -60,7 +64,7 @@ En **Alchemix v0.1** se utiliza un único motor unificado (**PyTorch** con model
 | :--- | :--- | :---: | :--- |
 | **Windows / Linux** | NVIDIA **GTX 16xx o RTX 20–50** (`>= sm_75`, CUDA `cu130`) | **GPU** | Según VRAM: **Ligero** (`< 6 GB`), **Ligero + Normal** (`6–8 GB`), **los 3 modos** (`≥ 8 GB`; *chunking* automático si `< 12 GB`) |
 | **Windows / Linux** | NVIDIA **GTX 10xx / GTX 9xx** o más antiguas (`< sm_75`) | **CPU** | **Solo Modo Ligero** |
-| **Windows 11** | AMD **RDNA 3/4** (RX 7000 / RX 9000 / Ryzen AI) | **GPU** *(soporte Win11 ROCm en integración; hasta entonces CPU)* | Según VRAM (`< 6` / `6–8` / `≥ 8 GB`) o solo **Ligero** si corre en CPU |
+| **Windows 11** | AMD **RDNA 3/4** (RX 7000 / RX 9000 / Ryzen AI) | **CPU** *(pendiente de integración de wheels oficiales AMD ROCm para Windows 11)* | **Solo Modo Ligero** hasta que esté disponible el soporte ROCm oficial en Win11 |
 | **Windows 10** | AMD RDNA 3/4 | **CPU** | **Solo Modo Ligero** |
 | **Windows** | AMD **RX 6000 o anteriores**, gráficas integradas antiguas, ARM/Snapdragon o sin GPU dedicada | **CPU** | **Solo Modo Ligero** |
 | **Linux** | AMD con **ROCm** soportado y permisos en `/dev/kfd` | **GPU** | Según VRAM (`< 6` / `6–8` / `≥ 8 GB`) |
@@ -171,6 +175,7 @@ Pulsa **`Ajustes`** en la cabecera para cambiar:
   * **Linux:** `~/.local/share/alchemix/`
   * **macOS:** `~/Library/Application Support/Alchemix/`
 * **Idioma de la interfaz:** selector **`CAT | ES | EN`**. El cambio se aplica al instante sin reiniciar y se guarda para futuros arranques.
+* **Logs de diagnóstico:** interruptor **«Logs de diagnóstico»** (activado por defecto en la serie `0.1.x`; puedes desactivarlo en cualquier momento y aplicar el cambio con *Guardar cambios*). Alchemix conserva hasta **5 archivos rotativos** de sesión en texto plano dentro de `<data_dir>/logs/` (ocultando siempre tokens de sesión) y ofrece el botón **«Abrir carpeta de logs»** para localizarlos fácilmente al reportar incidencias.
 * **Desinstalar Alchemix…:** acceso directo al flujo de desinstalación limpia completa (ver sección 11).
 
 ---

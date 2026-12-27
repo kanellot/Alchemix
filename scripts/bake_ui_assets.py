@@ -41,9 +41,7 @@ Alchemix desktop app runs 100% offline without external font requests:
 - `Almendra-Italic.woff2` (Almendra Italic — SIL OFL 1.1)
 """
 
-_ICON_ENTRY_RE = re.compile(
-    r'(?:"([a-zA-Z0-9_-]+)"|([a-zA-Z0-9_-]+))\s*:\s*`(<svg[\s\S]*?</svg>)`'
-)
+_ICON_ENTRY_RE = re.compile(r'(?:"([a-zA-Z0-9_-]+)"|([a-zA-Z0-9_-]+))\s*:\s*`(<svg[\s\S]*?</svg>)`')
 
 
 def compute_ui_graphics_hash(root: Path = UI_GRAPHICS_DIR) -> tuple[str, list[str]]:

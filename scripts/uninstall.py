@@ -9,6 +9,7 @@ and never touching the global Python installation or system PATH.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import ctypes
 import json
 import os
@@ -208,16 +209,9 @@ def _path_size_excluding_protected(path: Path, protected: Path) -> int:
                 entry_path = Path(entry.path)
                 if _is_same_or_inside(entry_path, protected):
                     continue
-                if entry.is_symlink():
-                    try:
+                if entry.is_symlink() or entry.is_file(follow_symlinks=False):
+                    with contextlib.suppress(OSError):
                         total += entry.stat(follow_symlinks=False).st_size
-                    except OSError:
-                        pass
-                elif entry.is_file(follow_symlinks=False):
-                    try:
-                        total += entry.stat(follow_symlinks=False).st_size
-                    except OSError:
-                        pass
                 elif entry.is_dir(follow_symlinks=False):
                     total += _path_size_excluding_protected(entry_path, protected)
     except OSError:
@@ -499,9 +493,9 @@ def wait_for_pid(pid: int, timeout_s: float = DEFAULT_WAIT_TIMEOUT_S) -> bool:
     if sys.platform == "win32":
         from ctypes import wintypes
 
-        SYNCHRONIZE = 0x00100000
-        WAIT_OBJECT_0 = 0x00000000
-        ERROR_INVALID_PARAMETER = 87
+        synchronize = 0x00100000
+        wait_object_0 = 0x00000000
+        error_invalid_parameter = 87
 
         kernel32 = ctypes.windll.kernel32
         kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
@@ -513,17 +507,17 @@ def wait_for_pid(pid: int, timeout_s: float = DEFAULT_WAIT_TIMEOUT_S) -> bool:
         kernel32.GetLastError.argtypes = []
         kernel32.GetLastError.restype = wintypes.DWORD
 
-        handle = kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+        handle = kernel32.OpenProcess(synchronize, False, pid)
         if not handle:
             last_error = kernel32.GetLastError()
-            if last_error == ERROR_INVALID_PARAMETER:
+            if last_error == error_invalid_parameter:
                 return True
             # Fallback polling if handle cannot be opened (e.g. restricted rights)
             return _poll_pid_exit(pid, deadline)
         try:
             wait_ms = max(0, int(timeout_s * 1000))
             status = kernel32.WaitForSingleObject(handle, wait_ms)
-            return status == WAIT_OBJECT_0
+            return status == wait_object_0
         finally:
             kernel32.CloseHandle(handle)
 
@@ -602,7 +596,11 @@ def print_summary(
     dry_run: bool,
 ) -> None:
     """Print a clear human-readable uninstall plan and size breakdown."""
-    header = "Alchemix Uninstall (DRY RUN — no files will be deleted)" if dry_run else "Alchemix Uninstall"
+    header = (
+        "Alchemix Uninstall (DRY RUN — no files will be deleted)"
+        if dry_run
+        else "Alchemix Uninstall"
+    )
     print(header)
     print("=" * len(header))
     print("Managed directories:")

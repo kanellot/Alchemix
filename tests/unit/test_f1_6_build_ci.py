@@ -33,6 +33,8 @@ class TestBuildLocal(unittest.TestCase):
 
         # Must include core production files.
         self.assertIn("pyproject.toml", rel_paths)
+        self.assertIn("LICENSE", rel_paths)
+        self.assertIn("THIRD_PARTY_LICENSES.md", rel_paths)
         self.assertIn("manifests/models_manifest.json", rel_paths)
         self.assertIn("launcher/detect_hardware.py", rel_paths)
         self.assertIn("scripts/build_local.py", rel_paths)
@@ -50,7 +52,9 @@ class TestBuildLocal(unittest.TestCase):
         )
         for rel in rel_paths:
             self.assertNotEqual(rel, "scripts/bake_ui_assets.py")
-            self.assertFalse(rel.startswith("scripts/packaging/"), f"Packaging file included: {rel}")
+            self.assertFalse(
+                rel.startswith("scripts/packaging/"), f"Packaging file included: {rel}"
+            )
             for prefix in forbidden_prefixes:
                 self.assertFalse(rel.startswith(prefix), f"Forbidden path included: {rel}")
 
@@ -73,6 +77,8 @@ class TestBuildLocal(unittest.TestCase):
             with zipfile.ZipFile(archive_path, "r") as zf:
                 names = zf.namelist()
                 self.assertIn("pyproject.toml", names)
+                self.assertIn("LICENSE", names)
+                self.assertIn("THIRD_PARTY_LICENSES.md", names)
                 self.assertNotIn("scripts/bake_ui_assets.py", names)
                 self.assertFalse(any(n.startswith("ui_graphics/") for n in names))
                 self.assertFalse(any(n.startswith("tests/") for n in names))
@@ -125,10 +131,13 @@ class TestWorkflowsAndIntegrationPolish(unittest.TestCase):
 
     def test_ci_workflow_runs_required_gpuless_checks(self) -> None:
         ci_text = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("if [ -f .agents/hooks/check_versions.py ]", ci_text)
         self.assertIn("check_versions.py", ci_text)
         self.assertIn("bake_ui_assets.py --check", ci_text)
         self.assertIn("ruff check", ci_text)
+        self.assertIn("ruff format --check", ci_text)
         self.assertIn("mypy", ci_text)
+        self.assertIn("uv run --no-sync pytest tests/ -v", ci_text)
         self.assertIn("npm --prefix frontend ci", ci_text)
         self.assertIn("npm --prefix frontend run build", ci_text)
         # Must NOT run Playwright/WebGL baking or install playwright/pillow/pyinstaller in CI.
@@ -150,10 +159,16 @@ class TestWorkflowsAndIntegrationPolish(unittest.TestCase):
             self.assertIn(runner, rel_text)
         self.assertIn("uv sync --only-group packaging --frozen", rel_text)
         self.assertIn(
-            "--no-default-groups --only-group packaging --frozen python scripts/build_local.py --format native --uv-binary",
+            "--no-default-groups --only-group packaging --frozen"
+            " python scripts/build_local.py --format native --uv-binary",
             rel_text,
         )
-        for pattern in ("Alchemix-*.exe", "Alchemix-*.AppImage", "Alchemix-*.dmg", "SHA256SUMS.txt"):
+        for pattern in (
+            "Alchemix-*.exe",
+            "Alchemix-*.AppImage",
+            "Alchemix-*.dmg",
+            "SHA256SUMS.txt",
+        ):
             self.assertIn(pattern, rel_text)
         self.assertIn(
             "sha256sum Alchemix-*.exe Alchemix-*.AppImage Alchemix-*.dmg > SHA256SUMS.txt",
@@ -163,6 +178,10 @@ class TestWorkflowsAndIntegrationPolish(unittest.TestCase):
         self.assertIn("(Get-Command uv).Source", rel_text)
         self.assertIn("shell: bash", rel_text)
         self.assertIn("command -v uv", rel_text)
+        self.assertIn("id: release_meta", rel_text)
+        self.assertIn(
+            "prerelease: ${{ steps.release_meta.outputs.prerelease == 'true' }}", rel_text
+        )
         self.assertNotIn("playwright install", rel_text.lower())
 
     def test_packaging_files_and_nsis_safety(self) -> None:
@@ -189,7 +208,9 @@ class TestWorkflowsAndIntegrationPolish(unittest.TestCase):
             mock.patch.object(build_local.platform, "system", return_value="Linux"),
             mock.patch.object(build_local.platform, "machine", return_value="x86_64"),
         ):
-            self.assertEqual(build_local.detect_native_artifact_name(), "Alchemix-x86_64-linux.AppImage")
+            self.assertEqual(
+                build_local.detect_native_artifact_name(), "Alchemix-x86_64-linux.AppImage"
+            )
         with (
             mock.patch.object(build_local.platform, "system", return_value="Darwin"),
             mock.patch.object(build_local.platform, "machine", return_value="arm64"),

@@ -1,4 +1,4 @@
-"""Application configuration, OS path resolution, and atomic persistence (SPEC-TECH §§4.1–4.2)."""
+"""Application configuration, OS path resolution, and atomic persistence (SPEC-TECH §§4.1-4.2)."""
 
 from __future__ import annotations
 

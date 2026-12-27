@@ -18,16 +18,16 @@ _SRC_DIR = str(_REPO_ROOT / "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
-from alchemix.core import cpu_tuning
-from alchemix.core.cpu_tuning import (
+from alchemix.core import cpu_tuning  # noqa: E402
+from alchemix.core.cpu_tuning import (  # noqa: E402
     NORMAL_PRIORITY_CLASS,
     PROCESS_POWER_THROTTLING,
     CpuTuningPolicy,
     detect_physical_cpu_cores,
     disable_windows_power_throttling,
 )
-from alchemix.engines.base import ModelSpec
-from alchemix.engines.pytorch_backend import PyTorchBackend
+from alchemix.engines.base import ModelSpec  # noqa: E402
+from alchemix.engines.pytorch_backend import PyTorchBackend  # noqa: E402
 
 
 def _make_fake_kernel32(
@@ -212,6 +212,7 @@ class TestWiringChecks(unittest.TestCase):
     def test_pytorch_backend_load_model_cpu_sets_num_threads(self) -> None:
         fake_torch = mock.MagicMock()
         fake_torch.__version__ = "2.5.0+cpu"
+        fake_torch.Tensor = type("Tensor", (), {})
         fake_torch.get_num_threads.return_value = 12
         fake_policy = CpuTuningPolicy(
             num_threads=12,
@@ -221,6 +222,19 @@ class TestWiringChecks(unittest.TestCase):
             demucs_shifts=1,
             strategy="hybrid_pcores",
         )
+
+        fake_sep_mod = types.ModuleType("audio_separator.separator")
+
+        class _FakeSeparator:
+            def __init__(self, **kwargs: object) -> None:
+                pass
+
+            def load_model(self, model_filename: str) -> None:
+                pass
+
+        fake_sep_mod.Separator = _FakeSeparator  # type: ignore[attr-defined]
+        fake_audio_sep = types.ModuleType("audio_separator")
+        fake_audio_sep.separator = fake_sep_mod  # type: ignore[attr-defined]
 
         with tempfile.TemporaryDirectory() as tmp:
             ckpt = Path(tmp) / "model.th"
@@ -234,7 +248,14 @@ class TestWiringChecks(unittest.TestCase):
             )
             backend = PyTorchBackend(device="cpu")
             with (
-                mock.patch.dict(sys.modules, {"torch": fake_torch}),
+                mock.patch.dict(
+                    sys.modules,
+                    {
+                        "torch": fake_torch,
+                        "audio_separator": fake_audio_sep,
+                        "audio_separator.separator": fake_sep_mod,
+                    },
+                ),
                 mock.patch(
                     "alchemix.engines.pytorch_backend.compute_cpu_tuning_policy",
                     return_value=fake_policy,

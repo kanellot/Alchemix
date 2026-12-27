@@ -109,6 +109,7 @@ class TestFastApiJsonRouting(unittest.TestCase):
             client = TestClient(create_app(state))
 
             with client.websocket_connect(f"/ws/events?token={state.session_token}") as ws:
+
                 def _publish() -> None:
                     time.sleep(0.05)
                     state.event_hub.publish(

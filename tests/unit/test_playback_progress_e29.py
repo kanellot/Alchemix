@@ -87,7 +87,9 @@ class TestMultiTrackProgressLinearity(unittest.TestCase):
 
     def test_tracks_last_reported_time_and_clamps_current_time_monotonically(self) -> None:
         self.assertRegex(self.src, r"private\s+lastReportedTimeSec\s*=\s*0\s*;")
-        current_time_block = _extract_block(self.src, r"public\s+get\s+currentTime\s*\(\s*\)\s*:\s*number\s*\{")
+        current_time_block = _extract_block(
+            self.src, r"public\s+get\s+currentTime\s*\(\s*\)\s*:\s*number\s*\{"
+        )
         self.assertIn("if (!this.playing)", current_time_block)
         self.assertIn("if (this.pendingSeekSec !== null)", current_time_block)
         self.assertRegex(
@@ -103,7 +105,9 @@ class TestMultiTrackProgressLinearity(unittest.TestCase):
         )
         self.assertIsNotNone(play_sig, "play() must accept preservePendingSeek = false")
 
-        play_block = _extract_block(self.src, r"public\s+async\s+play\s*\([^)]*\)\s*:\s*Promise<void>\s*\{")
+        play_block = _extract_block(
+            self.src, r"public\s+async\s+play\s*\([^)]*\)\s*:\s*Promise<void>\s*\{"
+        )
         preserve_idx = play_block.find("if (preservePendingSeek)")
         resume_idx = play_block.find("await this.ctx.resume()")
         clear_after_resume_idx = play_block.find("this.pendingSeekSec = null;")
@@ -117,7 +121,9 @@ class TestMultiTrackProgressLinearity(unittest.TestCase):
         self.assertIn("this.clearPendingSeek();", play_block[preserve_idx:resume_idx])
 
     def test_syncs_or_resets_last_reported_time_in_all_lifecycle_methods(self) -> None:
-        play_block = _extract_block(self.src, r"public\s+async\s+play\s*\([^)]*\)\s*:\s*Promise<void>\s*\{")
+        play_block = _extract_block(
+            self.src, r"public\s+async\s+play\s*\([^)]*\)\s*:\s*Promise<void>\s*\{"
+        )
         self.assertRegex(play_block, r"this\.lastReportedTimeSec\s*=\s*startOffset\s*;")
 
         ended_block = _extract_block(play_block, r"source\.onended\s*=\s*\(\s*\)\s*=>\s*\{")
@@ -156,18 +162,24 @@ class TestMainWorkspaceProgressLinearity(unittest.TestCase):
         self.assertGreaterEqual(len(re.findall(r"/\s*10000\b", self.src)), 2)
 
     def test_both_waveforms_receive_force_option_from_sync_ui(self) -> None:
-        sync_block = _extract_block(self.src, r"syncUi\s*=\s*\(\s*force\s*=\s*false\s*\)\s*:\s*void\s*=>\s*\{")
+        sync_block = _extract_block(
+            self.src, r"syncUi\s*=\s*\(\s*force\s*=\s*false\s*\)\s*:\s*void\s*=>\s*\{"
+        )
         self.assertIn("origWave.setTime(cur, { force });", sync_block)
         self.assertIn("wv.setTime(cur, { force });", sync_block)
         self.assertIn("resultWaves.forEach", sync_block)
 
     def test_sync_ui_guards_seek_values_monotonically(self) -> None:
-        sync_block = _extract_block(self.src, r"syncUi\s*=\s*\(\s*force\s*=\s*false\s*\)\s*:\s*void\s*=>\s*\{")
+        sync_block = _extract_block(
+            self.src, r"syncUi\s*=\s*\(\s*force\s*=\s*false\s*\)\s*:\s*void\s*=>\s*\{"
+        )
         self.assertRegex(sync_block, r"if\s*\(\s*force\s*\|\|\s*nextVal\s*>\s*lastOrigSeekVal\s*\)")
         self.assertRegex(sync_block, r"if\s*\(\s*force\s*\|\|\s*nextVal\s*>\s*lastResSeekVal\s*\)")
 
     def test_stop_all_and_sync_used_in_all_four_reset_handlers(self) -> None:
-        helper_block = _extract_block(self.src, r"const\s+stopAllAndSync\s*=\s*\(\s*\)\s*:\s*void\s*=>\s*\{")
+        helper_block = _extract_block(
+            self.src, r"const\s+stopAllAndSync\s*=\s*\(\s*\)\s*:\s*void\s*=>\s*\{"
+        )
         stop_idx = helper_block.find("props.coordinator.stopAll();")
         sync_idx = helper_block.find("syncUi(true);")
         self.assertNotEqual(stop_idx, -1)
@@ -175,10 +187,10 @@ class TestMainWorkspaceProgressLinearity(unittest.TestCase):
         self.assertLess(stop_idx, sync_idx)
 
         for selector in (
-            r'\[data-load-file\]',
-            r'\[data-drop-panel\]',
-            r'\[data-primary-action\]',
-            r'\[data-open-folder\]',
+            r"\[data-load-file\]",
+            r"\[data-drop-panel\]",
+            r"\[data-primary-action\]",
+            r"\[data-open-folder\]",
         ):
             idx = self.src.find(selector.replace("\\", ""))
             self.assertNotEqual(idx, -1, f"Selector {selector} not found")

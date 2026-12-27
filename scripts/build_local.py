@@ -29,6 +29,8 @@ INCLUDED_ROOT_FILES: tuple[str, ...] = (
     "pyproject.toml",
     "uv.lock",
     "README.md",
+    "LICENSE",
+    "THIRD_PARTY_LICENSES.md",
 )
 INCLUDED_ROOT_DIRS: tuple[str, ...] = (
     "src",
@@ -87,9 +89,7 @@ def _is_excluded_rel_path(rel_posix: str) -> bool:
         return True
     if len(parts) >= 2 and parts[0] == "scripts" and parts[1] == "packaging":
         return True
-    if "__pycache__" in parts or rel_posix.endswith((".pyc", ".pyo")):
-        return True
-    return False
+    return "__pycache__" in parts or rel_posix.endswith((".pyc", ".pyo"))
 
 
 def collect_release_files(repo_root: Path = REPO_ROOT) -> list[tuple[Path, str]]:

@@ -51,7 +51,7 @@ class AlchemixError(Exception):
         }
 
 
-class AlchemixWarning(AlchemixError):
+class AlchemixWarning(AlchemixError):  # noqa: N818
     """Base class for non-fatal actionable warnings (HTTP 200)."""
 
     http_status: int = 200
@@ -132,6 +132,7 @@ ERROR_REGISTRY: dict[str, type[AlchemixError]] = {
 }
 
 __all__ = [
+    "ERROR_REGISTRY",
     "ERR_ASSET_UNREACHABLE",
     "ERR_AUDIO_UNSUPPORTED_OR_CORRUPT",
     "ERR_CHECKSUM_MISMATCH",
@@ -140,7 +141,6 @@ __all__ = [
     "ERR_MODE_INCOMPLETE",
     "ERR_NO_INTERNET",
     "ERR_NO_MODE_INSTALLED",
-    "ERROR_REGISTRY",
     "WARN_LINUX_KFD_PERMISSIONS",
     "WARN_NVIDIA_DRIVER_OUTDATED",
     "AlchemixError",

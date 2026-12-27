@@ -182,9 +182,7 @@ class ModelsManifest:
             task_map = self.mode_task_mapping[mode_id]
             for task_name in REQUIRED_TASKS:
                 if task_name not in task_map:
-                    raise ValueError(
-                        f"Manifest missing task {task_name!r} under mode {mode_id!r}"
-                    )
+                    raise ValueError(f"Manifest missing task {task_name!r} under mode {mode_id!r}")
                 for model_id in task_map[task_name]:
                     if model_id not in self.models:
                         raise ValueError(
@@ -278,7 +276,7 @@ __all__ = [
     "REQUIRED_TASKS",
     "ModelEntry",
     "ModelRequirements",
-    "ModelsManifest",
     "ModelSource",
+    "ModelsManifest",
     "load_manifest",
 ]

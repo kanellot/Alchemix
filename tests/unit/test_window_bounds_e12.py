@@ -1,4 +1,4 @@
-"""Unit and contract tests for Epic E12: frameless maximize bounds, native drag, and WebGL stone buttons."""
+"""Unit/contract tests for E12: frameless maximize bounds, native drag, WebGL stone buttons."""
 
 from __future__ import annotations
 
@@ -100,7 +100,9 @@ class TestWindowBoundsHelpers(unittest.TestCase):
 
         # When restore_bounds is None -> computes default restored bounds via helper
         with (
-            mock.patch("alchemix.window_bounds.get_monitor_work_area", return_value=(0, 0, 3840, 2000)),
+            mock.patch(
+                "alchemix.window_bounds.get_monitor_work_area", return_value=(0, 0, 3840, 2000)
+            ),
             mock.patch("alchemix.window_bounds.get_window_dpi_scale", return_value=3.0),
             mock.patch(
                 "alchemix.window_bounds.compute_default_restored_bounds",
@@ -160,7 +162,9 @@ class TestWindowBoundsHelpers(unittest.TestCase):
 
         self.assertIsNone(
             get_window_hwnd(
-                types.SimpleNamespace(native=types.SimpleNamespace(Handle=types.SimpleNamespace(ToInt64=_boom)))
+                types.SimpleNamespace(
+                    native=types.SimpleNamespace(Handle=types.SimpleNamespace(ToInt64=_boom))
+                )
             )
         )
         self.assertIsNone(get_window_hwnd(_make_fake_window(0)))
@@ -289,7 +293,9 @@ class TestWindowBoundsApiE12(unittest.TestCase):
             _, client, headers = self._make_state_and_client(
                 Path(tmp), window=window, is_maximized=False, use_native_drag=True
             )
-            with mock.patch("alchemix.api.routes_system.start_native_drag", return_value=True) as mock_drag:
+            with mock.patch(
+                "alchemix.api.routes_system.start_native_drag", return_value=True
+            ) as mock_drag:
                 resp = client.post("/api/v1/system/window/start-drag", headers=headers)
                 self.assertEqual(resp.status_code, 200)
                 self.assertEqual(resp.json(), {"ok": True, "supported": True})
@@ -334,7 +340,9 @@ class TestWindowBoundsApiE12(unittest.TestCase):
 
             with (
                 mock.patch("alchemix.api.routes_system.get_window_hwnd", return_value=55555),
-                mock.patch("alchemix.api.routes_system.get_window_rect", return_value=saved_rect) as mock_rect,
+                mock.patch(
+                    "alchemix.api.routes_system.get_window_rect", return_value=saved_rect
+                ) as mock_rect,
                 mock.patch(
                     "alchemix.api.routes_system.apply_maximized_bounds",
                     return_value=(0, 0, 1920, 1040),
@@ -448,10 +456,7 @@ class TestFrontendContractsE12(unittest.TestCase):
         hidden_indices = [
             idx
             for idx, (sel_list, body) in enumerate(rules)
-            if any(
-                s.strip() == ".bg2-icon-slot[hidden]"
-                for s in sel_list.split(",")
-            )
+            if any(s.strip() == ".bg2-icon-slot[hidden]" for s in sel_list.split(","))
             and re.search(r"(?<![\w-])display\s*:\s*none\b", body)
         ]
         self.assertTrue(hidden_indices, "Missing .bg2-icon-slot[hidden] { display: none; } rule")

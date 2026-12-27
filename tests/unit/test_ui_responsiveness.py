@@ -25,7 +25,7 @@ class TestMainWorkspaceResponsiveness(unittest.TestCase):
         self.assertIn("pauseIcon.hidden = !playing;", self.src)
 
         sync_match = re.search(
-            r"const syncUi\s*=\s*\([^)]*\)\s*:\s*void\s*=>\s*\{(.*?)\n  \};",
+            r"\n  syncUi\s*=\s*\([^)]*\)\s*:\s*void\s*=>\s*\{(.*?)\n  \};",
             self.src,
             re.S,
         )
@@ -64,8 +64,8 @@ class TestMainWorkspaceResponsiveness(unittest.TestCase):
     def test_solo_mute_buttons_wrap_span_and_request_render_on_change(self) -> None:
         self.assertIn('data-solo="', self.src)
         self.assertIn('data-mute="', self.src)
-        self.assertIn("<span>${escapeHtml(t(\"player.solo\"))}</span>", self.src)
-        self.assertIn("<span>${escapeHtml(t(\"player.mute\"))}</span>", self.src)
+        self.assertIn('<span>${escapeHtml(t("player.solo"))}</span>', self.src)
+        self.assertIn('<span>${escapeHtml(t("player.mute"))}</span>', self.src)
         self.assertIn("if (changed) {\n      stoneWebGL.requestRender();", self.src)
 
 
@@ -161,7 +161,9 @@ class TestViewsModalsAndI18nResponsiveness(unittest.TestCase):
         mm_src = (FRONTEND_SRC / "ui" / "ModeManagerView.ts").read_text(encoding="utf-8")
         self.assertIn("export function updateModeSwitchingState(", mm_src)
         self.assertIn('if (btn.disabled || btn.classList.contains("selected")) return;', mm_src)
-        click_section = mm_src.split('main.querySelectorAll<HTMLButtonElement>("[data-activate-mode]")')[1].split("});")[0]
+        click_section = mm_src.split(
+            'main.querySelectorAll<HTMLButtonElement>("[data-activate-mode]")'
+        )[1].split("});")[0]
         self.assertNotIn("summary.is_active", click_section)
 
         main_src = (FRONTEND_SRC / "main.ts").read_text(encoding="utf-8")

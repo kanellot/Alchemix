@@ -140,7 +140,10 @@ def _get_win32_api() -> tuple[Any, Any, Any, Any]:
                 ("dwFlags", wintypes.DWORD),
             ]
 
-        user32 = ctypes.windll.user32  # type: ignore[attr-defined]
+        windll = getattr(ctypes, "windll", None)
+        if windll is None:
+            raise OSError("ctypes.windll is only available on Windows")
+        user32 = windll.user32
         user32.MonitorFromWindow.argtypes = [wintypes.HWND, wintypes.DWORD]
         user32.MonitorFromWindow.restype = wintypes.HANDLE
 
@@ -697,10 +700,11 @@ def _post_nclbuttondown(window: Any, hit_test: int) -> bool:
         if (user32.GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0:
             return False
         pt = point_cls()
-        if user32.GetCursorPos(ctypes.byref(pt)):
-            lparam = ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
-        else:
-            lparam = 0
+        lparam = (
+            ((pt.y & 0xFFFF) << 16) | (pt.x & 0xFFFF)
+            if user32.GetCursorPos(ctypes.byref(pt))
+            else 0
+        )
         user32.ReleaseCapture()
         return bool(user32.PostMessageW(wintypes.HWND(hwnd), WM_NCLBUTTONDOWN, hit_test, lparam))
 

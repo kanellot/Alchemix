@@ -94,16 +94,18 @@ class TestVerifyDeviceAvailable(unittest.TestCase):
                 engine_preference=("pytorch",),
             )
             backend = PyTorchBackend(device="cuda:0")
-            with mock.patch.dict(
-                sys.modules,
-                {
-                    "torch": fake_torch,
-                    "audio_separator": fake_audio_sep_pkg,
-                    "audio_separator.separator": fake_audio_sep_mod,
-                },
+            with (
+                mock.patch.dict(
+                    sys.modules,
+                    {
+                        "torch": fake_torch,
+                        "audio_separator": fake_audio_sep_pkg,
+                        "audio_separator.separator": fake_audio_sep_mod,
+                    },
+                ),
+                self.assertRaises(RuntimeError) as ctx,
             ):
-                with self.assertRaises(RuntimeError) as ctx:
-                    backend.load_model(spec)
+                backend.load_model(spec)
 
         self.assertFalse(separator_constructed)
         self.assertIn("uv sync --extra cuda", str(ctx.exception))
@@ -157,15 +159,14 @@ class TestForwardTqdmProgress(unittest.TestCase):
             events.append((pct, stage))
 
         with mock.patch.dict(sys.modules, {mod_name: fake_mod}):
-            with self.assertRaises(ValueError):
-                with _forward_tqdm_progress(on_progress):
-                    bar = fake_mod.tqdm(total=4, disable=True)
-                    bar.update(1)
-                    bar.update(0)
-                    bar.update(1)
-                    bar.update(2)
-                    bar.close()
-                    raise ValueError("simulated failure")
+            with self.assertRaises(ValueError), _forward_tqdm_progress(on_progress):
+                bar = fake_mod.tqdm(total=4, disable=True)
+                bar.update(1)
+                bar.update(0)
+                bar.update(1)
+                bar.update(2)
+                bar.close()
+                raise ValueError("simulated failure")
             self.assertIs(fake_mod.tqdm, base_tqdm)
 
         pcts = [pct for pct, _stage in events]
@@ -200,10 +201,9 @@ class TestForwardTqdmProgress(unittest.TestCase):
 
         # Also verify restoration when an exception is raised.
         with mock.patch.dict(sys.modules, {mod_name: fake_mod}):
-            with self.assertRaises(RuntimeError):
-                with _forward_tqdm_progress(on_progress):
-                    self.assertIsNot(fake_mod.tqdm, orig_tqdm_mod)
-                    raise RuntimeError("boom")
+            with self.assertRaises(RuntimeError), _forward_tqdm_progress(on_progress):
+                self.assertIsNot(fake_mod.tqdm, orig_tqdm_mod)
+                raise RuntimeError("boom")
             self.assertIs(fake_mod.tqdm, orig_tqdm_mod)
 
         pcts = [pct for pct, _stage in events]

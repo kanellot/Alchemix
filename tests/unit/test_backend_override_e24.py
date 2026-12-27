@@ -16,16 +16,16 @@ for _p in (str(_SRC_DIR), str(_REPO_ROOT)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from alchemix.core.config import ConfigManager
-from alchemix.core.logging_utils import build_session_header
-from alchemix.core.runtime_backend import (
+from alchemix.core.config import ConfigManager  # noqa: E402
+from alchemix.core.logging_utils import build_session_header  # noqa: E402
+from alchemix.core.runtime_backend import (  # noqa: E402
     OVERRIDE_ENV_VAR,
     get_cached_hardware_profile,
     reset_hardware_profile_cache,
     resolve_effective_backend,
 )
-from alchemix.engines.base import ModelSpec
-from alchemix.engines.router import InferenceRouter
+from alchemix.engines.base import ModelSpec  # noqa: E402
+from alchemix.engines.router import InferenceRouter  # noqa: E402
 
 try:
     from fastapi.testclient import TestClient

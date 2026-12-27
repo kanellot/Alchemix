@@ -48,6 +48,8 @@ def _make_stub_modules(
     """Create minimal torch and audio_separator stubs for bare Python unittest runs."""
     torch_mod = types.ModuleType("torch")
     torch_mod.set_num_threads = lambda _n: None  # type: ignore[attr-defined]
+    torch_mod.set_num_interop_threads = lambda _n: None  # type: ignore[attr-defined]
+    torch_mod.get_num_threads = lambda: 1  # type: ignore[attr-defined]
 
     class _FakeCuda:
         @staticmethod
@@ -111,9 +113,7 @@ class TestPyTorchModelResolution(unittest.TestCase):
         self.assertEqual(len(self.manifest_models), 7)
         self.super_download_calls: list[str] = []
         self.super_hash_calls: list[str] = []
-        self.stub_modules = _make_stub_modules(
-            self.super_download_calls, self.super_hash_calls
-        )
+        self.stub_modules = _make_stub_modules(self.super_download_calls, self.super_hash_calls)
 
     def _instantiate_separator(self, spec: ModelSpec) -> object:
         backend = PyTorchBackend(device="cpu")
@@ -189,9 +189,7 @@ class TestPyTorchModelResolution(unittest.TestCase):
                     cwd_decoy.write_text("model: decoy\n", encoding="utf-8")
 
                     section = (
-                        "mdx23c_download_list"
-                        if "mdx23c" in model_id
-                        else "roformer_download_list"
+                        "mdx23c_download_list" if "mdx23c" in model_id else "roformer_download_list"
                     )
                     catalog = {section: {model_id: {filename: catalog_yaml}}}
                     (model_dir / "download_checks.json").write_text(
@@ -201,8 +199,9 @@ class TestPyTorchModelResolution(unittest.TestCase):
                     spec = _make_model_spec(model_id, local_path, entry)
                     sep = self._instantiate_separator(spec)
 
-                    with mock.patch("os.getcwd", return_value=cwd_tmp), mock.patch.dict(
-                        sys.modules, self.stub_modules
+                    with (
+                        mock.patch("os.getcwd", return_value=cwd_tmp),
+                        mock.patch.dict(sys.modules, self.stub_modules),
                     ):
                         result = sep.download_model_files(filename)  # type: ignore[attr-defined]
 
@@ -335,11 +334,7 @@ class TestPyTorchModelResolution(unittest.TestCase):
 
             for bad_yaml in tampered_entries:
                 with self.subTest(bad_yaml=bad_yaml):
-                    catalog = {
-                        "roformer_download_list": {
-                            "Tampered": {model_filename: bad_yaml}
-                        }
-                    }
+                    catalog = {"roformer_download_list": {"Tampered": {model_filename: bad_yaml}}}
                     (model_dir / "download_checks.json").write_text(
                         json.dumps(catalog), encoding="utf-8"
                     )
@@ -352,9 +347,7 @@ class TestPyTorchModelResolution(unittest.TestCase):
             model_dir = Path(tmp)
             model_filename = "mel_band_roformer_vocals_becruily.ckpt"
             (model_dir / model_filename).write_bytes(b"fake")
-            (model_dir / "download_checks.json").write_text(
-                "{invalid json!!!", encoding="utf-8"
-            )
+            (model_dir / "download_checks.json").write_text("{invalid json!!!", encoding="utf-8")
 
             # Without sibling YAML -> returns None without raising.
             with mock.patch.dict(sys.modules, self.stub_modules):

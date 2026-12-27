@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hmac
 import secrets
 import threading
@@ -66,7 +67,9 @@ class AppState:
 
     def __post_init__(self) -> None:
         if self.diagnostic_logger is None:
-            self.diagnostic_logger = DiagnosticLogManager(logs_dir=get_logs_dir(self.models_dir.parent))
+            self.diagnostic_logger = DiagnosticLogManager(
+                logs_dir=get_logs_dir(self.models_dir.parent)
+            )
 
     def get_hardware_profile(self) -> Any:
         if self.hardware_profile is None:
@@ -104,10 +107,8 @@ class AppState:
         if self._job_manager is not None:
             active_id = self._job_manager.active_job_id()
             if active_id is not None:
-                try:
+                with contextlib.suppress(Exception):
                     self._job_manager.cancel(active_id)
-                except Exception:
-                    pass
 
 
 def create_app(state: AppState | None = None) -> Any:

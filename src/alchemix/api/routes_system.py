@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import shutil
 import subprocess
@@ -143,7 +144,9 @@ def _open_folder_in_os(path: Path) -> None:
     target = Path(path)
     target.mkdir(parents=True, exist_ok=True)
     if sys.platform == "win32":
-        os.startfile(str(target))  # type: ignore[attr-defined]
+        startfile = getattr(os, "startfile", None)
+        if startfile is not None:
+            startfile(str(target))
     elif sys.platform == "darwin":
         subprocess.Popen(["open", str(target)])
     else:
@@ -426,10 +429,8 @@ def build_system_router(state: AppState) -> APIRouter:
         state.cancel_all_operations()
 
         def _destroy() -> None:
-            try:
+            with contextlib.suppress(Exception):
                 window.destroy()
-            except Exception:
-                pass
 
         timer = threading.Timer(0.05, _destroy)
         timer.daemon = True
@@ -510,10 +511,8 @@ def build_system_router(state: AppState) -> APIRouter:
         state.cancel_all_operations()
 
         def _destroy() -> None:
-            try:
+            with contextlib.suppress(Exception):
                 window.destroy()
-            except Exception:
-                pass
 
         timer = threading.Timer(0.08, _destroy)
         timer.daemon = True

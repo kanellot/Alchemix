@@ -52,9 +52,9 @@ class TestFindUvExecutable(unittest.TestCase):
                 mock.patch.object(bootstrap.sys, "_MEIPASS", str(empty_dir), create=True),
                 mock.patch.object(bootstrap.shutil, "which", return_value=None),
                 mock.patch.object(bootstrap.sys, "executable", str(empty_dir / "python.exe")),
+                self.assertRaises(FileNotFoundError),
             ):
-                with self.assertRaises(FileNotFoundError):
-                    bootstrap.find_uv_executable(search_dirs=(empty_dir,))
+                bootstrap.find_uv_executable(search_dirs=(empty_dir,))
 
 
 class TestSyncPayloadToDir(unittest.TestCase):
@@ -90,7 +90,9 @@ class TestSyncPayloadToDir(unittest.TestCase):
                 (app_dir / "src" / "alchemix" / "__init__.py").read_text(encoding="utf-8"),
                 "v1",
             )
-            self.assertEqual((app_dir / "pyproject.toml").read_text(encoding="utf-8"), "[project]\n")
+            self.assertEqual(
+                (app_dir / "pyproject.toml").read_text(encoding="utf-8"), "[project]\n"
+            )
             self.assertFalse((app_dir / "models" / "bad.ckpt").exists())
             self.assertEqual(model_file.read_bytes(), b"user-weights")
             self.assertEqual(config_file.read_text(encoding="utf-8"), '{"language":"cat"}')

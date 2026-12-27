@@ -256,12 +256,10 @@ def _evaluate_vram_modes(
 
     if backend == "cpu":
         restrictions["normal"] = (
-            "Normal mode requires a dedicated GPU with at least 6 GB VRAM "
-            "(current backend: CPU)."
+            "Normal mode requires a dedicated GPU with at least 6 GB VRAM (current backend: CPU)."
         )
         restrictions["studio"] = (
-            "Studio mode requires a dedicated GPU with at least 8 GB VRAM "
-            "(current backend: CPU)."
+            "Studio mode requires a dedicated GPU with at least 8 GB VRAM (current backend: CPU)."
         )
         return ("light",), "light", restrictions
 
@@ -433,8 +431,9 @@ def evaluate_hardware_profile(
                             "code": WARN_ROCM_WINDOWS_WHEELS_PENDING,
                             "i18n_key": "errors.warn_rocm_windows_wheels_pending",
                             "message": (
-                                "AMD RDNA 3/4 detected on Windows 11. ROCm Windows wheels "
-                                "are tracked in E26; CPU fallback may apply until available."
+                                "AMD RDNA 3/4 detected on Windows 11. Native Windows ROCm wheels "
+                                "are planned for a future update; CPU fallback may apply until "
+                                "available."
                             ),
                         }
                     )
@@ -548,6 +547,7 @@ def _detect_arch() -> ArchName:
 def _detect_ram_total_gb(os_name: OsName) -> float:
     if os_name == "windows":
         try:
+
             class _MemoryStatusEx(ctypes.Structure):
                 _fields_ = [
                     ("dwLength", ctypes.c_ulong),
@@ -563,9 +563,9 @@ def _detect_ram_total_gb(os_name: OsName) -> float:
 
             stat = _MemoryStatusEx()
             stat.dwLength = ctypes.sizeof(_MemoryStatusEx)
-            kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-            if kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
-                return stat.ullTotalPhys / (1024**3)
+            windll = getattr(ctypes, "windll", None)
+            if windll is not None and windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
+                return float(stat.ullTotalPhys) / (1024**3)
         except Exception as exc:
             logger.warning("Failed to detect Windows RAM total via GlobalMemoryStatusEx: %s", exc)
     elif os_name == "macos":

@@ -1,19 +1,19 @@
 ---
 doc_id: DOC-DEV-INDEX
-version: "0.1.1"
+version: "0.1.2"
 status: "draft"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-18"
+last_updated: "2026-12-27"
 ---
 
 # Documentación Técnica para Desarrolladores — Alchemix (v0.1)
 
-Guía de contribución, arquitectura, entorno local en caliente, precocinado de gráficos UI, compilación y pruebas automatizadas de **Alchemix v0.1.x**.
+Guía de contribución, arquitectura, entorno local en caliente, pipeline de gráficos UI, compilación y pruebas automatizadas de **Alchemix v0.1.x**.
 
 ## Documentos de referencia
 
-* [Referencia Oficial de Diseño UI (v0.1.1)](./ui_design_reference.md) (`DOC-DEV-UI`, `approved`) — Catálogo visual BG2 con los mockups oficiales de las 10 vistas y diálogos de **Alchemix**, reglas normativas de UI y arquitectura del pipeline de precocinado (`ui_graphics/` → `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`).
-* [Especificación Funcional](../../spec/especificacion_funcional.md) (`SPEC-FUNC`, `approved`) — Comportamiento funcional y requisitos UX de v0.1.1.
+* [Referencia Oficial de Diseño UI (v0.1.6)](./ui_design_reference.md) (`DOC-DEV-UI`, `approved`) — Catálogo visual BG2 con los mockups oficiales de las 10 vistas y diálogos de **Alchemix**, reglas normativas de UI y arquitectura del pipeline `vector_svg_and_webgl` (`ui_graphics/` → `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`).
+* [Especificación Funcional](../../spec/especificacion_funcional.md) (`SPEC-FUNC`, `approved`) — Comportamiento funcional y requisitos UX de v0.1.2.
 * [Especificación Técnica](../../spec/especificacion_tecnica.md) (`SPEC-TECH`, `approved`) — Contratos de módulos, API REST/WebSocket, matriz VRAM y CI/CD.
 * [Arquitectura de Software](../../spec/arquitectura_software.md) (`SPEC-ARCH`, `approved`) — Diagramas de capas, política **Zero-Idle** e inventario completo de licencias open source.
 * [Registros de Decisiones de Arquitectura](../../spec/ADRs.md) (`SPEC-ADR`, `approved`) — `ADR-001` a `ADR-011`.
@@ -40,32 +40,42 @@ Alchemix/
 │   ├── dist/                  # Salida de Vite (ignorada en Git; servida por FastAPI)
 │   └── src/
 │       ├── main.ts            # Entrada principal, rutas (workspace / modes / onboarding) y modales
+│       ├── graphics/          # Renderizado runtime: svgRenderer.ts y stoneWebGL.ts (event-driven)
 │       ├── styles/            # fonts.css (@font-face local) y theme-bg2.css
 │       ├── api/               # client.ts (REST + X-Session-Token) y events.ts (WS /ws/events)
 │       ├── audio/             # coordinator.ts (stopAll()), multitrack.ts (GainNodes), waveform.ts
 │       ├── i18n/              # cat.json, es.json (defecto), en.json (orden selector: CAT | ES | EN)
 │       └── ui/                # TopBar, MainWorkspace, OnboardingWizard, ExtractTaskModal,
 │                              # TaskProgressModal, ModeManagerView, SettingsModal,
-│                              # ErrorModal, DownloadProgressModal
+│                              # ErrorModal, DownloadProgressModal, WindowResizeHandles
 ├── launcher/
 │   ├── detect_hardware.py     # Sondeo OS/GPU/VRAM/RAM/drivers 100 % stdlib (sin PyTorch)
-│   └── bootstrap.py           # Provisión Python + .venv aislado con uv sync --extra <backend>
+│   ├── bootstrap.py           # Provisión Python + .venv aislado con uv sync --extra <backend>
+│   └── entrypoint.py          # Lanzador congelado del Thin Bootstrapper (sincroniza payload + uv)
 ├── manifests/
 │   └── models_manifest.json   # Catálogo de modelos v0.1 (MIT, gated: false, requisitos, SHA-256)
 ├── scripts/
 │   ├── bake_ui_assets.py      # Exportación SVG (100 % stdlib, sin Playwright/Chromium/Pillow) + validador --check
 │   ├── build_local.py         # Empaquetado multiplataforma local/CI (< 80 MB) + --install-local
-│   └── dev_engines.py         # Helper manual multi-venv en Windows (stdlib, excluido de CI/release)
+│   ├── dev_engines.py         # Helper manual multi-venv en Windows (stdlib, excluido de CI/release)
+│   ├── packaging/             # Plantillas PyInstaller, NSIS (.exe) y Linux AppRun/.desktop (.AppImage)
+│   └── uninstall.py           # Desinstalación limpia completa 100 % stdlib (incluido en release)
 ├── src/alchemix/
 │   ├── app.py                 # Higiene de arranque, FastAPI en 127.0.0.1:0 y ventana pywebview
-│   ├── core/                  # config.py, jobs.py (spawn + .tmp_*), errors.py (códigos e i18n_key)
+│   ├── app_icon.py            # Icono nativo (Win HICON/AppUserModelID, macOS Dock, pywebview)
+│   ├── window_bounds.py       # Límites frameless, arrastre/resize Win32 y reconciliación sleep/wake
+│   ├── assets/                # Icono oficial del caldero dorado (alchemix.{ico,icns,png})
+│   ├── core/                  # config.py, cpu_tuning.py, logging_utils.py, runtime_backend.py,
+│   │                          # jobs.py (spawn + .tmp_*), errors.py (códigos e i18n_key)
 │   ├── audio_io/              # audio.py (soundfile: validación, picos, WAV PCM_24; NO reproduce)
 │   ├── installer/             # manifest.py, downloader.py (*.part + SHA-256), manager.py (modos atómicos)
 │   ├── engines/               # base.py, router.py y pytorch_backend.py (único backend activo v0.1, .ckpt/.th)
 │   ├── tasks/                 # base.py, acapella.py, instrumental.py, stems.py
 │   └── api/                   # server.py (factory create_app), routes_*.py, ws.py
-├── tests/                     # Suite de pruebas unitarias e integración sin GPU (unittest)
+├── tests/                     # Suite de pruebas unitarias e integración sin GPU (pytest)
 ├── ui_graphics/               # Solo desarrollo (excluido del release): shaders GLSL 3-Pass y SVG generators
+├── LICENSE                    # Licencia MIT del proyecto
+├── THIRD_PARTY_LICENSES.md    # Atribuciones y licencias de terceros (objetivo de inclusión en release)
 ├── pyproject.toml             # Dependencias base, extras mutuamente excluyentes y config ruff/mypy/pytest
 └── uv.lock                    # Lockfile reproducible multiplataforma
 ```
@@ -83,7 +93,7 @@ Alchemix/
 
 ### Instalación
 
-Sustituye `<backend>` por **exactamente uno** de los **5 extras mutuamente excluyentes** definidos en `pyproject.toml`: `cuda` (`cu130`), `rocm` (`rocm6.2` Linux / Win11 `E26`), `xpu`, `macos` (`PyTorch MPS`) o `cpu` (limitado solo a modo `light`).
+Sustituye `<backend>` por **exactamente uno** de los **5 extras mutuamente excluyentes** definidos en `pyproject.toml`: `cuda` (`cu130`), `rocm` (`rocm6.2` Linux; *pendiente de integración de wheels oficiales AMD ROCm para Windows 11*), `xpu`, `macos` (`PyTorch MPS`) o `cpu` (limitado solo a modo `light`).
 
 ```bash
 # 1. Entorno Python + motor de inferencia + dependencias de desarrollo
@@ -104,7 +114,7 @@ Para probar `cuda`, `cpu` (y opcionalmente `xpu` o `rocm`) lado a lado en Window
 | `cuda` (`cu130`) | `.venv` | Entorno principal (incluido por defecto; NVIDIA `>= sm_75`) |
 | `cpu` | `.venv-cpu` | Incluido por defecto (fallback universal, solo modo `light`) |
 | `xpu` | `.venv-xpu` | Opcional (`--include-xpu` / Intel Arc y Core Ultra) |
-| `rocm` | `.venv-rocm` | Opcional (*wheels oficiales AMD Windows 11 seguidos en `E26`*) |
+| `rocm` | `.venv-rocm` | Opcional (*pendiente de integración de wheels oficiales AMD ROCm para Windows 11*) |
 
 > **Nota:** El antiguo entorno `.venv-directml` queda **retirado en v0.1** al consolidarse la arquitectura en un único `PyTorchBackend` (`.ckpt`/`.th`).
 
@@ -239,8 +249,8 @@ uv run python scripts/build_local.py --install-local
 
 ### Qué incluye, qué excluye y qué preserva
 
-* **Incluye:** `pyproject.toml`, `uv.lock`, `README.md`, `src/`, `launcher/`, `manifests/`, `scripts/` y `frontend/dist/`.
-* **Excluye automáticamente:** `ui_graphics/`, `scripts/bake_ui_assets.py`, `tests/`, `.agents/`, `Research/`, `.github/`, `.git/`, `pruebas de diseño UI/`, `dist/` y `__pycache__/*.pyc`.
+* **Incluye:** `pyproject.toml`, `uv.lock`, `README.md`, `src/`, `launcher/`, `manifests/`, `scripts/` y `frontend/dist/` *(objetivo para el release público: incluir también `LICENSE` y `THIRD_PARTY_LICENSES.md` en `INCLUDED_ROOT_FILES`)*.
+* **Excluye automáticamente:** `ui_graphics/`, `scripts/bake_ui_assets.py`, `scripts/dev_engines.py`, `scripts/packaging/`, `tests/`, `.agents/`, `Research/`, `.github/`, `.git/`, `pruebas de diseño UI/`, `dist/` y `__pycache__/*.pyc`.
 * **Puerta de tamaño y hash:** falla si el archivo resultante iguala o supera **80 MiB** (`80 MB` gate) y genera `dist/SHA256SUMS.txt`.
 * **Preservación garantizada en `--install-local`:** nunca sobrescribe ni elimina **`models/`**, **`config.json`** ni **`.venv`** en el directorio de datos gestionado:
   * **Windows:** `%LOCALAPPDATA%\Alchemix`
@@ -254,8 +264,8 @@ uv run python scripts/build_local.py --install-local
 La suite de pruebas está diseñada para ejecutarse **sin GPU** usando mocks de hardware, backends simulados y validación determinista de contratos:
 
 ```bash
-# Ejecutar toda la suite de pruebas (mismo comando que ci.yml)
-python -m unittest discover -s tests -v
+# Ejecutar toda la suite de pruebas (mismo runner que el flujo pytest de CI)
+uv run pytest tests/ -v
 ```
 
 ### Comprobaciones completas de `.github/workflows/ci.yml`
@@ -264,12 +274,13 @@ Antes de abrir un PR o cerrar un hito, asegúrate de que pasan todos los pasos d
 
 ```bash
 uv lock --check
+# Solo en entornos locales con .agents/ presente (en el repo público sin .agents/ lleva guarda condicional)
 python .agents/hooks/check_versions.py
 python scripts/bake_ui_assets.py --check
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy src/ launcher/
-python -m unittest discover -s tests -v
+uv run pytest tests/ -v
 npm --prefix frontend ci
 npm --prefix frontend run build
 ```
@@ -284,5 +295,7 @@ npm --prefix frontend run build
 * **Política Zero-Idle (ADR-010):** la inferencia corre siempre en un subproceso hijo aislado (`spawn`); en estado *idle* el proceso padre mantiene **0 modelos en VRAM/RAM**.
 * **Backend único v0.1 y gating de modos:** `PyTorchBackend` (`audio-separator`) con **`.ckpt` / `.th`** es el único backend/formato activo en v0.1 (`cuda` `cu130`, `rocm`, `xpu`, `macos` MPS, `cpu`). `allowed_modes` y `mode_restrictions` se calculan sobre el backend efectivo (`override > config > detected > fallback`), y `POST /api/v1/models/plan` y `POST /api/v1/models/download` rechazan con HTTP `409` (`ERR_MODE_UNSUPPORTED_BY_BACKEND`) cualquier modo no permitido (en `cpu`, solo `light`).
 * **Modos atómicos e i18n:** los modos viven aislados en `<models_dir>/<mode_id>/` sin compartir archivos entre modos distintos. Todos los textos de usuario se añaden simultáneamente en `frontend/src/i18n/{cat,es,en}.json` manteniendo el orden de selector **`CAT | ES | EN`** y Español (`es`) por defecto.
+* **Ventana *frameless*, icono y reconciliación de límites en Windows (`window_bounds.py`, `app_icon.py`):** la ventana arranca sin borde nativo y maximizada dentro de `rcWork`, con tiradores invisibles de redimensionado (`WindowResizeHandles.ts`) y reconciliación automática ante suspensión/reanudación (`PowerModes.Resume`), desbloqueo de sesión (`SessionUnlock`) y cambios de pantalla/DPI (`DisplaySettingsChanged`) mediante `WindowSystemEventsWatcher` para evitar ventanas cortadas o fuera del monitor activo.
+* **Logs de diagnóstico y desinstalación:** `core/logging_utils.py` mantiene hasta 5 archivos rotativos en `<data_dir>/logs/` con redacción de tokens (`X-Session-Token` / `?token=`), y `scripts/uninstall.py` (100 % stdlib) limpia todos los directorios gestionados protegiendo siempre `output_dir`.
 * **Licencias y modelos:** solo dependencias open source permisivas/OSI (`SIL OFL 1.1` para fuentes) y modelos públicos sin token (`gated: false`).
 * **Versionado y trazabilidad:** cualquier cambio en `spec/`, `docs/` o `Research/` debe mantener cabecera YAML Frontmatter válida y pasar `python .agents/hooks/check_versions.py`. Nunca modifiques `status` a `approved` ni incrementes `MAJOR`/`MINOR` sin aprobación explícita del usuario.

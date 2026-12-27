@@ -183,9 +183,7 @@ class TestAppIconHelpers(unittest.TestCase):
             self.assertEqual(resolved, meipass_icon)
 
     def test_set_windows_app_user_model_id_success_and_guards(self) -> None:
-        shell32 = SimpleNamespace(
-            SetCurrentProcessExplicitAppUserModelID=mock.Mock(return_value=0)
-        )
+        shell32 = SimpleNamespace(SetCurrentProcessExplicitAppUserModelID=mock.Mock(return_value=0))
         fake_windll = SimpleNamespace(shell32=shell32)
 
         with (
@@ -243,7 +241,9 @@ class TestAppIconHelpers(unittest.TestCase):
         )
         with (
             mock.patch.object(sys, "platform", "win32"),
-            mock.patch.object(app_icon.ctypes, "windll", SimpleNamespace(user32=user32), create=True),
+            mock.patch.object(
+                app_icon.ctypes, "windll", SimpleNamespace(user32=user32), create=True
+            ),
             mock.patch.object(app_icon, "_LOADED_ICON_HANDLES", []),
         ):
             self.assertFalse(app_icon.apply_windows_window_icon(-1, ico_path))
@@ -271,7 +271,9 @@ class TestAppIconHelpers(unittest.TestCase):
             {"debug": False},
         )
         self.assertEqual(
-            app_icon.build_webview_start_kwargs("http://127.0.0.1:5173", Path("nope.ico"), start_with_icon),
+            app_icon.build_webview_start_kwargs(
+                "http://127.0.0.1:5173", Path("nope.ico"), start_with_icon
+            ),
             {"debug": True},
         )
         self.assertEqual(

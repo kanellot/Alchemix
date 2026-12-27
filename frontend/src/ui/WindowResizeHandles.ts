@@ -1,5 +1,5 @@
 /**
- * Invisible frameless window resize handles (E15.2).
+ * Invisible frameless window resize handles.
  * Uses a single delegated mousedown listener and toggles visibility in-place
  * without rebuilding DOM or touching WebGL/GPU when idle.
  */

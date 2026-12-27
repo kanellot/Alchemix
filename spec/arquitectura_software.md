@@ -1,46 +1,46 @@
 ---
 doc_id: SPEC-ARCH
-version: "0.1.1"
+version: "0.1.2"
 spec_series: "0.1"
-implements_functional: "0.1.1"
+implements_functional: "0.1.2"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-18"
+last_updated: "2026-12-27"
 ---
 
-# Arquitectura de Software y Stack Tecnológico — Alchemix (v0.1.1)
+# Arquitectura de Software y Stack Tecnológico — Alchemix (v0.1.2)
 
-> **Propósito del documento:** Ofrecer una vista arquitectónica consolidada, visual y de extremo a extremo de **Alchemix v0.1.x**: capas del sistema, responsabilidad única de cada paquete del backend Python (`src/alchemix/`), pipeline build-time de precocinado de gráficos UI (`ui_graphics/` + `scripts/bake_ui_assets.py`), ciclo de vida de memoria **Zero-Idle** en VRAM/RAM e inventario completo del stack tecnológico open source.
+> **Propósito del documento:** Ofrecer una vista arquitectónica consolidada, visual y de extremo a extremo de **Alchemix v0.1.x**: capas del sistema, responsabilidad única de cada paquete del backend Python (`src/alchemix/`), pipeline de gráficos UI (`ui_graphics/` + `scripts/bake_ui_assets.py` en modo `vector_svg_and_webgl`), ciclo de vida de memoria **Zero-Idle** en VRAM/RAM e inventario completo del stack tecnológico open source.
 >
 > **Documentos normativos relacionados:**
-> * [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`)
-> * [especificacion_tecnica.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_tecnica.md) (`SPEC-TECH v0.1.1`)
-> * [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`, ADR-001 a ADR-011)
-> * [FASES_DEL_PROYECTO.md](file:///c:/Users/kanel/Alchemix/spec/FASES_DEL_PROYECTO.md) (`SPEC-PHASES v0.1.1`)
-> * [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.1`)
+> * [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.2`)
+> * [especificacion_tecnica.md](./especificacion_tecnica.md) (`SPEC-TECH v0.1.7`)
+> * [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.2`, ADR-001 a ADR-011)
+> * [FASES_DEL_PROYECTO.md](./FASES_DEL_PROYECTO.md) (`SPEC-PHASES v0.1.2`)
+> * [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`)
 
 ---
 
 ## 1. Visión Arquitectónica General
 
-**Alchemix** se estructura como una **aplicación de escritorio híbrida 100 % local** dividida en cuatro capas desacopladas (más un plano de *build-time* para precocinado de gráficos UI) que separan estrictamente presentación/reproducción, control/servicios y cómputo de IA aislado:
+**Alchemix** se estructura como una **aplicación de escritorio híbrida 100 % local** dividida en cuatro capas desacopladas (más un plano de *build-time* para exportación de iconos SVG y verificación de integridad de gráficos UI) que separan estrictamente presentación/reproducción, control/servicios y cómputo de IA aislado:
 
-1. **Capa de Presentación y Reproducción (Ventana Nativa + Frontend Web Precocinado):** Ventana nativa del sistema operativo (`pywebview` sobre WebView2 / WKWebView / WebKit2GTK) que ejecuta un bundle estático ligero (**Vite + TypeScript**) con el tema visual oficial estilo RPG de finales de los 90 servido desde **assets precocinados en build-time** (`frontend/public/assets/ui/`, **0 WebGL en runtime**, ADR-011), fuentes locales OFL (`Uncial Antiqua` y `Almendra`), el motor de reproducción multipista sincronizado (**Web Audio API** + **`wavesurfer.js` core** con detención automática global `stopAll()` ante cambios de pantalla o acciones) y localización trilingüe (**`CAT | ES | EN`**, Español por defecto).
+1. **Capa de Presentación y Reproducción (Ventana Nativa + Frontend Vectorial / WebGL *Event-Driven*):** Ventana nativa *frameless* del sistema operativo (`pywebview` sobre WebView2 / WKWebView / WebKit2GTK, con `window_bounds.py` y `app_icon.py`) que ejecuta un bundle estático ligero (**Vite + TypeScript**) con el tema visual oficial estilo RPG de finales de los 90 renderizado mediante **SVG vectorial nativo + piedra tallada WebGL 3-Pass *event-driven*** (sin bucle `requestAnimationFrame`, **0 % GPU en reposo**, **0 *tiling*** y fallback automático a CSS, `ADR-011`), 11 iconos SVG exportados en `frontend/public/assets/ui/icons/`, fuentes locales OFL (`Uncial Antiqua` y `Almendra`), el motor de reproducción multipista sincronizado (**Web Audio API** + **`wavesurfer.js` core** con detención automática global `stopAll()` ante cambios de pantalla o acciones) y localización trilingüe (**`CAT | ES | EN`**, Español por defecto).
 2. **Capa de Transporte Local (FastAPI REST + WebSocket):** Servidor local enlazado exclusivamente a `127.0.0.1` en puerto efímero y protegido con token de sesión criptográfico por arranque (`X-Session-Token`).
-3. **Capa de Dominio y Servicios Python (`src/alchemix/`):** Paquetes modulares con responsabilidad única para configuración, gestión de trabajos, catálogo/descarga de modelos por modo atómico, E/S de audio (`soundfile`) y enrutamiento de motores.
+3. **Capa de Dominio y Servicios Python (`src/alchemix/`):** Paquetes modulares con responsabilidad única para configuración, gestión de trabajos, logs de diagnóstico rotativos, tuning de CPU, catálogo/descarga de modelos por modo atómico, E/S de audio (`soundfile`) y enrutamiento de motores.
 4. **Capa de Inferencia Efímera (Subproceso Aislado — Política Zero-Idle VRAM):** Cada ejecución de separación (**Acapella**, **Instrumental** o **Stems**) arranca un subproceso hijo independiente (`multiprocessing` con contexto `spawn`) que carga el modelo desde caché local, procesa el audio en `.tmp_<job_id>/` y termina al concluir o cancelar, devolviendo el **100 % de la VRAM y RAM** al sistema operativo.
 
 ```mermaid
 flowchart LR
-    subgraph BuildTime["0. Build-Time Pipeline (ADR-011)"]
+    subgraph BuildTime["0. Build-Time Pipeline (vector_svg_and_webgl · ADR-011)"]
         direction TB
-        UIGFX["ui_graphics/<br/>Shaders WebGL 3-Pass + SVG + CSS BG2"]
-        BAKE["scripts/bake_ui_assets.py<br/>Precocina 9-slice, piedra, pergaminos, mármol rojo/azul"]
+        UIGFX["ui_graphics/<br/>Shaders WebGL 3-Pass + SVG generators"]
+        BAKE["scripts/bake_ui_assets.py (100 % stdlib)<br/>Exporta 11 iconos SVG + bake_manifest.json (--check < 0.1 s)"]
     end
 
-    subgraph Desktop["1. Ventana Nativa (pywebview)"]
+    subgraph Desktop["1. Ventana Nativa Frameless (pywebview · window_bounds · app_icon)"]
         direction TB
-        UI["Frontend Web<br/>(Vite + TS + i18n CAT/ES/EN + Assets UI precocinados · 0 WebGL)"]
+        UI["Frontend Web (Vite + TS + i18n CAT/ES/EN)<br/>SVG nativo + WebGL 3-Pass event-driven · 0 % GPU en reposo"]
         AUDIO_FE["Motor de Reproducción Web<br/>(Web Audio API + wavesurfer.js core)<br/>Solo / Mute · Pausa Mutua · stopAll() global"]
     end
 
@@ -90,10 +90,10 @@ El backend está organizado por responsabilidad única para mantener un acoplami
 
 | Paquete / Dominio (`src/alchemix/`) | Responsabilidad Única | Componentes Clave y Correspondencia |
 | :--- | :--- | :--- |
-| **`core/`** | Orquestación central de la aplicación, ciclo de vida de trabajos, persistencia de configuración, errores de dominio y claves de traducción del backend. | `config.py` (`ConfigManager` en `platformdirs` con escritura atómica), `jobs.py` (`JobManager`: subproceso `spawn`, `.tmp_<job_id>/`, cancelación en ≤ 2 s, nomenclatura anti-colisión `_1`, `_2`…), limpieza de huérfanos al arrancar y `errors.py` (jerarquía tipada de errores, warnings `WARN_*` y claves `i18n_key` resueltas en `frontend/src/i18n/{cat,es,en}.json`). |
+| **`core/`** | Orquestación central de la aplicación, ciclo de vida de trabajos, persistencia de configuración, tuning de CPU, logs de diagnóstico, resolución del backend efectivo y errores de dominio. | `config.py` (`ConfigManager` en `platformdirs` con escritura atómica), `jobs.py` (`JobManager`: subproceso `spawn`, `.tmp_<job_id>/`, cancelación en ≤ 2 s, nomenclatura anti-colisión `_1`, `_2`…), `cpu_tuning.py` (EcoQoS / afinidad P-core e hilos dinámicos), `logging_utils.py` (logs rotativos, máx. 5 archivos, redacción de tokens), `runtime_backend.py` (backend efectivo `override > config > detected > fallback`), limpieza de huérfanos al arrancar y `errors.py` (jerarquía tipada de errores, warnings `WARN_*` y claves `i18n_key`). |
 | **`audio_io/`** | **Únicamente E/S de archivos de audio en disco** (sin reproducción). | `audio.py` (`AudioService` sobre `soundfile` / `libsndfile` + `numpy` + `scipy`): valida y decodifica archivos de entrada (`WAV`, `FLAC`, `MP3`), extrae metadatos, normaliza a `float32` 44.1 kHz estéreo para inferencia, precalcula el vector compacto de picos `(min, max)` (~2.000–4.000 puntos en JSON) para `wavesurfer.js`, y escribe los resultados finales en formato **`WAV` PCM_24** (ADR-006). |
-| **`installer/`** | Gestión del catálogo de modelos, descargas transaccionales y administración atómica de modos en disco (coordinado con `launcher/`). | `manifest.py` (validación de `manifests/models_manifest.json`), `downloader.py` (descargador resiliente `*.part`, `>= 1.5×` espacio libre, SHA-256 en streaming, `Range` fallback) y `manager.py` (instalación directa `install_mode(mode_id)`, activación, reparación de modos incompletos y borrado atómico por modo). Complementa el sondeo sin dependencias y bootstrapper `uv` de `launcher/` (`detect_hardware.py`, `bootstrap.py`). |
-| **`engines/`** | Abstracción de inferencia y único backend activo de v0.1 (**`PyTorchBackend`** con formato **`.ckpt`/`.th`**). | `base.py` (Protocolo `InferenceBackend`), `router.py` (`InferenceRouter`: selección por backend efectivo `override > config > detected > fallback`) y `pytorch_backend.py` (`cuda` `cu130`, `rocm` Linux / Win11 `E26`, `xpu`, `macos` `PyTorch MPS`, `cpu` solo `light`), apoyado en `python-audio-separator`. *(ONNX/DirectML, OpenVINO y Apple MLX quedan fuera de v0.1 como rutas futuras v0.2+.)* |
+| **`installer/`** | Gestión del catálogo de modelos, descargas transaccionales y administración atómica de modos en disco (coordinado con `launcher/`). | `manifest.py` (validación de `manifests/models_manifest.json`), `downloader.py` (descargador resiliente `*.part`, `>= 1.5×` espacio libre, SHA-256 en streaming, `Range` fallback) y `manager.py` (instalación directa `install_mode(mode_id)`, activación, reparación de modos incompletos y borrado atómico por modo). Complementa el sondeo sin dependencias, bootstrapper `uv` y lanzador congelado de `launcher/` (`detect_hardware.py`, `bootstrap.py`, `entrypoint.py`). |
+| **`engines/`** | Abstracción de inferencia y único backend activo de v0.1 (**`PyTorchBackend`** con formato **`.ckpt`/`.th`**). | `base.py` (Protocolo `InferenceBackend`), `router.py` (`InferenceRouter`: selección por backend efectivo `override > config > detected > fallback`) y `pytorch_backend.py` (`cuda` `cu130`, `rocm` Linux / Win11 pendiente de wheels oficiales, `xpu`, `macos` `PyTorch MPS`, `cpu` solo `light`), apoyado en `python-audio-separator`. *(ONNX/DirectML, OpenVINO y Apple MLX quedan fuera de v0.1 como rutas futuras v0.2+.)* |
 | **`tasks/`** | Pipelines de separación musical por tarea y modo activo. | `base.py` (`SeparationTask`), `acapella.py` (`MDX23C` / `Mel-Band Vocals` / `BS-RoFormer 1297`), `instrumental.py` (incluye **Ensemble secuencial** en Modo Estudio sin duplicar pico de VRAM) y `stems.py` (`HTDemucs v4` 4s / `HTDemucs 6s` / `BS-RoFormer-SW` 6s). |
 | **`api/`** | Exposición HTTP/WebSocket local, seguridad de sesión y servicio del bundle estático. | `server.py` (FastAPI + `uvicorn`, middleware `X-Session-Token`), `routes_system.py`, `routes_models.py`, `routes_audio.py` (streaming HTTP 206 `Range`), `routes_jobs.py`, `ws.py` (`WS /ws/events`) y ciclo de vida junto a `pywebview` (`src/alchemix/app.py`). |
 
@@ -105,7 +105,7 @@ El backend está organizado por responsabilidad única para mantener un acoplami
 
 **Alchemix** aplica una política estricta **Zero-Idle** para la gestión de modelos de IA en GPU (VRAM / memoria unificada) y CPU (RAM):
 
-* **Estado *idle* (reposo):** **0 modelos** permanecen cargados en VRAM ni en RAM. El usuario puede tener la aplicación abierta reproduciendo audio o gestionando archivos con impacto nulo sobre su GPU (y **0 consumo WebGL** gracias a los assets UI precocinados, ADR-011).
+* **Estado *idle* (reposo):** **0 modelos** permanecen cargados en VRAM ni en RAM. El usuario puede tener la aplicación abierta reproduciendo audio o gestionando archivos con impacto nulo sobre su GPU (**0 % GPU en reposo** gracias al renderizado WebGL 3-Pass *event-driven* sin `requestAnimationFrame`, ADR-011).
 * **Carga bajo demanda:** Al iniciar una tarea de separación, `JobManager` lanza un **subproceso hijo aislado** (`spawn`). Solo dentro de ese subproceso se carga el checkpoint correspondiente desde la caché local en disco (operación de pocos segundos desde SSD).
 * **Ensemble secuencial (Modo Estudio — Instrumental):** El subproceso carga primero `BS-RoFormer Viperx 1297`, infiere, ejecuta `unload()` + liberación de caché de GPU, y solo entonces carga `Mel-Band RoFormer Inst`, evitando duplicar el pico de VRAM.
 * **Liberación garantizada al 100 %:** Tanto al completar con éxito como al cancelar (o ante un fallo), el subproceso hijo finaliza (`exit` / `terminate` / `kill`) y el **sistema operativo reclama el 100 % de la VRAM y RAM de forma instantánea**, eliminando cualquier fuga o fragmentación acumulada de PyTorch (CUDA/ROCm/XPU/MPS) al cambiar de tarea o modo.
@@ -177,7 +177,7 @@ Todos los componentes de **Alchemix v0.1** son **100 % Open Source** (licencias 
 | **Frontend Web, Gráficos UI Precocinados y Motor de Audio** | | | |
 | `Vite` | Bundler estático ligero y servidor HMR para desarrollo local | Windows, Linux, macOS | MIT |
 | `TypeScript` | Lenguaje tipado estricto para UI, cliente API/WS, i18n (`cat`/`es`/`en`) y coordinador de audio | Windows, Linux, macOS | Apache-2.0 |
-| `ui_graphics/` + `scripts/bake_ui_assets.py` | Pipeline build-time de precocinado de texturas WebGL 3-Pass / SVG (piedra 9-slice, pergaminos, mármol rojo/azul, iconos) hacia `frontend/public/assets/ui/` (ADR-011) | Build-time (Dev + CI) | Licencia del proyecto (MIT) |
+| `ui_graphics/` + `scripts/bake_ui_assets.py` | Pipeline `vector_svg_and_webgl` (100 % stdlib): exporta 11 iconos SVG y valida hash de `ui_graphics/` frente a `bake_manifest.json` (`< 0.1 s`, 0 GPU/navegador en CI); en runtime, SVG nativo + WebGL 3-Pass *event-driven* (**0 % GPU en reposo**, ADR-011) | Build-time (Dev + CI) | Licencia del proyecto (MIT) |
 | `Uncial Antiqua` & `Almendra` (`.woff2` locales) | Tipografías del tema oficial Alchemix empaquetadas localmente (100 % offline) | Windows, Linux, macOS | SIL OFL 1.1 |
 | `Web Audio API` | Motor nativo de reproducción multipista sincronizada (`AudioContext` + `GainNode` Solo/Mute + pausa mutua + `stopAll()` global) | Estándar Web (WebView2 / WKWebView / WebKit2GTK) | W3C (Estándar abierto) |
 | `wavesurfer.js` (core) | Visualización interactiva de forma de onda sobre picos precalculados (sin plugin comercial `multitrack`) | Estándar Web (WebView del SO) | BSD-3-Clause |
@@ -186,7 +186,7 @@ Todos los componentes de **Alchemix v0.1** son **100 % Open Source** (licencias 
 | `numpy` | Manipulación de buffers PCM `float32`, mezcla a mono para picos y promediado de Ensemble | Windows, Linux, macOS | BSD-3-Clause |
 | `scipy` | Remuestreo polifásico (`resample_poly`) a 44.1 kHz y procesamiento espectral auxiliar (STFT/iSTFT) | Windows, Linux, macOS | BSD-3-Clause |
 | **Motor de Inferencia Único (v0.1)** | | | |
-| `PyTorch` (`cuda` `cu130` / `rocm` / `xpu` / `macos` MPS / `cpu`) | **Único** motor de inferencia activo en v0.1 para las 5 configuraciones de hardware (con gating `409 ERR_MODE_UNSUPPORTED_BY_BACKEND` y `cpu` limitado solo a `light`) | Windows (`cuda`/`rocm` Win11 `E26`/`xpu`/`cpu`), Linux (`cuda`/`rocm6.2`/`xpu`/`cpu`), macOS (`macos` MPS / `cpu`) | BSD-3-Clause |
+| `PyTorch` (`cuda` `cu130` / `rocm` / `xpu` / `macos` MPS / `cpu`) | **Único** motor de inferencia activo en v0.1 para las 5 configuraciones de hardware (con gating `409 ERR_MODE_UNSUPPORTED_BY_BACKEND` y `cpu` limitado solo a `light`) | Windows (`cuda`/`rocm` Win11 pendiente de wheels oficiales/`xpu`/`cpu`), Linux (`cuda`/`rocm6.2`/`xpu`/`cpu`), macOS (`macos` MPS / `cpu`) | BSD-3-Clause |
 | `python-audio-separator` | Biblioteca de integración/orquestación de arquitecturas MDX23C, RoFormer y Demucs (`.ckpt` / `.th`) | Windows, Linux, macOS | MIT |
 | **Modelos de IA v0.1 por Tarea × Modo** | | | |
 | `MDX23C InstVoc HQ` | Acapella (`light`) e Instrumental (`light`, compartido intramodo · ~300 MB · `.ckpt`) | Multiplataforma (`PyTorchBackend`) | MIT |
@@ -201,4 +201,4 @@ Todos los componentes de **Alchemix v0.1** son **100 % Open Source** (licencias 
 | `mypy` | Verificación estática de tipos en Python (`src/alchemix/`, `launcher/`) | Windows, Linux, macOS (Dev + CI) | MIT |
 | `pytest` | Framework de pruebas unitarias, contratos de backends e integración FastAPI sin GPU | Windows, Linux, macOS (Dev + CI) | MIT |
 | `GitHub Actions` | Pipeline CI (`ci.yml`) y Release matriz multiplataforma (`release.yml`, `< 80 MB`) | Runners `windows-latest`, `ubuntu-latest`, `macos-15` | Servicio CI/CD (workflows abiertos en repo) |
-| `scripts/build_local.py` | Script único multiplataforma de build/empaquetado local y de CI (invoca `bake_ui_assets.py` y preserva `.venv` y modelos) | Windows, Linux, macOS | Licencia del proyecto (MIT) |
+| `scripts/build_local.py` + `scripts/packaging/` | Empaquetado multiplataforma de archivo único (`< 80 MiB`: NSIS `.exe`, `.AppImage`, `.dmg`) con `uv` empaquetado e icono oficial del caldero (`src/alchemix/assets/`) | Windows, Linux, macOS | Licencia del proyecto (MIT) |

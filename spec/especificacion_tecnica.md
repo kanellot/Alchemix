@@ -1,16 +1,16 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.6"
+version: "0.1.7"
 spec_series: "0.1"
 implements_functional: "0.1.2"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-23"
+last_updated: "2026-12-27"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.6)
+# Especificación Técnica — Alchemix (v0.1.7)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de precocinado UI, los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`), [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.5`) y los 11 registros de [ADRs.md](file:///c:/Users/kanel/Alchemix/spec/ADRs.md) (`SPEC-ADR v0.1.1`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de gráficos UI (`vector_svg_and_webgl`), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.2`), [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`) y los 11 registros de [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.2`).
 
 ---
 
@@ -25,7 +25,7 @@ last_updated: "2026-12-23"
 3. **Plano de Control y Servicios (`src/alchemix/`):** Servidor local **FastAPI** enlazado exclusivamente a `127.0.0.1` en puerto efímero con autenticación por token de sesión por arranque. Orquesta configuración (`config.json`), catálogo (`models_manifest.json`), descargas transaccionales, decodificación/picos de audio (`soundfile`) y ciclo de vida de trabajos.
 4. **Plano de Cómputo Aislado (Subproceso de Inferencia — Política Zero-Idle):** Cada tarea de separación de audio (**Acapella**, **Instrumental**, **Stems**) se ejecuta en un **subproceso hijo aislado** (`spawn`) que carga el modelo (`.ckpt` / `.th`) bajo demanda desde caché local, invoca el `InferenceRouter` sobre el único backend activo de v0.1 (`PyTorchBackend` vía `audio-separator`: `cuda`, `rocm`, `xpu`, `macos` MPS o `cpu`, ADR-004), escribe en `.tmp_<job_id>/` y garantiza cancelación instantánea con 0 residuos (ADR-008) y liberación del 100 % de VRAM/RAM al terminar (ADR-010).
 
-> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md) (`SPEC-ARCH v0.1.1`).
+> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.2`).
 
 ```mermaid
 flowchart TD
@@ -85,6 +85,7 @@ Alchemix/
 │   ├── dist/                          # Ignorado en Git; bundle estático generado por Vite (servido por FastAPI)
 │   └── src/
 │       ├── main.ts                    # Punto de entrada y gestor de vistas (Wizard / Main / Modos)
+│       ├── graphics/                  # Renderizado runtime: svgRenderer.ts y stoneWebGL.ts (event-driven)
 │       ├── styles/                    # fonts.css (@font-face local) y theme-bg2.css (paleta BG2 y fallback sin WebGL)
 │       ├── api/                       # client.ts (REST + X-Session-Token) y events.ts (WebSocket /ws/events)
 │       ├── audio/                     # coordinator.ts (stopAll()), multitrack.ts (GainNodes), waveform.ts
@@ -95,31 +96,39 @@ Alchemix/
 │       │   └── en.json                # Traducciones en inglés
 │       └── ui/                        # TopBar.ts, MainWorkspace.ts, OnboardingWizard.ts, ExtractTaskModal.ts,
 │                                      # TaskProgressModal.ts, ModeManagerView.ts, SettingsModal.ts,
-│                                      # ErrorModal.ts, DownloadProgressModal.ts
+│                                      # ErrorModal.ts, DownloadProgressModal.ts, WindowResizeHandles.ts
 ├── launcher/
 │   ├── __init__.py
 │   ├── detect_hardware.py             # Sondeo OS/GPU/VRAM/RAM/drivers (100 % stdlib + ctypes, sin PyTorch)
-│   └── bootstrap.py                   # Provisiona Python + .venv vía uv sync --extra <backend> + smoke test
+│   ├── bootstrap.py                   # Provisiona Python + .venv vía uv sync --extra <backend> + smoke test
+│   └── entrypoint.py                  # Lanzador congelado del Thin Bootstrapper (sincroniza payload + uv)
 ├── manifests/
 │   └── models_manifest.json           # Catálogo versionado de modelos v0.1 (URLs, SHA-256, licencias, VRAM)
 ├── scripts/
 │   ├── bake_ui_assets.py              # Pipeline local dev (100 % stdlib, sin Playwright/Chromium/Pillow): exporta 11 iconos SVG + bake_manifest.json (excluido del release)
-│   ├── build_local.py                 # Script único multiplataforma de build/despliegue local y CI (valida hash UI y excluye ui_graphics/ y bake_ui_assets.py)
+│   ├── build_local.py                 # Script único multiplataforma de build/despliegue local y CI (valida hash UI y excluye ui_graphics/, bake_ui_assets.py, dev_engines.py y packaging/)
+│   ├── dev_engines.py                 # Helper manual multi-venv en Windows (stdlib, excluido de CI/release)
+│   ├── packaging/                     # Plantillas PyInstaller, NSIS (.exe), AppRun/desktop (.AppImage)
 │   └── uninstall.py                   # Desinstalación limpia completa 100 % stdlib (incluido en el archive de release por build_local.py)
 ├── spec/
-│   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.1
-│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.1 (este documento)
-│   ├── arquitectura_software.md       # SPEC-ARCH v0.1.1 (arquitectura visual, Zero-Idle y stack completo)
-│   ├── ADRs.md                        # SPEC-ADR v0.1.1 (ADR-001 a ADR-011)
-│   ├── FASES_DEL_PROYECTO.md          # SPEC-PHASES v0.1.1 (Fase 0 doc, Fase 1 impl v0.1, Fase 2 QA/release)
+│   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.2
+│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.7 (este documento)
+│   ├── arquitectura_software.md       # SPEC-ARCH v0.1.2 (arquitectura visual, Zero-Idle y stack completo)
+│   ├── ADRs.md                        # SPEC-ADR v0.1.2 (ADR-001 a ADR-011)
+│   ├── FASES_DEL_PROYECTO.md          # SPEC-PHASES v0.1.2 (Fase 0 doc, Fase 1 impl v0.1, Fase 2 QA Win, Fase 3 alpha)
 │   └── VERSIONS.md                    # Registro central de versiones
 ├── src/
 │   └── alchemix/
 │       ├── __init__.py                # __version__ = "0.1.0"
 │       ├── app.py                     # Lanzador de FastAPI + ventana nativa pywebview (prod y dev)
+│       ├── app_icon.py                # Resolución/aplicación de icono nativo (Win HICON/AppUserModelID, macOS Dock)
+│       ├── window_bounds.py           # Límites frameless exactos, arrastre/resize Win32 y reconciliación sleep/wake
+│       ├── assets/                    # Iconos oficiales del caldero dorado (alchemix.{ico,icns,png})
 │       ├── core/
 │       │   ├── config.py              # ConfigManager (platformdirs + escritura atómica config.json)
+│       │   ├── cpu_tuning.py          # Detección de topología P/E-core, EcoQoS off y política dinámica de hilos
 │       │   ├── logging_utils.py       # Logs de diagnóstico rotativos (máx. 5 sesiones, redacción de tokens, E17)
+│       │   ├── runtime_backend.py     # Resolución del backend efectivo (override > config > detected > fallback)
 │       │   ├── jobs.py                # JobManager (subproceso spawn, .tmp_<job_id>/, cancelación, numeración)
 │       │   └── errors.py              # Jerarquía tipada de errores, warnings WARN_* y claves i18n
 │       ├── audio_io/
@@ -139,7 +148,7 @@ Alchemix/
 │       │   └── stems.py               # Pipeline Stems (HTDemucs 4s / HTDemucs 6s / BS-RoFormer-SW 6s)
 │       └── api/
 │           ├── server.py              # App FastAPI, middleware de token, estáticos y CORS dev
-│           ├── routes_system.py       # /api/v1/system/* (hardware, config, i18n, carpetas)
+│           ├── routes_system.py       # /api/v1/system/* (hardware, config, i18n, carpetas, ventana, logs, uninstall)
 │           ├── routes_models.py       # /api/v1/models/* y /api/v1/modes/* (catálogo, descarga por modo, activar, reparar, borrar modo)
 │           ├── routes_audio.py        # /api/v1/audio/* (carga, metadatos, picos, streaming)
 │           ├── routes_jobs.py         # /api/v1/jobs/* (lanzar tarea, cancelar, estado, resultados)
@@ -148,6 +157,7 @@ Alchemix/
 │   ├── unit/                          # Tests unitarios sin GPU (mocks HW, contratos, manifest, cancelación)
 │   └── integration/                   # Tests API FastAPI + AudioService + JobManager con backend simulado
 ├── ui_graphics/                       # Solo desarrollo (excluido del release): shaders/ (GLSL 3-Pass) y svg_generators/ (ADR-011)
+├── LICENSE                            # Licencia MIT del proyecto
 ├── pyproject.toml                     # Dependencias base, extras mutuamente excluyentes e índices explícitos uv
 └── uv.lock                            # Lockfile reproducible multiplataforma
 ```
@@ -158,7 +168,7 @@ Alchemix/
 * **Dependencias base (`dependencies`):** `fastapi`, `uvicorn[standard]`, `pywebview`, `pydantic>=2.9`, `numpy>=1.26`, `scipy>=1.13`, `soundfile>=0.12`, `audio-separator>=0.24` (MIT — `python-audio-separator`, orquestación de arquitecturas MDX23C/RoFormer/Demucs en `engines/`), `huggingface-hub>=0.27`, `platformdirs>=4.3`, `httpx>=0.27`.
 * **Extras mutuamente excluyentes (`[tool.uv] conflicts`):** exactamente uno por entorno `.venv` (v0.1 **solo `PyTorch`**, 5 configuraciones):
   * `cuda`: `torch`, `torchaudio` (índice explícito `pytorch-cu130`) — NVIDIA Turing+ (`>= sm_75`, GTX 16xx / RTX 20–50) en Windows/Linux.
-  * `rocm`: `torch`, `torchaudio` (índice explícito `pytorch-rocm` / `rocm6.2` en Linux; *wheels oficiales AMD Windows 11 seguidos en `E26`*).
+  * `rocm`: `torch`, `torchaudio` (índice explícito `pytorch-rocm` / `rocm6.2` en Linux; *pendiente de integración de wheels oficiales AMD ROCm para Windows 11*).
   * `xpu`: `torch`, `torchaudio` (índice explícito `pytorch-xpu`) — Intel Arc / Core Ultra en Windows/Linux.
   * `macos`: `torch`, `torchaudio` (condicionados a `sys_platform == 'darwin' and platform_machine == 'arm64'`, aceleración **`PyTorch MPS`** en macOS 14.0+).
   * `cpu`: `torch`, `torchaudio` (índice explícito `pytorch-cpu`) — fallback universal limitado estrictamente a modo **`light`**.
@@ -172,7 +182,7 @@ Alchemix/
 
 ### 2.1. Módulo 1: Gestión de Motores de Inferencia y Ejecución de Tareas
 
-**Responsabilidad:** Ejecutar el **único backend activo de v0.1 (`PyTorchBackend` vía `audio-separator`, ADR-004)** con formato único **`.ckpt` / `.th`**, ejecutar los pipelines de **Acapella**, **Instrumental** y **Stems** en subproceso aislado bajo política **Zero-Idle** (ADR-010, [arquitectura_software.md](file:///c:/Users/kanel/Alchemix/spec/arquitectura_software.md)), garantizar salida `WAV` PCM lineal (ADR-006) y cancelación transaccional con 0 residuos (ADR-008).
+**Responsabilidad:** Ejecutar el **único backend activo de v0.1 (`PyTorchBackend` vía `audio-separator`, ADR-004)** con formato único **`.ckpt` / `.th`**, ejecutar los pipelines de **Acapella**, **Instrumental** y **Stems** en subproceso aislado bajo política **Zero-Idle** (ADR-010, [arquitectura_software.md](./arquitectura_software.md)), garantizar salida `WAV` PCM lineal (ADR-006) y cancelación transaccional con 0 residuos (ADR-008).
 
 #### Interfaz `InferenceBackend` (`src/alchemix/engines/base.py`)
 
@@ -230,7 +240,7 @@ En **v0.1**, todos los equipos enrutan al único motor **`PyTorchBackend`** (`au
 | :--- | :--- | :--- | :---: | :--- |
 | **Windows** | NVIDIA `>= sm_75` (GTX 16xx / RTX 20–50) | `cuda` (`cu130`) | GPU | `light` (`<6 GB`), `light+normal` (`6–8 GB`), `light+normal+studio` (`>=8 GB`, *chunking* `<12 GB`) |
 | **Windows** | NVIDIA `< sm_75` (GTX 10xx Pascal / GTX 9xx Maxwell) | `cpu` | CPU | `light` únicamente |
-| **Windows 11** | AMD RDNA 3/4 (RX 7000/9000, Ryzen AI) | `rocm` *(wheels Win11 en `E26`)* | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Windows 11** | AMD RDNA 3/4 (RX 7000/9000, Ryzen AI) | `rocm` *(pendiente de wheels oficiales Win11)* | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
 | **Windows 10** | AMD RDNA 3/4 | `cpu` | CPU | `light` únicamente |
 | **Windows** | AMD RX 6000 / anteriores, iGPUs antiguas, ARM/Snapdragon, sin GPU | `cpu` | CPU | `light` únicamente |
 | **Windows** | Intel Arc / Core Ultra | `xpu` | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
@@ -310,7 +320,7 @@ class HardwareProfile:
   * **Windows / Linux NVIDIA:** Consulta `nvml.dll` / `/dev/nvidia0` (fallback `nvidia-smi`). Verifica **arquitectura Turing+ (`compute capability >= 7.5`, `sm_75`: GTX 16xx / RTX 20–50)** y driver compatible para **`cuda` (`cu130`)**. Si la GPU es `< sm_75` (Pascal GTX 10xx / Maxwell GTX 9xx) o el driver es incompatible, añade advertencia accionable (`WARN_NVIDIA_DRIVER_OUTDATED` cuando proceda) y degrada a **`cpu` (solo `light`)**.
   * **Windows AMD / Intel:** Enumera **todos** los adaptadores vía DXGI (`dxgi.dll` o `Get-CimInstance Win32_VideoController`), descartando *Microsoft Basic Render Driver* y puntuando para elegir siempre la GPU discreta en portátiles híbridos (Optimus / Switchable Graphics).
     * **Intel Arc / Core Ultra** → `xpu`.
-    * **AMD RDNA 3/4 (RX 7000, RX 9000, Ryzen AI) en Windows 11** → `rocm` (*wheels oficiales AMD Windows 11 seguidos en `E26`*; hasta entonces o si falla el *smoke test* → **`cpu` solo `light`**).
+    * **AMD RDNA 3/4 (RX 7000, RX 9000, Ryzen AI) en Windows 11** → `rocm` (*pendiente de integración de wheels oficiales AMD ROCm para Windows 11*; hasta entonces o si falla el *smoke test* → **`cpu` solo `light`**).
     * **AMD RDNA 3/4 en Windows 10, AMD RX 6000 / anteriores, iGPUs antiguas, ARM/Snapdragon o sin GPU** → **`cpu` (solo `light`)**.
   * **Linux:** Comprueba `/dev/nvidia0` + `nvidia-smi` (`cuda` si `>= sm_75`, si no `cpu` solo `light`); `/dev/kfd` + `lspci -nn` (`1002:`) verificando acceso real `os.access("/dev/kfd", os.R_OK | os.W_OK)` (`rocm` `rocm6.2`). Si falta permiso, añade advertencia `WARN_LINUX_KFD_PERMISSIONS` con comando accionable `sudo usermod -aG render,video $USER` y degrada automáticamente a **`cpu` (solo `light`)**. Para Intel Arc / Core Ultra (`8086:`) usa `xpu`.
   * **macOS:** Comprueba `platform.machine()`, `sysctl -n hw.memsize` y `sw_vers -productVersion`. Si `arm64` y macOS `>= 14.0` → **`macos` (`PyTorch MPS`, MLX futuro)**; si `x86_64` o macOS `< 14.0` → **`cpu` (solo `light`)**.
@@ -477,7 +487,7 @@ class HardwareProfile:
 
 ## 3. Matriz Completa de Modos, Modelos y Límites Exactos de VRAM / Memoria Unificada
 
-Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.1`). Todos los modelos de v0.1 son **100 % licencia MIT** y **sin tokens (`gated: false`)**.
+Referencia normativa: **ADR-005** (`SPEC-ADR v0.1.2`). Todos los modelos de v0.1 son **100 % licencia MIT** y **sin tokens (`gated: false`)**.
 
 ### 3.1. Catálogo Cerrado por Tarea × Modo (v0.1)
 
@@ -518,7 +528,7 @@ Evaluadas siempre contra el **backend efectivo** (`override > config > detected 
    * VRAM `6.0 – 7.9 GB` (`cuda` `>= sm_75`, `rocm`, `xpu`): `light` + `normal` (`normal` recomendado); `studio` bloqueado.
    * VRAM `8.0 – 11.9 GB` (`cuda` `>= sm_75`, `rocm`, `xpu`): todos habilitados (`normal` recomendado; `studio` con nota de *chunking* automático).
    * VRAM `≥ 12.0 GB` (`cuda` `>= sm_75`, `rocm`, `xpu`): todos habilitados (`studio` recomendado).
-   * **AMD RDNA 3/4 en Windows 11 (`rocm`):** *wheels oficiales seguidos en `E26`*; hasta entonces o si falla el *smoke test* → `cpu` (solo `light`).
+   * **AMD RDNA 3/4 en Windows 11 (`rocm`):** *pendiente de integración de wheels oficiales AMD ROCm para Windows 11*; hasta entonces o si falla el *smoke test* → `cpu` (solo `light`).
    * **Linux AMD sin acceso a `/dev/kfd`:** degrada a `cpu` → solo `light` habilitado + comando `sudo usermod -aG render,video $USER`.
 2. **macOS:**
    * **Apple Silicon (`arm64`, macOS ≥ 14, backend `macos` / `PyTorch MPS`):** `< 16 GB` → solo `light`; `16 – < 24 GB` → `light` + `normal` (`normal` rec.); `>= 24 GB` → todos (`studio` con *chunking* en 24 GB; `studio` rec. en `≥ 32 GB`).
@@ -933,7 +943,7 @@ ALCHEMIX_DEV_URL=http://127.0.0.1:5173 uv run python -m alchemix.app
 
 ### 6.4. Pipeline de Gráficos UI (`vector_svg_and_webgl`) y Script de Build Local (`scripts/bake_ui_assets.py` y `scripts/build_local.py`)
 
-El pipeline de gráficos UI sigue un flujo determinista en dos tiempos (ver arquitectura detallada de carpetas en [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) y `ADR-011`):
+El pipeline de gráficos UI sigue un flujo determinista en dos tiempos (ver arquitectura detallada de carpetas en [ui_design_reference.md](../docs/developers/ui_design_reference.md) y `ADR-011`):
 
 1. **Exportación local de iconos SVG (`scripts/bake_ui_assets.py`, 100 % Python stdlib):**
    * Solo es necesario ejecutarlo cuando se modifica algún shader o generador dentro de `ui_graphics/` (no requiere Playwright, Chromium ni Pillow).
@@ -984,9 +994,9 @@ uv run --only-group packaging python scripts/build_local.py --format native --uv
    * `ruff check .` y `ruff format --check .` (linting y formato).
    * `mypy src/ launcher/` (tipado estático estricto).
    * `uv lock --check` (verifica que el lockfile multi-backend no tiene conflictos).
-   * `python .agents/hooks/check_versions.py` (verifica trazabilidad y frontmatter YAML).
+   * `check_versions.py` **con guarda condicional** (se ejecuta solo cuando existe `.agents/hooks/check_versions.py` en entorno local/privado, evitando fallos en el repositorio público sin `.agents/`).
    * `python scripts/bake_ui_assets.py --check` (validación rápida en Python `< 0.1 s` del hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, **sin ejecutar WebGL ni requerir GPU o navegador headless**).
-   * `pytest tests/` (tests unitarios de `detect_hardware.py`, `InferenceRouter`, validación de esquema `models_manifest.json`, cancelación transaccional `.tmp_*`/`*.part`, `AudioService` y API FastAPI).
+   * `uv run pytest tests/ -v` (suite completa de tests unitarios e integración sin GPU: `detect_hardware.py`, `InferenceRouter`, `models_manifest.json`, cancelación transaccional `.tmp_*`/`*.part`, `AudioService`, `window_bounds.py`, `cpu_tuning.py`, logs y API FastAPI).
    * `npm --prefix frontend ci && npm --prefix frontend run build` (verifica compilación TypeScript y bundle Vite).
 
 2. **`release.yml` (al publicar un tag `v*.*.*`):**
@@ -1019,4 +1029,4 @@ Ningún componente de v0.1 utiliza licencias comerciales, GPL copyleft fuerte ni
 | **PyTorch / `torchaudio`** | Único motor de inferencia activo en v0.1 (`cuda` `cu130` / `rocm` / `xpu` / `macos` MPS / `cpu`) | BSD-3-Clause |
 | **Modelos v0.1** (`MDX23C`, `HTDemucs`, `Mel-Band`, `BS-RoFormer`) | Pesos de separación en formato único `.ckpt` / `.th` (sin tokens) | MIT |
 
-> **Nota sobre rutas futuras opcionales (fuera de v0.1):** `CUDA cu126` (Maxwell/Pascal `< sm_75`), `ONNX Runtime` / `DirectML`, `OpenVINO` y `Apple MLX` nativo no se empaquetan ni instalan en v0.1 y quedan documentados como posibles optimizaciones opcionales en v0.2+.
+> **Nota sobre rutas futuras opcionales (fuera de v0.1) y licencias de terceros:** `CUDA cu126` (Maxwell/Pascal `< sm_75`), `ONNX Runtime` / `DirectML`, `OpenVINO` y `Apple MLX` nativo no se empaquetan ni instalan en v0.1 y quedan documentados como posibles optimizaciones opcionales en v0.2+. La licencia del proyecto se distribuye en **`LICENSE`** (MIT) y el inventario consolidado de licencias de terceros en **`THIRD_PARTY_LICENSES.md`** (objetivo de inclusión junto a `LICENSE` en el artefacto de release generado por `scripts/build_local.py`).

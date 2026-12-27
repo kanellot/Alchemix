@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,9 +31,11 @@ HAS_TESTCLIENT = (
 class _DummyTimer:
     """Deterministic replacement for threading.Timer in unit tests."""
 
-    created: list[_DummyTimer] = []
+    created: ClassVar[list[_DummyTimer]] = []
 
-    def __init__(self, interval: float, function: Any, args: Any = None, kwargs: Any = None) -> None:
+    def __init__(
+        self, interval: float, function: Any, args: Any = None, kwargs: Any = None
+    ) -> None:
         self.interval = interval
         self.function = function
         self.args = args or ()
@@ -53,7 +55,9 @@ class _DummyTimer:
 class TestWindowControlsApi(unittest.TestCase):
     """Verify /api/v1/system/window/* endpoints, auth, graceful degradation, and actions."""
 
-    def _make_state_and_client(self, tmp_path: Path, window: Any = None, is_maximized: bool = False):
+    def _make_state_and_client(
+        self, tmp_path: Path, window: Any = None, is_maximized: bool = False
+    ):
         from fastapi.testclient import TestClient
 
         state = AppState(
@@ -88,7 +92,9 @@ class TestWindowControlsApi(unittest.TestCase):
 
     def test_graceful_degradation_when_window_is_none(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            _, client, headers = self._make_state_and_client(Path(tmp), window=None, is_maximized=True)
+            _, client, headers = self._make_state_and_client(
+                Path(tmp), window=None, is_maximized=True
+            )
 
             self.assertEqual(
                 client.get("/api/v1/system/window/state", headers=headers).json(),
@@ -234,14 +240,17 @@ class TestWindowControlsAndScrollbarContracts(unittest.TestCase):
         # Exports updateTopBarMaximizeButton
         self.assertIn("export function updateTopBarMaximizeButton(", topbar_ts)
 
-        # Drag region is a separate element from interactive controls and omits pywebview-drag-region when nativeDrag
+        # Drag region is a separate element from interactive controls and omits
+        # pywebview-drag-region when nativeDrag is enabled.
         self.assertIn(
             'class="bg2-topbar-drag${props.nativeDrag ? "" : " pywebview-drag-region"}"',
             topbar_ts,
         )
 
         # Window controls are rendered outside navHtml (visible on all routes)
-        nav_match = re.search(r"const navHtml\s*=\s*props\.showNavButtons\s*\?.*?:\s*\"\";", topbar_ts, re.S)
+        nav_match = re.search(
+            r"const navHtml\s*=\s*props\.showNavButtons\s*\?.*?:\s*\"\";", topbar_ts, re.S
+        )
         self.assertIsNotNone(nav_match)
         self.assertNotIn("bg2-window-controls", nav_match.group(0))
         self.assertIn("bg2-window-controls", topbar_ts)
@@ -292,7 +301,9 @@ class TestWindowControlsAndScrollbarContracts(unittest.TestCase):
             self.assertIsInstance(controls, dict, f"Missing common.windowControls in {lang}.json")
             for key in required_keys:
                 val = controls.get(key)
-                self.assertIsInstance(val, str, f"Missing common.windowControls.{key} in {lang}.json")
+                self.assertIsInstance(
+                    val, str, f"Missing common.windowControls.{key} in {lang}.json"
+                )
                 self.assertTrue(val.strip(), f"Empty common.windowControls.{key} in {lang}.json")
 
     def test_theme_css_global_scrollbar_and_win_btn_active_padding(self) -> None:

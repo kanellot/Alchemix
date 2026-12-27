@@ -17,6 +17,21 @@ for entry in (str(ROOT), str(SRC_DIR)):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+from launcher.bootstrap import (  # noqa: E402
+    LOCK_HASH_FILENAME,
+    bootstrap_environment,
+    compute_file_sha256,
+    fallback_backend,
+    get_venv_python,
+)
+from launcher.detect_hardware import (  # noqa: E402
+    LINUX_KFD_FIX_CMD,
+    WARN_LINUX_KFD_PERMISSIONS,
+    WARN_NVIDIA_DRIVER_OUTDATED,
+    GPUAdapter,
+    evaluate_hardware_profile,
+)
+
 from alchemix.core.config import ConfigManager  # noqa: E402
 from alchemix.core.errors import (  # noqa: E402
     ERR_ASSET_UNREACHABLE,
@@ -41,20 +56,6 @@ from alchemix.installer.manifest import (  # noqa: E402
     ModelsManifest,
     ModelSource,
     load_manifest,
-)
-from launcher.bootstrap import (  # noqa: E402
-    LOCK_HASH_FILENAME,
-    bootstrap_environment,
-    compute_file_sha256,
-    fallback_backend,
-    get_venv_python,
-)
-from launcher.detect_hardware import (  # noqa: E402
-    LINUX_KFD_FIX_CMD,
-    WARN_LINUX_KFD_PERMISSIONS,
-    WARN_NVIDIA_DRIVER_OUTDATED,
-    GPUAdapter,
-    evaluate_hardware_profile,
 )
 
 
@@ -395,7 +396,9 @@ class TestBootstrap(unittest.TestCase):
                 ["uv", "sync", "--frozen", "--no-default-groups", "--extra", "cuda"],
             )
             hash_file = data_dir / ".venv" / LOCK_HASH_FILENAME
-            self.assertEqual(hash_file.read_text(encoding="utf-8").strip(), compute_file_sha256(lock_path))
+            self.assertEqual(
+                hash_file.read_text(encoding="utf-8").strip(), compute_file_sha256(lock_path)
+            )
 
             # Second run with identical uv.lock skips uv sync.
             commands.clear()
@@ -427,7 +430,9 @@ class TestBootstrap(unittest.TestCase):
                 commands,
                 [["uv", "sync", "--frozen", "--no-default-groups", "--extra", "cuda"]],
             )
-            self.assertEqual(hash_file.read_text(encoding="utf-8").strip(), compute_file_sha256(lock_path))
+            self.assertEqual(
+                hash_file.read_text(encoding="utf-8").strip(), compute_file_sha256(lock_path)
+            )
 
     def test_smoke_test_failure_degrades_safely(self) -> None:
         for os_name in ("windows", "linux", "macos"):
@@ -592,12 +597,8 @@ class TestResilientDownloader(unittest.TestCase):
             self.assertTrue((models_dir / "light" / "m_shared" / "shared.ckpt").is_file())
             self.assertTrue((models_dir / "light" / "m_light_stems" / "light_stems.ckpt").is_file())
             self.assertEqual(list(models_dir.rglob("*.part")), [])
-            self.assertEqual(
-                attempts[0], ("m_shared", "https://mirror1.invalid/shared.ckpt")
-            )
-            self.assertEqual(
-                attempts[1], ("m_shared", "https://mirror2.invalid/shared.ckpt")
-            )
+            self.assertEqual(attempts[0], ("m_shared", "https://mirror1.invalid/shared.ckpt"))
+            self.assertEqual(attempts[1], ("m_shared", "https://mirror2.invalid/shared.ckpt"))
             self.assertEqual(progress_events[-1]["stage"], "completed")
 
     def test_checksum_mismatch_unreachable_and_no_internet_errors(self) -> None:
@@ -718,7 +719,11 @@ class TestModeManager(unittest.TestCase):
             disk_free_fn=lambda _: 10**9,
             fetch_fn=fetch_fn,
         )
-        return ModeManager(cfg_mgr, self.manifest, models_dir, downloader=downloader), cfg_mgr, fetched
+        return (
+            ModeManager(cfg_mgr, self.manifest, models_dir, downloader=downloader),
+            cfg_mgr,
+            fetched,
+        )
 
     def test_summary_install_activate_repair_and_delete(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

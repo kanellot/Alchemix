@@ -1,22 +1,22 @@
 ---
 doc_id: SPEC-ADR
-version: "0.1.1"
+version: "0.1.2"
 spec_series: "0.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-18"
+last_updated: "2026-12-27"
 ---
 
-# Registros de Decisión Arquitectónica (ADRs) — Alchemix (v0.1.1)
+# Registros de Decisión Arquitectónica (ADRs) — Alchemix (v0.1.2)
 
 > **Propósito del documento:** Registrar de forma estructurada y auditable el *porqué* de las 11 decisiones arquitectónicas fundamentales de **Alchemix v0.1**, contrastando las alternativas evaluadas y sus consecuencias técnicas, legales y operativas como evidencia de ingeniería de software.
 >
 > **Fuentes de verdad de referencia:**
-> * [especificacion_funcional.md](file:///c:/Users/kanel/Alchemix/spec/especificacion_funcional.md) (`SPEC-FUNC v0.1.1`)
-> * [models.md](file:///c:/Users/kanel/Alchemix/Research/models.md) (`RES-MODELS v0.1.0`)
-> * [inference_engines.md](file:///c:/Users/kanel/Alchemix/Research/inference_engines.md) (`RES-ENGINES v0.1.0`)
-> * [audio_engine.md](file:///c:/Users/kanel/Alchemix/Research/audio_engine.md) (`RES-AUDIO v0.1.0`)
-> * [deploy_install.md](file:///c:/Users/kanel/Alchemix/Research/deploy_install.md) (`RES-DEPLOY v0.1.0`)
+> * [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.2`)
+> * [models.md](../Research/models.md) (`RES-MODELS v0.1.0`)
+> * [inference_engines.md](../Research/inference_engines.md) (`RES-ENGINES v0.1.0`)
+> * [audio_engine.md](../Research/audio_engine.md) (`RES-AUDIO v0.1.0`)
+> * [deploy_install.md](../Research/deploy_install.md) (`RES-DEPLOY v0.1.0`)
 
 ---
 
@@ -24,17 +24,17 @@ last_updated: "2026-12-18"
 
 | ID | Título | Estado | Impacto Principal |
 | :--- | :--- | :---: | :--- |
-| **ADR-001** | Interfaz de Usuario (UI) y Ventana Nativa | Propuesto (Acordado) | UI Web local + FastAPI + `pywebview` |
-| **ADR-002** | Motor de Reproducción de Audio y Visualización de Forma de Onda | Propuesto (Acordado) | Web Audio API + `wavesurfer.js` core + `soundfile` |
-| **ADR-003** | Empaquetado, Distribución e Instalador Multiplataforma | Propuesto (Acordado) | Thin Bootstrapper + `uv` + `python-build-standalone` |
-| **ADR-004** | Motor de Inferencia Único v0.1 y Viabilidad Multi-Hardware (Sin Tokens) | Propuesto (Acordado) | `PyTorchBackend` único (`audio-separator`) · `.ckpt`/`.th` (`cuda`, `rocm`, `xpu`, `macos` MPS, `cpu`) |
-| **ADR-005** | Catálogo de Modelos por Modo, Almacenamiento Atómico y Umbrales de VRAM / Memoria Unificada | En revisión (`v0.1.1`) | Matriz v0.1 (Acapella, Inst, Stems), instalación atómica por modo sin selección de tareas + Umbrales exactos |
-| **ADR-006** | Formato de Salida de Audio (`WAV` PCM lineal) | Propuesto (Acordado) | Salida directa `WAV` PCM 44.1 kHz con `soundfile` sin codificación extra |
-| **ADR-007** | Separación de Configuración de Usuario (`config.json`) y Catálogo de Modelos (`models_manifest.json`) | Propuesto (Acordado) | `config.json` (`platformdirs`) vs. `manifests/models_manifest.json` en repo |
-| **ADR-008** | Cancelación Transaccional (0 Residuos en Disco) | Propuesto (Acordado) | `*.part` + SHA-256 en descargas; subproceso aislado + `.tmp_<job_id>/` en inferencia |
-| **ADR-009** | Frontend Web Ligero, Modo Desarrollo Local y CI/CD en GitHub Actions | Propuesto (Acordado) | Vite + TypeScript + `wavesurfer.js` core + hot-reload local + CI/CD matriz `< 80 MB` |
-| **ADR-010** | Carga Bajo Demanda y Política Zero-Idle de Modelos en VRAM/RAM | Propuesto (Acordado) | 0 modelos residentes en *idle*; carga en subproceso aislado y liberación del 100 % VRAM/RAM al terminar |
-| **ADR-011** | Diseño Visual Oficial (Estilo RPG de finales de los 90) y Pipeline de Gráficos UI (`vector_svg_and_webgl`) | En revisión (`v0.1.1`) | `ui_graphics/` + `scripts/bake_ui_assets.py` (stdlib) → SVG nativo + WebGL 3-Pass *event-driven* (0 % GPU en reposo) + fuentes OFL locales |
+| **ADR-001** | Interfaz de Usuario (UI) y Ventana Nativa | Aprobado | UI Web local + FastAPI + `pywebview` |
+| **ADR-002** | Motor de Reproducción de Audio y Visualización de Forma de Onda | Aprobado | Web Audio API + `wavesurfer.js` core + `soundfile` |
+| **ADR-003** | Empaquetado, Distribución e Instalador Multiplataforma | Aprobado | Thin Bootstrapper + `uv` + `python-build-standalone` |
+| **ADR-004** | Motor de Inferencia Único v0.1 y Viabilidad Multi-Hardware (Sin Tokens) | Aprobado | `PyTorchBackend` único (`audio-separator`) · `.ckpt`/`.th` (`cuda`, `rocm`, `xpu`, `macos` MPS, `cpu`) |
+| **ADR-005** | Catálogo de Modelos por Modo, Almacenamiento Atómico y Umbrales de VRAM / Memoria Unificada | Implementado (`v0.1`) | Matriz v0.1 (Acapella, Inst, Stems), instalación atómica por modo sin selección de tareas + Umbrales exactos |
+| **ADR-006** | Formato de Salida de Audio (`WAV` PCM lineal) | Aprobado | Salida directa `WAV` PCM 44.1 kHz con `soundfile` sin codificación extra |
+| **ADR-007** | Separación de Configuración de Usuario (`config.json`) y Catálogo de Modelos (`models_manifest.json`) | Aprobado | `config.json` (`platformdirs`) vs. `manifests/models_manifest.json` en repo |
+| **ADR-008** | Cancelación Transaccional (0 Residuos en Disco) | Aprobado | `*.part` + SHA-256 en descargas; subproceso aislado + `.tmp_<job_id>/` en inferencia |
+| **ADR-009** | Frontend Web Ligero, Modo Desarrollo Local y CI/CD en GitHub Actions | Aprobado | Vite + TypeScript + `wavesurfer.js` core + hot-reload local + CI/CD matriz `< 80 MB` |
+| **ADR-010** | Carga Bajo Demanda y Política Zero-Idle de Modelos en VRAM/RAM | Aprobado | 0 modelos residentes en *idle*; carga en subproceso aislado y liberación del 100 % VRAM/RAM al terminar |
+| **ADR-011** | Diseño Visual Oficial (Estilo RPG de finales de los 90) y Pipeline de Gráficos UI (`vector_svg_and_webgl`) | Implementado (`v0.1`) | `ui_graphics/` + `scripts/bake_ui_assets.py` (stdlib) → SVG nativo + WebGL 3-Pass *event-driven* (0 % GPU en reposo) + fuentes OFL locales |
 
 ---
 
@@ -158,7 +158,7 @@ Adoptar en **v0.1** un **único backend activo**: **`PyTorchBackend`** (BSD-3-Cl
 
 #### 1. Las 5 configuraciones de hardware en v0.1
 1. **`cuda`** — NVIDIA Turing+ (`compute capability >= 7.5`, `sm_75`: GTX 16xx / RTX 20–50) en Windows y Linux con índice PyTorch **`cu130`**.
-2. **`rocm`** — AMD RDNA 3/4 (RX 7000, RX 9000, Ryzen AI) en Linux (`rocm6.2`) y Windows 11 (*wheels oficiales AMD Windows seguidos en `E26`*; hasta entonces o si falla el *smoke test* → degradación a `cpu` solo `light`).
+2. **`rocm`** — AMD RDNA 3/4 (RX 7000, RX 9000, Ryzen AI) en Linux (`rocm6.2`) y Windows 11 (*pendiente de integración de wheels oficiales AMD ROCm para Windows 11*; hasta entonces o si falla el *smoke test* → degradación a `cpu` solo `light`).
 3. **`xpu`** — Intel Arc / Core Ultra en Windows y Linux.
 4. **`macos`** — Apple Silicon (`arm64`, macOS 14.0+) mediante **`PyTorch MPS`** *(Apple MLX queda diferido como optimización futura v0.2+)*.
 5. **`cpu`** — Fallback universal (`PyTorch CPU`), **limitado estrictamente al modo `light`**.
@@ -169,7 +169,7 @@ Adoptar en **v0.1** un **único backend activo**: **`PyTorchBackend`** (BSD-3-Cl
 | :--- | :--- | :--- | :---: | :--- |
 | **Windows** | NVIDIA `>= sm_75` (GTX 16xx / RTX 20–50) | `cuda` (`cu130`) | GPU | `light` (`<6 GB`), `light+normal` (`6–8 GB`), `light+normal+studio` (`>=8 GB`, *chunking* `<12 GB`) |
 | **Windows** | NVIDIA `< sm_75` (GTX 10xx Pascal / GTX 9xx Maxwell) | `cpu` | CPU | `light` únicamente |
-| **Windows 11** | AMD RDNA 3/4 (RX 7000/9000, Ryzen AI) | `rocm` *(wheels Win11 en `E26`)* | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
+| **Windows 11** | AMD RDNA 3/4 (RX 7000/9000, Ryzen AI) | `rocm` *(pendiente de wheels oficiales Win11)* | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
 | **Windows 10** | AMD RDNA 3/4 | `cpu` | CPU | `light` únicamente |
 | **Windows** | AMD RX 6000 / anteriores, iGPUs antiguas, ARM/Snapdragon, sin GPU | `cpu` | CPU | `light` únicamente |
 | **Windows** | Intel Arc / Core Ultra | `xpu` | GPU | según VRAM (`<6` / `6–8` / `>=8 GB`) |
@@ -191,7 +191,7 @@ Adoptar en **v0.1** un **único backend activo**: **`PyTorchBackend`** (BSD-3-Cl
 | Plataforma / Hardware | Riesgo Operativo | Mitigación Obligatoria en Alchemix v0.1 |
 | :--- | :--- | :--- |
 | **Windows / Linux — NVIDIA** | GPU anterior a Turing (`< sm_75`) o driver incompatible con `cu130`. | Verificar `compute capability >= 7.5` y driver compatible antes de instalar/usar `cuda` (`cu130`). Si es `< sm_75` o el driver es antiguo, mostrar aviso accionable y degradar de forma segura a **`cpu` (solo `light`)**. |
-| **Windows 11 — AMD RDNA 3/4** | Disponibilidad de wheels oficiales AMD ROCm en Windows 11 (`E26`). | Hasta que los wheels oficiales estén integrados y validados en `E26` —o si falla el *smoke test*— degradar automáticamente a **`cpu` (solo `light`)**. En Windows 10 o AMD RX 6000 / anteriores, usar directamente **`cpu` (solo `light`)**. |
+| **Windows 11 — AMD RDNA 3/4** | Disponibilidad de wheels oficiales AMD ROCm en Windows 11. | Hasta que se integren y validen los wheels oficiales AMD ROCm para Windows 11 —o si falla el *smoke test*— degradar automáticamente a **`cpu` (solo `light`)**. En Windows 10 o AMD RX 6000 / anteriores, usar directamente **`cpu` (solo `light`)**. |
 | **Linux — AMD Radeon** | El usuario no pertenece a los grupos `render`/`video` y carece de acceso R/W a `/dev/kfd` y `/dev/dri/renderD*`. | Comprobar permisos reales sobre `/dev/kfd` durante la detección. Si faltan permisos, mostrar aviso accionable (`sudo usermod -aG render,video $USER` + reiniciar sesión) y aplicar **fallback automático a `cpu` (solo `light`)**. |
 | **macOS — Apple Silicon vs. Intel** | Equipos Intel (`x86_64`) o macOS `< 14` carecen de soporte adecuado de `PyTorch MPS`. | En `arm64` (macOS ≥ 14) usar **`macos` (`PyTorch MPS`)**; en `x86_64` o macOS `< 14` usar **`cpu` (solo `light`)**. |
 
@@ -224,7 +224,7 @@ Quedan **fuera del alcance activo de v0.1** (conservadas aquí únicamente para 
 
 ## ADR-005 — Catálogo de Modelos por Modo, Almacenamiento Atómico y Umbrales Exactos de VRAM / Memoria Unificada
 
-* **Estado:** Actualizado en `v0.1.1` (pendiente de aprobación final del usuario)
+* **Estado:** Implementado (`v0.1`) / Aprobado
 * **Fecha:** 2026-12-17 *(actualizado 2026-12-18)*
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 2.1, 2.2, 3.3, 4, 5.2, 8.1; `RES-MODELS` §§1–4, 7; `RES-ENGINES` §§4–5; `RES-DEPLOY` §§4.3, 5.
 
@@ -284,14 +284,14 @@ En cumplimiento de `SPEC-FUNC §3.3` (*"Las opciones que superen la capacidad re
    * **Backend `cpu` (incluye NVIDIA `< sm_75`, AMD Windows 10, AMD RX 6000 / anteriores, iGPUs antiguas, ARM/Snapdragon o sin GPU) o GPU soportada con VRAM `< 6 GB`:**
      * `light`: **Habilitado** (seleccionado por defecto).
      * `normal` y `studio`: **Deshabilitados** (`POST /api/v1/models/plan` y `/download` rechazan con HTTP `409 ERR_MODE_UNSUPPORTED_BY_BACKEND`) con explicación contextual clara.
-   * **GPU acelerada (`cuda` `>= sm_75` con `cu130`, `xpu`, o `rocm` Win 11 `E26`) con VRAM `6 GB – 7.9 GB`:**
+   * **GPU acelerada (`cuda` `>= sm_75` con `cu130`, `xpu`, o `rocm` Win 11 cuando esté integrado) con VRAM `6 GB – 7.9 GB`:**
      * `light` y `normal`: **Habilitados** (`normal` recomendado por defecto).
      * `studio`: **Deshabilitado** con explicación contextual (requiere ≥ 8 GB VRAM para `BS-RoFormer-SW` 6-stem).
    * **GPU acelerada con VRAM `8 GB – 11.9 GB`:**
      * `light`, `normal` y `studio`: **Habilitados** (`normal` recomendado por defecto; `studio` seleccionable con nota informativa de *chunking* automático `< 12 GB`).
    * **GPU acelerada con VRAM `≥ 12 GB`:**
      * `light`, `normal` y `studio`: **Habilitados sin restricciones** (`studio` recomendado por defecto).
-   * **AMD RDNA 3/4 en Windows 11 (`rocm`):** Los wheels oficiales de AMD para Windows 11 se integran en **`E26`**; hasta entonces (o si falla el *smoke test*) se degrada a **`cpu` (solo `light`)**.
+   * **AMD RDNA 3/4 en Windows 11 (`rocm`):** pendiente de integración de wheels oficiales AMD ROCm para Windows 11; hasta entonces (o si falla el *smoke test*) se degrada a **`cpu` (solo `light`)**.
 
 2. **Linux (`cuda`, `rocm`, `xpu`, `cpu`):**
    * Aplica la misma escala de VRAM dedicada que Windows para `cuda` (`>= sm_75`, `cu130`), `rocm` (`rocm6.2`) y `xpu` (`< 6 GB` → solo `light`; `6–7.9 GB` → `light` + `normal`; `8–11.9 GB` → todos con *chunking* en `studio`; `≥ 12 GB` → todos con `studio` recomendado).
@@ -479,7 +479,7 @@ Adoptar una política estricta de **Carga Bajo Demanda y Zero-Idle** para todos 
 
 ## ADR-011 — Diseño Visual Oficial (Estilo RPG de finales de los 90) y Pipeline de Gráficos UI (`vector_svg_and_webgl`)
 
-* **Estado:** En revisión (`v0.1.1`)
+* **Estado:** Implementado (`v0.1`) / Aprobado
 * **Fecha:** 2026-12-18
 * **Requisitos relacionados:** `SPEC-FUNC` §§1.1, 3.4, 5.2, 5.3, 6; `DOC-DEV-UI`; `ADR-001`; `ADR-003`; `ADR-009`.
 
@@ -517,4 +517,4 @@ Adoptar el pipeline determinista **`vector_svg_and_webgl`** (sin Playwright, Chr
 > Para garantizar **paridad visual del 100 % con los mockups del catálogo en cualquier resolución (720p–4K) sin mosaicos (*tiling*)**, Fase 3 sustituye los antiguos mapas de bits raster por una arquitectura híbrida ligera (Opción A confirmada en [borrador_fase3.md](./borrador_fase3.md)):
 > * **SVG vectorial nativo (`frontend/src/graphics/svgRenderer.ts`):** pergaminos rasgados (`idx 0/1/2`), filtro de tinta `#bg2-ink-bleed`, barras de mármol rojo (`04`) y azul (`08`), sellos de lacre e iconos grabados a pluma (`icons/*.svg`).
 > * **WebGL 3-Pass *event-driven* (`frontend/src/graphics/stoneWebGL.ts`):** piedra tallada 3D continua renderizada a `devicePixelRatio` nativo **solo bajo demanda** (montaje, cambio de vista/modal, pulsación de botón o redimensionamiento con *debounce*; sin bucle `requestAnimationFrame`, **0 % GPU en reposo** y **0 *tiling***), con **fallback automático a CSS** si WebGL no está disponible.
-> * **`scripts/bake_ui_assets.py`:** opera en modo `vector_svg_and_webgl` (**100 % Python stdlib**: exporta 11 iconos SVG + `bake_manifest.json` y mantiene `--check` `< 0.1 s` sin Playwright, Chromium ni Pillow). Se mantiene `version: "0.1.1"` y `status: "approved"` hasta la revisión de serie de Fase 3.
+> * **`scripts/bake_ui_assets.py`:** opera en modo `vector_svg_and_webgl` (**100 % Python stdlib**: exporta 11 iconos SVG + `bake_manifest.json` y mantiene `--check` `< 0.1 s` sin Playwright, Chromium ni Pillow).

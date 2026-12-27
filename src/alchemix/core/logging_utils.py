@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib
 import json
 import logging
 import platform
 import re
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -114,15 +116,13 @@ def collect_runtime_diagnostics() -> dict[str, Any]:
     }
 
     try:
-        import torch  # type: ignore[import-not-found]
+        torch: Any = importlib.import_module("torch")
 
         cuda_available = False
         mps_available = False
         xpu_available = False
-        try:
+        with contextlib.suppress(Exception):
             cuda_available = bool(torch.cuda.is_available())
-        except Exception:
-            pass
         try:
             mps_backend = getattr(getattr(torch, "backends", None), "mps", None)
             if mps_backend is not None:
@@ -166,14 +166,16 @@ def build_session_header(
     try:
         from alchemix.core.runtime_backend import get_cached_hardware_profile
 
-        profile = hardware_profile if hardware_profile is not None else get_cached_hardware_profile()
+        profile = (
+            hardware_profile if hardware_profile is not None else get_cached_hardware_profile()
+        )
         hardware_info = profile.to_dict()
         recommended_backend = hardware_info.get("recommended_backend")
     except Exception as exc:
         hardware_info = {"error": str(exc)}
 
     return {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "app_version": app_version,
         "os": platform.system(),
         "os_release": platform.release(),
@@ -191,7 +193,7 @@ def build_session_header(
 
 
 def _utc_timestamp() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+    return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
 def _sanitize_log_line_text(text: str) -> str:
@@ -233,18 +235,12 @@ class DiagnosticLogManager:
         if handler is None:
             return
         logger = logging.getLogger("alchemix")
-        try:
+        with contextlib.suppress(Exception):
             logger.removeHandler(handler)
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             handler.flush()
-        except Exception:
-            pass
-        try:
+        with contextlib.suppress(Exception):
             handler.close()
-        except Exception:
-            pass
 
     def _write_raw_line_unlocked(self, line: str) -> None:
         handler = self._handler
@@ -332,7 +328,9 @@ class DiagnosticLogManager:
             self._write_raw_line_unlocked("=== ALCHEMIX DIAGNOSTIC SESSION START ===")
             if session_header is not None:
                 try:
-                    header_json = json.dumps(session_header, ensure_ascii=False, indent=2, default=str)
+                    header_json = json.dumps(
+                        session_header, ensure_ascii=False, indent=2, default=str
+                    )
                 except Exception:
                     header_json = str(session_header)
                 self._write_raw_line_unlocked(header_json)
@@ -435,18 +433,12 @@ def detach_subprocess_file_handler(handler: logging.FileHandler | None) -> None:
         return
     for logger_name in SUBPROCESS_LOGGER_NAMES:
         logger = logging.getLogger(logger_name)
-        try:
+        with contextlib.suppress(Exception):
             logger.removeHandler(handler)
-        except Exception:
-            pass
-    try:
+    with contextlib.suppress(Exception):
         handler.flush()
-    except Exception:
-        pass
-    try:
+    with contextlib.suppress(Exception):
         handler.close()
-    except Exception:
-        pass
 
 
 __all__ = [

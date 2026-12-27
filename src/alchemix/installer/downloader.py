@@ -164,8 +164,7 @@ def _resolve_source_url(source: ModelSource) -> str:
         return source.url
     if source.type == "huggingface" and source.repo_id:
         return (
-            f"https://huggingface.co/{source.repo_id}/resolve/"
-            f"{source.revision}/{source.filename}"
+            f"https://huggingface.co/{source.repo_id}/resolve/{source.revision}/{source.filename}"
         )
     raise AssetUnreachableError(
         f"Unsupported source configuration for {source.filename!r}",
@@ -241,7 +240,7 @@ def _download_with_urllib(
         request.add_header("Range", f"bytes={existing}-")
 
     try:
-        with urllib.request.urlopen(request, timeout=60.0) as resp:  # noqa: S310
+        with urllib.request.urlopen(request, timeout=60.0) as resp:
             status = getattr(resp, "status", 200)
             if status not in {200, 206}:
                 raise AssetUnreachableError(

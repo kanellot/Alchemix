@@ -1,11 +1,14 @@
 ---
 doc_id: DRAFT-F3
-version: "0.1.0"
+version: "0.1.1"
 status: "draft"
-last_updated: "2026-12-18"
+last_updated: "2026-12-27"
 ---
 
 # Borrador de Discusión — Fase 3 (Fine-Tuning y Fixes UI/App)
+
+> **ESTADO: SUPERADO / HISTÓRICO**
+> La reconversión de la UI de **Fase 3** a **SVG vectorial nativo + motor WebGL 3-Pass *event-driven*** (Opción A, 0 % GPU en reposo y 0 *tiling*) ya fue **completada**, sustituyendo las antiguas 15 losetas raster PNG/WebP descritas en el diagnóstico histórico siguiente. Para el contrato vigente consultar [spec/ADRs.md](./ADRs.md) (`ADR-011`), [spec/arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH`) y [docs/developers/ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI`).
 
 > **Propósito:** Documento vivo de trabajo para anotar todas las observaciones, diagnósticos y decisiones que discutamos durante **Fase 3** antes de aplicar cambios en el código.
 

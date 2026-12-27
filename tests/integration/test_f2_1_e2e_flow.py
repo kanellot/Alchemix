@@ -42,6 +42,8 @@ for entry in (str(ROOT), str(SRC_DIR), str(SCRIPTS_DIR)):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
+from launcher.detect_hardware import GPUAdapter, evaluate_hardware_profile  # noqa: E402
+
 import build_local  # noqa: E402
 from alchemix.audio_io import (  # noqa: E402
     DEFAULT_PEAK_PAIRS,
@@ -61,7 +63,6 @@ from alchemix.installer.manifest import (  # noqa: E402
     ModelSource,
     load_manifest,
 )
-from launcher.detect_hardware import GPUAdapter, evaluate_hardware_profile  # noqa: E402
 
 
 def _sha256_bytes(data: bytes) -> str:
@@ -72,7 +73,9 @@ def _sha256_file(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _generate_sine_stereo(num_frames: int, sample_rate: int = OUTPUT_SAMPLE_RATE) -> list[list[float]]:
+def _generate_sine_stereo(
+    num_frames: int, sample_rate: int = OUTPUT_SAMPLE_RATE
+) -> list[list[float]]:
     left = [0.45 * math.sin(2.0 * math.pi * 440.0 * i / sample_rate) for i in range(num_frames)]
     right = [0.45 * math.cos(2.0 * math.pi * 440.0 * i / sample_rate) for i in range(num_frames)]
     return [left, right]
@@ -96,14 +99,20 @@ def _make_e2e_manifest(payloads: dict[str, bytes]) -> ModelsManifest:
             size_bytes=len(data),
             sha256=_sha256_bytes(data),
             requirements=reqs,
-            sources=(ModelSource(type="url", filename=filename, url=f"https://mirror.invalid/{filename}"),),
+            sources=(
+                ModelSource(
+                    type="url", filename=filename, url=f"https://mirror.invalid/{filename}"
+                ),
+            ),
         )
 
     models = {
         "mdx23c_instvoc_hq": _entry("mdx23c_instvoc_hq", "mdx.ckpt", ("vocals", "instrumental")),
         "htdemucs_v4": _entry("htdemucs_v4", "htdemucs.th", ("vocals", "drums", "bass", "other")),
         "mel_band_roformer_vocals": _entry("mel_band_roformer_vocals", "mbr_voc.ckpt", ("vocals",)),
-        "mel_band_roformer_inst": _entry("mel_band_roformer_inst", "mbr_inst.ckpt", ("instrumental",)),
+        "mel_band_roformer_inst": _entry(
+            "mel_band_roformer_inst", "mbr_inst.ckpt", ("instrumental",)
+        ),
         "htdemucs_6s": _entry(
             "htdemucs_6s",
             "htdemucs_6s.th",
@@ -428,7 +437,8 @@ class TestF21AudioAndJobE2E(unittest.TestCase):
             self.assertLessEqual(
                 len(cancelled_events),
                 1,
-                f"Expected job.cancelled at most once, got {len(cancelled_events)}: {cancelled_events}",
+                f"Expected job.cancelled at most once, got {len(cancelled_events)}:"
+                f" {cancelled_events}",
             )
             self.assertEqual(len(cancelled_events), 1)
             self.assertIsNone(job_mgr.active_job_id())

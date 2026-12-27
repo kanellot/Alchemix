@@ -24,7 +24,9 @@ class TestStemsScrollFrameContracts(unittest.TestCase):
     def test_main_workspace_wraps_only_six_plus_stems_in_scroll_frame(self) -> None:
         src = (FRONTEND_SRC / "ui" / "MainWorkspace.ts").read_text(encoding="utf-8")
 
-        match = re.search(r"tracksHtml\s*=\s*result\.tracks\.length\s*>=\s*6\s*\?(.*?):(.*?);", src, re.S)
+        match = re.search(
+            r"tracksHtml\s*=\s*result\.tracks\.length\s*>=\s*6\s*\?(.*?):(.*?);", src, re.S
+        )
         self.assertIsNotNone(match, "Expected conditional branch for result.tracks.length >= 6")
         scrollable_branch, flat_branch = match.group(1), match.group(2)
 
@@ -52,7 +54,9 @@ class TestStemsScrollFrameContracts(unittest.TestCase):
         )
 
         # Excludes descendants of [data-stem-stone-surface] from mainSurface
-        self.assertIn('const isScopedSurface = rootEl.hasAttribute("data-stem-stone-surface");', src)
+        self.assertIn(
+            'const isScopedSurface = rootEl.hasAttribute("data-stem-stone-surface");', src
+        )
         self.assertIn('const closestSub = el.closest("[data-stem-stone-surface]");', src)
         self.assertIn("return isScopedSurface ? closestSub === rootEl : !closestSub;", src)
 
@@ -73,7 +77,9 @@ class TestStemsScrollFrameContracts(unittest.TestCase):
             re.S,
         )
         self.assertIsNotNone(sync_match)
-        self.assertIn('querySelectorAll<HTMLElement>("[data-stem-stone-surface]")', sync_match.group(1))
+        self.assertIn(
+            'querySelectorAll<HTMLElement>("[data-stem-stone-surface]")', sync_match.group(1)
+        )
         self.assertIn("createStoneSurface(el, false,", sync_match.group(1))
 
         render_match = re.search(

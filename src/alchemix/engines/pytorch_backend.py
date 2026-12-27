@@ -94,9 +94,7 @@ def _resolve_local_mdxc_yaml(model_dir: Path, model_filename: str) -> str | None
 
     with contextlib.suppress(Exception):
         raw_models = (
-            resources.files("audio_separator")
-            .joinpath("models.json")
-            .read_text(encoding="utf-8")
+            resources.files("audio_separator").joinpath("models.json").read_text(encoding="utf-8")
         )
         yaml_from_pkg = _lookup_yaml_in_catalog(json.loads(raw_models), model_filename)
         if yaml_from_pkg is not None:
@@ -171,7 +169,7 @@ def _forward_tqdm_progress(on_progress: ProgressCallback | None) -> Iterator[Non
         nonlocal last_pct
         with contextlib.suppress(Exception):
             clamped = max(0.0, min(1.0, float(fraction)))
-            pct_int = int(round(10.0 + clamped * 85.0))
+            pct_int = round(10.0 + clamped * 85.0)
             if pct_int > last_pct:
                 last_pct = pct_int
                 on_progress(float(pct_int), "inferring")
@@ -232,7 +230,7 @@ def _forward_tqdm_progress(on_progress: ProgressCallback | None) -> Iterator[Non
 
     try:
         for mod_name in candidate_names:
-            mod = sys.modules.get(mod_name)
+            mod: Any = sys.modules.get(mod_name)
             if mod is None or not hasattr(mod, "tqdm"):
                 continue
             original = mod.tqdm
@@ -427,9 +425,7 @@ class PyTorchBackend:
             if hasattr(self._separator, "separate_audio_array"):
                 output = self._separator.separate_audio_array(audio, sample_rate)
             else:
-                output = self._separate_via_tempfile(
-                    audio, sample_rate, on_progress=on_progress
-                )
+                output = self._separate_via_tempfile(audio, sample_rate, on_progress=on_progress)
         except Exception as exc:
             if _is_oom_error(exc):
                 raise InferenceOomError(
