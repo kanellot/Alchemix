@@ -31,6 +31,7 @@ export class MultiTrackPlayer {
   private playing = false;
   private startCtxTime = 0;
   private pauseOffsetSec = 0;
+  private lastReportedTimeSec = 0;
   private durationSec = 0;
   private playToken = 0;
   private loadToken = 0;
@@ -61,7 +62,9 @@ export class MultiTrackPlayer {
       return this.pendingSeekSec;
     }
     const elapsed = Math.max(0, this.ctx.currentTime - this.startCtxTime);
-    return Math.min(this.durationSec, this.pauseOffsetSec + elapsed);
+    const raw = Math.min(this.durationSec, this.pauseOffsetSec + elapsed);
+    this.lastReportedTimeSec = Math.max(this.lastReportedTimeSec, raw);
+    return this.lastReportedTimeSec;
   }
 
   public setOnEnded(callback: (() => void) | null): void {
@@ -125,12 +128,16 @@ export class MultiTrackPlayer {
     this.applyGainLogic();
   }
 
-  public async play(offsetSec?: number): Promise<void> {
+  public async play(offsetSec?: number, preservePendingSeek = false): Promise<void> {
     if (this.tracks.size === 0) {
       return;
     }
     const token = ++this.playToken;
-    this.clearPendingSeek();
+    if (preservePendingSeek) {
+      this.cancelSeekRaf();
+    } else {
+      this.clearPendingSeek();
+    }
 
     if (this.ctx.state === "suspended") {
       await this.ctx.resume();
@@ -139,6 +146,8 @@ export class MultiTrackPlayer {
     if (token !== this.playToken || this.tracks.size === 0) {
       return;
     }
+
+    this.pendingSeekSec = null;
 
     const startOffset =
       offsetSec !== undefined
@@ -152,6 +161,7 @@ export class MultiTrackPlayer {
     const scheduledTime = this.ctx.currentTime + START_LOOKAHEAD_SEC;
     this.startCtxTime = scheduledTime;
     this.pauseOffsetSec = startOffset;
+    this.lastReportedTimeSec = startOffset;
     this.playing = true;
 
     let endedHookAttached = false;
@@ -165,6 +175,7 @@ export class MultiTrackPlayer {
           if (this.playing && this.currentTime >= this.durationSec - 0.05) {
             this.playing = false;
             this.pauseOffsetSec = 0;
+            this.lastReportedTimeSec = 0;
             this.stopSources();
             this.onEndedCallback?.();
           }
@@ -185,6 +196,7 @@ export class MultiTrackPlayer {
       return;
     }
     this.pauseOffsetSec = pendingSeek !== null ? pendingSeek : this.currentTime;
+    this.lastReportedTimeSec = this.pauseOffsetSec;
     this.playing = false;
     this.stopSources();
   }
@@ -194,11 +206,13 @@ export class MultiTrackPlayer {
     this.clearPendingSeek();
     this.playing = false;
     this.pauseOffsetSec = 0;
+    this.lastReportedTimeSec = 0;
     this.stopSources();
   }
 
   public seek(offsetSec: number): void {
     const clamped = Math.max(0, Math.min(this.durationSec, offsetSec));
+    this.lastReportedTimeSec = clamped;
     if (this.playing) {
       this.pendingSeekSec = clamped;
       if (this.seekRafId === null) {
@@ -210,16 +224,14 @@ export class MultiTrackPlayer {
           this.seekRafId = schedule(() => {
             this.seekRafId = null;
             const target = this.pendingSeekSec;
-            this.pendingSeekSec = null;
             if (target !== null && this.playing) {
-              void this.play(target);
+              void this.play(target, true);
             }
           });
         } else {
           const target = this.pendingSeekSec;
-          this.pendingSeekSec = null;
           if (target !== null && this.playing) {
-            void this.play(target);
+            void this.play(target, true);
           }
         }
       }
@@ -267,16 +279,21 @@ export class MultiTrackPlayer {
     this.tracks.clear();
     this.durationSec = 0;
     this.pauseOffsetSec = 0;
+    this.lastReportedTimeSec = 0;
   }
 
-  private clearPendingSeek(): void {
-    this.pendingSeekSec = null;
+  private cancelSeekRaf(): void {
     if (this.seekRafId !== null) {
       if (typeof window !== "undefined" && typeof window.cancelAnimationFrame === "function") {
         window.cancelAnimationFrame(this.seekRafId);
       }
       this.seekRafId = null;
     }
+  }
+
+  private clearPendingSeek(): void {
+    this.pendingSeekSec = null;
+    this.cancelSeekRaf();
   }
 
   private stopSources(): void {

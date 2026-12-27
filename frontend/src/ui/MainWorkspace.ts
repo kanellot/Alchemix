@@ -125,7 +125,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
           <span class="bg2-icon-slot" data-icon="pause" hidden>${ICONS.pause}</span>
         </button>
         <div class="bg2-timecode bg2-inset-box" data-time="original"><span data-time-cur>00:00</span> <span>/ ${escapeHtml(formatDuration(props.originalAudio.duration_sec))}</span></div>
-        <input class="bg2-slider" type="range" min="0" max="1000" value="0" style="flex:1;" data-seek="original" aria-label="${escapeHtml(t("player.seek"))}" />
+        <input class="bg2-slider" type="range" min="0" max="10000" value="0" style="flex:1;" data-seek="original" aria-label="${escapeHtml(t("player.seek"))}" />
         ${ICONS.volume}
         <input class="bg2-slider" type="range" min="0" max="100" value="${volPct}" style="width:92px;" data-volume aria-label="${escapeHtml(t("player.volume"))}" />
       </div>
@@ -173,10 +173,16 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
     </div>
   `;
 
+  let syncUi = (_force = false): void => {};
+  const stopAllAndSync = (): void => {
+    props.coordinator.stopAll();
+    syncUi(true);
+  };
+
   // Wire file loading (click + drag & drop)
   main.querySelectorAll<HTMLButtonElement>("[data-load-file]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      props.coordinator.stopAll();
+      stopAllAndSync();
       props.onLoadFileClick();
     });
   });
@@ -195,19 +201,19 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
       dropPanel.classList.remove("bg2-panel-drop-active");
       const file = ev.dataTransfer?.files?.[0];
       if (!file) return;
-      props.coordinator.stopAll();
+      stopAllAndSync();
       props.onFileDropped(file);
     });
   }
 
   // Primary centered button (always invokes stopAll())
   main.querySelector<HTMLButtonElement>("[data-primary-action]")?.addEventListener("click", () => {
-    props.coordinator.stopAll();
+    stopAllAndSync();
     props.onPrimaryAction();
   });
 
   main.querySelector<HTMLButtonElement>("[data-open-folder]")?.addEventListener("click", () => {
-    props.coordinator.stopAll();
+    stopAllAndSync();
     props.onOpenFolder(savePath);
   });
 
@@ -300,7 +306,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
     return playing;
   };
 
-  const syncUi = (force = false): void => {
+  syncUi = (force = false): void => {
     if (disposed) return;
 
     const origPlaying = props.coordinator.originalPlayer.isPlaying;
@@ -330,15 +336,15 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
         origTimeCurEl.textContent = timeStr;
       }
       if (origSeekEl && dur > 0 && !isSeekingOrig) {
-        const nextVal = Math.round((cur / dur) * 1000);
-        if (nextVal !== lastOrigSeekVal) {
+        const nextVal = Math.round((cur / dur) * 10000);
+        if (force || nextVal > lastOrigSeekVal) {
           lastOrigSeekVal = nextVal;
           origSeekEl.value = String(nextVal);
         }
       }
       if (origWave && dur > 0 && (force || cur !== lastOrigWaveTime)) {
         lastOrigWaveTime = cur;
-        origWave.setTime(cur);
+        origWave.setTime(cur, { force });
       }
     }
 
@@ -351,8 +357,8 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
         resTimeCurEl.textContent = timeStr;
       }
       if (resSeekEl && dur > 0 && !isSeekingRes) {
-        const nextVal = Math.round((cur / dur) * 1000);
-        if (nextVal !== lastResSeekVal) {
+        const nextVal = Math.round((cur / dur) * 10000);
+        if (force || nextVal > lastResSeekVal) {
           lastResSeekVal = nextVal;
           resSeekEl.value = String(nextVal);
         }
@@ -360,7 +366,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
       if (dur > 0 && (force || cur !== lastResWaveTime)) {
         lastResWaveTime = cur;
         resultWaves.forEach((wv) => {
-          wv.setTime(cur);
+          wv.setTime(cur, { force });
         });
       }
     }
@@ -388,7 +394,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
     if (currentlyPlaying) {
       origPlayDesired = false;
       props.coordinator.pause("original");
-      syncUi();
+      syncUi(true);
     } else {
       origPlayDesired = true;
       resPlaySeq += 1;
@@ -413,7 +419,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
     if (currentlyPlaying) {
       resPlayDesired = false;
       props.coordinator.pause("result");
-      syncUi();
+      syncUi(true);
     } else {
       resPlayDesired = true;
       origPlaySeq += 1;
@@ -450,7 +456,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
     if (!props.originalAudio) return;
     const rawVal = Number(origSeekEl.value);
     lastOrigSeekVal = rawVal;
-    const ratio = rawVal / 1000;
+    const ratio = rawVal / 10000;
     props.coordinator.originalPlayer.seek(ratio * props.originalAudio.duration_sec);
     syncUi(true);
   });
@@ -473,7 +479,7 @@ export function createMainWorkspace(props: MainWorkspaceProps): MainWorkspaceHan
     if (!props.result) return;
     const rawVal = Number(resSeekEl.value);
     lastResSeekVal = rawVal;
-    const ratio = rawVal / 1000;
+    const ratio = rawVal / 10000;
     props.coordinator.resultPlayer.seek(ratio * props.result.durationSec);
     syncUi(true);
   });
@@ -637,7 +643,7 @@ function buildResultPanelHtml(result: ResultViewData, volPct: number): string {
           <span class="bg2-icon-slot" data-icon="pause" hidden>${ICONS.pause}</span>
         </button>
         <div class="bg2-timecode bg2-inset-box" data-time="result"><span data-time-cur>00:00</span> <span>/ ${escapeHtml(formatDuration(result.durationSec))}</span></div>
-        <input class="bg2-slider" type="range" min="0" max="1000" value="0" style="flex:1;" data-seek="result" aria-label="${escapeHtml(t("player.seek"))}" />
+        <input class="bg2-slider" type="range" min="0" max="10000" value="0" style="flex:1;" data-seek="result" aria-label="${escapeHtml(t("player.seek"))}" />
         ${ICONS.volume}
         <input class="bg2-slider" type="range" min="0" max="100" value="${volPct}" style="width:92px;" data-volume aria-label="${escapeHtml(t("player.volume"))}" />
       </div>

@@ -32,6 +32,10 @@ export interface WaveformViewOptions {
 export class WaveformView {
   private readonly ws: WaveSurfer;
   private readonly durationSec: number;
+  private readonly media: HTMLMediaElement;
+  private readonly onMediaTimeUpdate: (ev: Event) => void;
+  private readonly unsubClick: () => void;
+  private lastRatio = 0;
 
   constructor(options: WaveformViewOptions) {
     this.durationSec = Math.max(0.001, options.durationSec);
@@ -49,24 +53,42 @@ export class WaveformView {
       barGap: 1,
       barRadius: 1,
       normalize: true,
-      interact: true,
+      interact: false,
       peaks: [options.peaks],
       duration: this.durationSec,
     });
 
+    // Block stray timeupdate events from the empty <audio> element so WaveSurfer
+    // can never rewind rendered progress/cursor back to 0 during playback.
+    this.media = this.ws.getMediaElement();
+    this.onMediaTimeUpdate = (ev: Event) => {
+      ev.stopImmediatePropagation();
+    };
+    this.media.addEventListener("timeupdate", this.onMediaTimeUpdate, true);
+
     if (options.onSeek) {
-      this.ws.on("interaction", (newTime: number) => {
-        options.onSeek?.(Math.max(0, Math.min(this.durationSec, newTime)));
+      this.ws.getWrapper().style.cursor = "pointer";
+      this.unsubClick = this.ws.getRenderer().on("click", (relativeX: number) => {
+        if (!Number.isFinite(relativeX)) return;
+        const ratio = Math.max(0, Math.min(1, relativeX));
+        options.onSeek?.(ratio * this.durationSec);
       });
+    } else {
+      this.unsubClick = () => {};
     }
   }
 
-  public setTime(timeSec: number): void {
-    const ratio = Math.max(0, Math.min(1, timeSec / this.durationSec));
-    this.ws.seekTo(ratio);
+  public setTime(timeSec: number, options?: { force?: boolean }): void {
+    if (!Number.isFinite(timeSec)) return;
+    const nextRatio = Math.max(0, Math.min(1, timeSec / this.durationSec));
+    const ratio = options?.force ? nextRatio : Math.max(this.lastRatio, nextRatio);
+    this.lastRatio = ratio;
+    this.ws.getRenderer().renderProgress(ratio, false);
   }
 
   public destroy(): void {
+    this.unsubClick();
+    this.media.removeEventListener("timeupdate", this.onMediaTimeUpdate, true);
     this.ws.destroy();
   }
 }
