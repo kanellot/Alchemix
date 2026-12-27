@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import sys
 import threading
-from typing import Any, Literal
+from collections.abc import Callable
+from typing import Any, Literal, TypeVar
+
+_T = TypeVar("_T")
 
 MONITOR_DEFAULTTONEAREST = 2
 DEFAULT_RESTORE_MAX_RATIO = 0.80
@@ -281,21 +285,394 @@ def apply_maximized_bounds(window: Any) -> tuple[int, int, int, int] | None:
     return (left, top, width, height)
 
 
+def clamp_bounds_to_work_area(
+    bounds: tuple[int, int, int, int],
+    work_area: tuple[int, int, int, int],
+) -> tuple[int, int, int, int]:
+    """Clamp (x, y, width, height) so it fits completely inside work_area (l, t, r, b)."""
+    x, y, width, height = int(bounds[0]), int(bounds[1]), int(bounds[2]), int(bounds[3])
+    work_left = int(work_area[0])
+    work_top = int(work_area[1])
+    work_right = int(work_area[2])
+    work_bottom = int(work_area[3])
+    work_w = max(1, work_right - work_left)
+    work_h = max(1, work_bottom - work_top)
+    clamped_w = max(1, min(width, work_w))
+    clamped_h = max(1, min(height, work_h))
+    clamped_x = max(work_left, min(x, work_right - clamped_w))
+    clamped_y = max(work_top, min(y, work_bottom - clamped_h))
+    return (clamped_x, clamped_y, clamped_w, clamped_h)
+
+
+def bounds_overflow_work_area(
+    rect: tuple[int, int, int, int],
+    work_area: tuple[int, int, int, int],
+) -> bool:
+    """Return True if rect (x, y, w, h) extends outside work_area (l, t, r, b)."""
+    x, y, w, h = int(rect[0]), int(rect[1]), int(rect[2]), int(rect[3])
+    work_left = int(work_area[0])
+    work_top = int(work_area[1])
+    work_right = int(work_area[2])
+    work_bottom = int(work_area[3])
+    work_w = work_right - work_left
+    work_h = work_bottom - work_top
+    if work_w <= 0 or work_h <= 0:
+        return False
+    if w <= 0 or h <= 0:
+        return True
+    return (
+        x < work_left
+        or y < work_top
+        or (x + w) > work_right
+        or (y + h) > work_bottom
+        or w > work_w
+        or h > work_h
+    )
+
+
+def _invoke_on_ui_thread(native: Any, fn: Callable[[], _T]) -> tuple[bool, _T | None]:
+    """Run fn on the WinForms UI thread when InvokeRequired is True (never falls back)."""
+    try:
+        if getattr(native, "IsDisposed", False) or getattr(native, "Disposing", False):
+            return (False, None)
+        invoke_required = bool(getattr(native, "InvokeRequired", False))
+    except Exception:
+        return (False, None)
+    if invoke_required:
+        try:
+            invoke = getattr(native, "Invoke", None)
+        except Exception:
+            return (False, None)
+        if not callable(invoke):
+            return (False, None)
+        result: list[_T | None] = [None]
+
+        def _run() -> None:
+            result[0] = fn()
+
+        try:
+            from System import Action  # type: ignore[import-not-found]
+
+            invoke(Action(_run))
+            return (True, result[0])
+        except Exception:
+            return (False, None)
+    try:
+        return (True, fn())
+    except Exception:
+        return (False, None)
+
+
+def is_native_window_maximized(window: Any) -> bool:
+    """Return True when the native WinForms WindowState is FormWindowState.Maximized."""
+    if not is_windows() or window is None:
+        return False
+    native = getattr(window, "native", None)
+    if native is None:
+        return False
+
+    def _check() -> bool:
+        from System.Windows.Forms import FormWindowState  # type: ignore[import-not-found]
+
+        return bool(getattr(native, "WindowState", None) == FormWindowState.Maximized)
+
+    ok, result = _invoke_on_ui_thread(native, _check)
+    return bool(result) if ok else False
+
+
+def _is_native_window_minimized(window: Any) -> bool:
+    """Return True when the native WinForms WindowState is FormWindowState.Minimized."""
+    if not is_windows() or window is None:
+        return False
+    native = getattr(window, "native", None)
+    if native is None:
+        return False
+
+    def _check() -> bool:
+        from System.Windows.Forms import FormWindowState
+
+        return bool(getattr(native, "WindowState", None) == FormWindowState.Minimized)
+
+    ok, result = _invoke_on_ui_thread(native, _check)
+    return bool(result) if ok else False
+
+
+def reset_native_window_state_normal(window: Any) -> bool:
+    """Reset native WinForms WindowState from Maximized to Normal on the UI thread."""
+    if not is_windows() or window is None:
+        return False
+    native = getattr(window, "native", None)
+    if native is None:
+        return False
+
+    def _reset() -> bool:
+        from System.Windows.Forms import FormWindowState
+
+        if getattr(native, "WindowState", None) == FormWindowState.Maximized:
+            native.WindowState = FormWindowState.Normal
+            return True
+        return False
+
+    ok, result = _invoke_on_ui_thread(native, _reset)
+    return bool(result) if ok else False
+
+
+def reconcile_window_bounds(
+    window: Any,
+    *,
+    is_maximized: bool,
+    restore_bounds: tuple[int, int, int, int] | None = None,
+    default_width_logical: int = 1280,
+    default_height_logical: int = 800,
+) -> dict[str, Any]:
+    """Ensure a frameless Windows window stays strictly inside rcWork without flicker."""
+    hwnd = get_window_hwnd(window)
+    if hwnd is None:
+        return {
+            "action": "unavailable",
+            "hwnd": None,
+            "before_rect": None,
+            "after_rect": None,
+            "work_area": None,
+            "dpi_scale": 1.0,
+            "native_maximized": False,
+            "native_reset": False,
+            "effective_maximized": bool(is_maximized),
+        }
+
+    if _is_native_window_minimized(window):
+        return {
+            "action": "skipped_minimized",
+            "hwnd": hwnd,
+            "before_rect": None,
+            "after_rect": None,
+            "work_area": None,
+            "dpi_scale": get_window_dpi_scale(hwnd),
+            "native_maximized": False,
+            "native_reset": False,
+            "effective_maximized": bool(is_maximized),
+        }
+
+    native_maximized = is_native_window_maximized(window)
+    work_area = get_monitor_work_area(hwnd)
+    before_rect = get_window_rect(hwnd)
+    dpi_scale = get_window_dpi_scale(hwnd)
+    effective_maximized = bool(is_maximized or native_maximized)
+
+    base: dict[str, Any] = {
+        "action": "noop",
+        "hwnd": hwnd,
+        "before_rect": before_rect,
+        "after_rect": before_rect,
+        "work_area": work_area,
+        "dpi_scale": dpi_scale,
+        "native_maximized": native_maximized,
+        "native_reset": False,
+        "effective_maximized": effective_maximized,
+    }
+
+    if work_area is None:
+        base["action"] = "unavailable"
+        return base
+
+    work_w = int(work_area[2]) - int(work_area[0])
+    work_h = int(work_area[3]) - int(work_area[1])
+    if work_w <= 0 or work_h <= 0:
+        base["action"] = "unavailable"
+        return base
+
+    target_max = (int(work_area[0]), int(work_area[1]), work_w, work_h)
+
+    if effective_maximized:
+        native_reset = False
+        if native_maximized:
+            native_reset = reset_native_window_state_normal(window)
+            base["native_reset"] = native_reset
+        if not native_maximized and before_rect == target_max:
+            return base
+        applied = apply_maximized_bounds(window)
+        if applied is not None:
+            base["action"] = "maximized"
+            base["after_rect"] = applied
+        return base
+
+    if before_rect is not None and bounds_overflow_work_area(before_rect, work_area):
+        clamped = clamp_bounds_to_work_area(before_rect, work_area)
+        if clamped != before_rect and set_window_bounds(hwnd, *clamped):
+            base["action"] = "clamped"
+            base["after_rect"] = clamped
+        return base
+
+    if (
+        before_rect is None
+        and restore_bounds is not None
+        and restore_bounds[2] > 0
+        and restore_bounds[3] > 0
+    ):
+        clamped = clamp_bounds_to_work_area(restore_bounds, work_area)
+        if set_window_bounds(hwnd, *clamped):
+            base["action"] = "clamped"
+            base["after_rect"] = clamped
+        return base
+
+    return base
+
+
+class WindowSystemEventsWatcher:
+    """Subscribes to Windows SystemEvents for wake, unlock, and display changes."""
+
+    def __init__(self, on_change: Callable[[str], None]) -> None:
+        self._on_change = on_change
+        self._attached = False
+        self._system_events: Any = None
+        self._power_handler: Any = None
+        self._display_handler: Any = None
+        self._session_handler: Any = None
+        self._lock = threading.Lock()
+
+    @property
+    def attached(self) -> bool:
+        """Return True while handlers are actively subscribed."""
+        return self._attached
+
+    def _safe_notify(self, reason: str) -> None:
+        with contextlib.suppress(Exception):
+            self._on_change(reason)
+
+    def attach(self) -> bool:
+        """Attach SystemEvents handlers once; returns False on non-Windows or error."""
+        if not is_windows():
+            return False
+        with self._lock:
+            if self._attached:
+                return True
+            try:
+                from Microsoft.Win32 import (  # type: ignore[import-not-found]
+                    PowerModes,
+                    SessionSwitchReason,
+                    SystemEvents,
+                )
+            except Exception:
+                return False
+
+            def _on_power_mode_changed(_sender: Any, args: Any) -> None:
+                with contextlib.suppress(Exception):
+                    if getattr(args, "Mode", None) == PowerModes.Resume:
+                        self._safe_notify("power_resume")
+
+            def _on_display_settings_changed(_sender: Any, _args: Any) -> None:
+                self._safe_notify("display_settings_changed")
+
+            def _on_session_switch(_sender: Any, args: Any) -> None:
+                with contextlib.suppress(Exception):
+                    if getattr(args, "Reason", None) == SessionSwitchReason.SessionUnlock:
+                        self._safe_notify("session_unlock")
+
+            power_handler: Any = _on_power_mode_changed
+            display_handler: Any = _on_display_settings_changed
+            session_handler: Any = _on_session_switch
+
+            with contextlib.suppress(Exception):
+                from Microsoft.Win32 import (
+                    PowerModeChangedEventHandler,
+                    SessionSwitchEventHandler,
+                )
+
+                power_handler = PowerModeChangedEventHandler(_on_power_mode_changed)
+                session_handler = SessionSwitchEventHandler(_on_session_switch)
+
+            with contextlib.suppress(Exception):
+                from System import EventHandler
+
+                display_handler = EventHandler(_on_display_settings_changed)
+
+            attached_power = False
+            attached_display = False
+            attached_session = False
+            try:
+                SystemEvents.PowerModeChanged += power_handler
+                attached_power = True
+                SystemEvents.DisplaySettingsChanged += display_handler
+                attached_display = True
+                SystemEvents.SessionSwitch += session_handler
+                attached_session = True
+            except Exception:
+                if attached_session:
+                    with contextlib.suppress(Exception):
+                        SystemEvents.SessionSwitch -= session_handler
+                if attached_display:
+                    with contextlib.suppress(Exception):
+                        SystemEvents.DisplaySettingsChanged -= display_handler
+                if attached_power:
+                    with contextlib.suppress(Exception):
+                        SystemEvents.PowerModeChanged -= power_handler
+                return False
+
+            self._system_events = SystemEvents
+            self._power_handler = power_handler
+            self._display_handler = display_handler
+            self._session_handler = session_handler
+            self._attached = True
+            return True
+
+    def detach(self) -> None:
+        """Idempotently unsubscribe all attached SystemEvents handlers."""
+        with self._lock:
+            system_events = self._system_events
+            power_handler = self._power_handler
+            display_handler = self._display_handler
+            session_handler = self._session_handler
+
+            self._system_events = None
+            self._power_handler = None
+            self._display_handler = None
+            self._session_handler = None
+            self._attached = False
+
+            if system_events is None:
+                return
+            if power_handler is not None:
+                with contextlib.suppress(Exception):
+                    system_events.PowerModeChanged -= power_handler
+            if display_handler is not None:
+                with contextlib.suppress(Exception):
+                    system_events.DisplaySettingsChanged -= display_handler
+            if session_handler is not None:
+                with contextlib.suppress(Exception):
+                    system_events.SessionSwitch -= session_handler
+
+
+def attach_windows_display_listeners(
+    window: Any,
+    on_change: Callable[[str], None],
+) -> WindowSystemEventsWatcher:
+    """Attach Windows SystemEvents listeners and return a watcher with detach()."""
+    watcher = WindowSystemEventsWatcher(on_change)
+    if window is not None:
+        watcher.attach()
+    return watcher
+
+
 def apply_restored_bounds(
     window: Any,
     restore_bounds: tuple[int, int, int, int] | None,
     default_width_logical: int,
     default_height_logical: int,
 ) -> bool:
-    """Restore saved bounds if valid, otherwise center default logical size in rcWork."""
+    """Restore saved bounds (clamped to rcWork if available) or center default logical size."""
     hwnd = get_window_hwnd(window)
     if hwnd is None:
         return False
+    work_area = get_monitor_work_area(hwnd)
     if restore_bounds is not None and restore_bounds[2] > 0 and restore_bounds[3] > 0:
-        x, y, width, height = restore_bounds
+        target = (
+            clamp_bounds_to_work_area(restore_bounds, work_area)
+            if work_area is not None
+            else restore_bounds
+        )
+        x, y, width, height = target
         return set_window_bounds(hwnd, x, y, width, height)
 
-    work_area = get_monitor_work_area(hwnd)
     if work_area is None:
         return False
     scale = get_window_dpi_scale(hwnd)
@@ -327,24 +704,11 @@ def _post_nclbuttondown(window: Any, hit_test: int) -> bool:
         user32.ReleaseCapture()
         return bool(user32.PostMessageW(wintypes.HWND(hwnd), WM_NCLBUTTONDOWN, hit_test, lparam))
 
+    native = getattr(window, "native", None)
+    if native is not None:
+        ok, result = _invoke_on_ui_thread(native, _begin_action)
+        return bool(result) if ok else False
     try:
-        native = getattr(window, "native", None)
-        if native is not None and getattr(native, "InvokeRequired", False):
-            invoke = getattr(native, "Invoke", None)
-            if not callable(invoke):
-                return False
-            result = [False]
-
-            def _run() -> None:
-                result[0] = _begin_action()
-
-            try:
-                from System import Action  # type: ignore[import-not-found]
-
-                invoke(Action(_run))
-                return bool(result[0])
-            except Exception:
-                return False
         return _begin_action()
     except Exception:
         return False
@@ -393,26 +757,8 @@ def set_window_min_size(
         native.MinimumSize = Size(target_w, target_h)
         return True
 
-    try:
-        if getattr(native, "InvokeRequired", False):
-            invoke = getattr(native, "Invoke", None)
-            if not callable(invoke):
-                return False
-            result = [False]
-
-            def _run() -> None:
-                result[0] = _apply_min_size()
-
-            try:
-                from System import Action  # type: ignore[import-not-found]
-
-                invoke(Action(_run))
-                return bool(result[0])
-            except Exception:
-                return False
-        return _apply_min_size()
-    except Exception:
-        return False
+    ok, result = _invoke_on_ui_thread(native, _apply_min_size)
+    return bool(result) if ok else False
 
 
 __all__ = [
@@ -428,21 +774,28 @@ __all__ = [
     "HTTOPRIGHT",
     "MONITOR_DEFAULTTONEAREST",
     "RESIZE_EDGE_HITTEST",
-    "ResizeEdge",
     "SWP_FRAMECHANGED",
     "SWP_NOZORDER",
     "SWP_SHOWWINDOW",
     "VK_LBUTTON",
     "WM_NCLBUTTONDOWN",
+    "ResizeEdge",
+    "WindowSystemEventsWatcher",
     "apply_maximized_bounds",
     "apply_restored_bounds",
+    "attach_windows_display_listeners",
+    "bounds_overflow_work_area",
+    "clamp_bounds_to_work_area",
     "compute_centered_bounds",
     "compute_default_restored_bounds",
     "get_monitor_work_area",
     "get_window_dpi_scale",
     "get_window_hwnd",
     "get_window_rect",
+    "is_native_window_maximized",
     "is_windows",
+    "reconcile_window_bounds",
+    "reset_native_window_state_normal",
     "set_window_bounds",
     "set_window_min_size",
     "start_native_drag",

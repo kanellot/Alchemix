@@ -32,6 +32,8 @@ from alchemix.window_bounds import (
     apply_restored_bounds,
     get_window_hwnd,
     get_window_rect,
+    is_native_window_maximized,
+    reset_native_window_state_normal,
     set_window_min_size,
     start_native_drag,
     start_native_resize,
@@ -310,8 +312,16 @@ def build_system_router(state: AppState) -> APIRouter:
     async def get_window_state() -> dict[str, bool]:
         if state.window is None:
             return {"is_maximized": False, "native_drag": bool(state.use_native_drag)}
+        native_maximized = (
+            await asyncio.to_thread(is_native_window_maximized, state.window)
+            if state.use_native_drag
+            else False
+        )
+        effective_maximized = bool(state.is_maximized or native_maximized)
+        if native_maximized and not state.is_maximized:
+            state.is_maximized = True
         return {
-            "is_maximized": bool(state.is_maximized),
+            "is_maximized": effective_maximized,
             "native_drag": bool(state.use_native_drag),
         }
 
@@ -333,8 +343,13 @@ def build_system_router(state: AppState) -> APIRouter:
             return {"ok": False, "is_maximized": False}
         try:
             if state.use_native_drag:
-                if state.is_maximized:
-                    ok = apply_restored_bounds(
+                native_maximized = await asyncio.to_thread(is_native_window_maximized, window)
+                effective_maximized = bool(state.is_maximized or native_maximized)
+                if effective_maximized:
+                    if native_maximized:
+                        await asyncio.to_thread(reset_native_window_state_normal, window)
+                    ok = await asyncio.to_thread(
+                        apply_restored_bounds,
                         window,
                         state.restore_bounds,
                         state.restore_width,
@@ -348,7 +363,7 @@ def build_system_router(state: AppState) -> APIRouter:
                     current_rect = get_window_rect(hwnd)
                     if current_rect is not None:
                         state.restore_bounds = current_rect
-                bounds = apply_maximized_bounds(window)
+                bounds = await asyncio.to_thread(apply_maximized_bounds, window)
                 if bounds is not None:
                     state.is_maximized = True
                 return {"ok": bounds is not None, "is_maximized": bool(state.is_maximized)}
