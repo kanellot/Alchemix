@@ -60,7 +60,10 @@ def compute_ui_graphics_hash(root: Path = UI_GRAPHICS_DIR) -> tuple[str, list[st
         rel_paths.append(rel)
         digest.update(rel.encode("utf-8"))
         digest.update(b"\0")
-        digest.update(file_path.read_bytes())
+        raw = file_path.read_bytes()
+        if b"\x00" not in raw:
+            raw = raw.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        digest.update(raw)
         digest.update(b"\0")
     return digest.hexdigest(), rel_paths
 
