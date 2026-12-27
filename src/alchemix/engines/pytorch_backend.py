@@ -6,7 +6,6 @@ import contextlib
 import gc
 import json
 import logging
-import os
 import re
 import sys
 import tempfile
@@ -16,6 +15,7 @@ from importlib import resources
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from alchemix.core.cpu_tuning import detect_physical_cpu_cores
 from alchemix.core.errors import InferenceOomError
 from alchemix.engines.base import BackendName, ModelSpec, ProgressCallback
 
@@ -298,7 +298,7 @@ class PyTorchBackend:
             import torch
 
             if self._device == "cpu":
-                physical = max(1, (os.cpu_count() or 2) // 2)
+                physical = detect_physical_cpu_cores()
                 torch.set_num_threads(physical)
         except ImportError as exc:
             raise RuntimeError("PyTorch is not installed in the active environment.") from exc
@@ -306,10 +306,11 @@ class PyTorchBackend:
         _verify_device_available(torch, self._device)
         use_autocast = self._device.startswith(("cuda", "rocm", "xpu"))
         logger.info(
-            "PyTorchBackend verified device=%s torch=%s use_autocast=%s",
+            "PyTorchBackend verified device=%s torch=%s use_autocast=%s torch_num_threads=%d",
             self._device,
             getattr(torch, "__version__", "unknown"),
             use_autocast,
+            torch.get_num_threads(),
         )
 
         try:
