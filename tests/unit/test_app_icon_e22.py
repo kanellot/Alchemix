@@ -6,6 +6,7 @@ import struct
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -38,6 +39,71 @@ class TestAppIconAssets(unittest.TestCase):
         self.assertEqual(ihdr_len, 13)
         width, height = struct.unpack(">II", data[16:24])
         self.assertEqual((width, height), (512, 512))
+
+    def test_png_corners_are_transparent(self) -> None:
+        png_path = ASSETS_DIR / "alchemix.png"
+        data = png_path.read_bytes()
+        pos = 8
+        width = height = bit_depth = color_type = 0
+        idat_parts: list[bytes] = []
+        while pos + 8 <= len(data):
+            chunk_len, chunk_type = struct.unpack(">I4s", data[pos : pos + 8])
+            chunk_data = data[pos + 8 : pos + 8 + chunk_len]
+            if chunk_type == b"IHDR":
+                width, height, bit_depth, color_type, _comp, _filt, interlace = struct.unpack(
+                    ">IIBBBBB", chunk_data
+                )
+                self.assertEqual(bit_depth, 8)
+                self.assertEqual(color_type, 6, "Expected RGBA PNG (color_type=6)")
+                self.assertEqual(interlace, 0, "Expected non-interlaced PNG")
+            elif chunk_type == b"IDAT":
+                idat_parts.append(chunk_data)
+            elif chunk_type == b"IEND":
+                break
+            pos += 12 + chunk_len
+
+        raw = zlib.decompress(b"".join(idat_parts))
+        bpp = 4
+        stride = width * bpp
+        rows: list[bytearray] = []
+        offset = 0
+        for y in range(height):
+            filt = raw[offset]
+            offset += 1
+            row = bytearray(raw[offset : offset + stride])
+            offset += stride
+            prev = rows[y - 1] if y > 0 else bytearray(stride)
+            if filt == 1:  # Sub
+                for i in range(bpp, stride):
+                    row[i] = (row[i] + row[i - bpp]) & 0xFF
+            elif filt == 2:  # Up
+                for i in range(stride):
+                    row[i] = (row[i] + prev[i]) & 0xFF
+            elif filt == 3:  # Average
+                for i in range(stride):
+                    left = row[i - bpp] if i >= bpp else 0
+                    row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+            elif filt == 4:  # Paeth
+                for i in range(stride):
+                    a = row[i - bpp] if i >= bpp else 0
+                    b = prev[i]
+                    c = prev[i - bpp] if i >= bpp else 0
+                    p = a + b - c
+                    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                    pr = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                    row[i] = (row[i] + pr) & 0xFF
+            elif filt != 0:
+                self.fail(f"Unsupported PNG filter type: {filt}")
+            rows.append(row)
+
+        corners = {
+            "TL": rows[0][3],
+            "TR": rows[0][(width - 1) * bpp + 3],
+            "BL": rows[height - 1][3],
+            "BR": rows[height - 1][(width - 1) * bpp + 3],
+        }
+        for name, alpha in corners.items():
+            self.assertEqual(alpha, 0, f"Corner {name} alpha is {alpha}, expected 0")
 
     def test_ico_header_and_embedded_sizes(self) -> None:
         ico_path = ASSETS_DIR / "alchemix.ico"
