@@ -119,14 +119,22 @@ function renderTaskBreakdown(summary: ModeSummary): string {
 }
 
 function buildBackendDescription(backend: string, hw: HardwareProfile): { text: string; accelerated: boolean } {
+  const normalized = backend.toLowerCase();
+  const suffix = hw.backend_override
+    ? " (override)"
+    : hw.backend_source === "fallback"
+      ? " (fallback)"
+      : "";
+  if (normalized === "cpu") {
+    return {
+      text: `CPU${suffix} · ${hw.cpu_cores_physical} CPU cores`,
+      accelerated: false,
+    };
+  }
   const gpuText = hw.selected_gpu
     ? `${hw.selected_gpu.name}${hw.selected_gpu.vram_gb > 0 ? ` (${Math.round(hw.selected_gpu.vram_gb * 10) / 10} GB VRAM)` : ""}`
     : `${hw.cpu_cores_physical} CPU cores`;
-  const normalized = backend.toLowerCase();
-  if (normalized === "cpu") {
-    return { text: `CPU · ${gpuText}`, accelerated: false };
-  }
-  return { text: `${backend.toUpperCase()} · ${gpuText}`, accelerated: true };
+  return { text: `${backend.toUpperCase()}${suffix} · ${gpuText}`, accelerated: true };
 }
 
 export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement {
@@ -134,7 +142,7 @@ export function renderModeManagerView(props: ModeManagerViewProps): HTMLElement 
   main.className = "bg2-models-container";
 
   const allowedSet = new Set<ModeId>(props.hardware.allowed_modes);
-  const backendId = props.activeBackend ?? props.hardware.recommended_backend;
+  const backendId = props.hardware.effective_backend ?? props.hardware.recommended_backend;
   const backendInfo = buildBackendDescription(backendId, props.hardware);
 
   const bannerHtml = props.showZeroModesBanner

@@ -62,6 +62,11 @@ export interface HardwareProfile {
   gpus: GPUAdapterInfo[];
   selected_gpu: GPUAdapterInfo | null;
   recommended_backend: BackendId;
+  effective_backend?: BackendId;
+  detected_backend?: BackendId;
+  configured_backend?: BackendId | null;
+  backend_source?: "override" | "config" | "detected" | "fallback";
+  backend_override?: boolean;
   allowed_modes: ModeId[];
   recommended_mode: ModeId;
   warnings: Array<{ code?: string; error_code?: string; i18n_key?: string; message?: string; driver_version?: string }>;

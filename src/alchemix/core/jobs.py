@@ -29,6 +29,10 @@ from alchemix.core.logging_utils import (
     attach_subprocess_file_handler,
     detach_subprocess_file_handler,
 )
+from alchemix.core.runtime_backend import (
+    get_cached_hardware_profile,
+    resolve_effective_backend,
+)
 from alchemix.engines.base import TaskType
 from alchemix.engines.router import InferenceRouter
 from alchemix.installer.manager import ModeManager
@@ -519,6 +523,18 @@ class JobManager:
 
             ctx = multiprocessing.get_context("spawn")
             ipc_queue = ctx.Queue()
+            configured_or_explicit = hardware_backend or config.active_backend
+            detected_backend: str | None = None
+            if configured_or_explicit is None:
+                try:
+                    profile = get_cached_hardware_profile()
+                    detected_backend = profile.to_dict().get("recommended_backend")
+                except Exception:
+                    detected_backend = None
+            effective = resolve_effective_backend(
+                configured_or_explicit,
+                detected_backend=detected_backend,
+            )
             kwargs: dict[str, Any] = {
                 "job_id": job_id,
                 "task": task,
@@ -529,7 +545,7 @@ class JobManager:
                 "manifest_path": (
                     str(self.manifest_path) if self.manifest_path is not None else None
                 ),
-                "hardware_backend": hardware_backend or config.active_backend or "cpu",
+                "hardware_backend": effective.backend,
                 "chunk_size": chunk_size,
             }
             if (
@@ -557,6 +573,9 @@ class JobManager:
                     task=task,
                     mode=active_mode,
                     backend=kwargs["hardware_backend"],
+                    configured_backend=effective.configured_backend,
+                    backend_source=effective.source,
+                    backend_override=effective.is_override,
                 )
         except Exception:
             with self._lock:

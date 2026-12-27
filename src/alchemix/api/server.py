@@ -16,6 +16,7 @@ from alchemix.core.config import ConfigManager, get_models_dir
 from alchemix.core.errors import AlchemixError
 from alchemix.core.jobs import JobManager
 from alchemix.core.logging_utils import DiagnosticLogManager, get_logs_dir
+from alchemix.core.runtime_backend import get_cached_hardware_profile
 from alchemix.installer.manager import ModeManager
 from alchemix.installer.manifest import ModelsManifest, load_manifest
 
@@ -51,6 +52,7 @@ class AppState:
     event_hub: EventHub = field(default_factory=EventHub)
     frontend_dist: Path = field(default_factory=lambda: DEFAULT_FRONTEND_DIST)
     diagnostic_logger: DiagnosticLogManager | None = None
+    hardware_profile: Any = None
     window: Any = None
     is_maximized: bool = False
     restore_bounds: tuple[int, int, int, int] | None = None
@@ -65,6 +67,11 @@ class AppState:
     def __post_init__(self) -> None:
         if self.diagnostic_logger is None:
             self.diagnostic_logger = DiagnosticLogManager(logs_dir=get_logs_dir(self.models_dir.parent))
+
+    def get_hardware_profile(self) -> Any:
+        if self.hardware_profile is None:
+            self.hardware_profile = get_cached_hardware_profile()
+        return self.hardware_profile
 
     @property
     def mode_manager(self) -> ModeManager:

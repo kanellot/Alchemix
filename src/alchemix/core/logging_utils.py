@@ -191,14 +191,18 @@ def build_session_header(
     active_backend: str | None = None,
     active_mode: str | None = None,
     installed_modes: list[str] | None = None,
+    hardware_profile: Any = None,
+    configured_backend: str | None = None,
+    backend_source: str | None = None,
+    backend_override: bool | None = None,
 ) -> dict[str, Any]:
     """Build a structured session header for diagnostic logs without crashing on probes."""
     hardware_info: dict[str, Any] = {}
     recommended_backend: str | None = None
     try:
-        from launcher.detect_hardware import detect_hardware
+        from alchemix.core.runtime_backend import get_cached_hardware_profile
 
-        profile = detect_hardware()
+        profile = hardware_profile if hardware_profile is not None else get_cached_hardware_profile()
         hardware_info = profile.to_dict()
         recommended_backend = hardware_info.get("recommended_backend")
     except Exception as exc:
@@ -212,6 +216,9 @@ def build_session_header(
         "arch": platform.machine(),
         "recommended_backend": recommended_backend,
         "active_backend": active_backend,
+        "configured_backend": configured_backend,
+        "backend_source": backend_source,
+        "backend_override": backend_override,
         "active_mode": active_mode,
         "installed_modes": list(installed_modes) if installed_modes is not None else [],
         "hardware": hardware_info,

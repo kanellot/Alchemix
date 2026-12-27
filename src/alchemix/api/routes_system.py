@@ -23,6 +23,7 @@ from alchemix.core.logging_utils import (
     MAX_CLIENT_ERROR_STACK_LEN,
     build_session_header,
 )
+from alchemix.core.runtime_backend import resolve_effective_backend
 from alchemix.window_bounds import (
     apply_maximized_bounds,
     apply_restored_bounds,
@@ -150,10 +151,20 @@ def build_system_router(state: AppState) -> APIRouter:
 
     @router.get("/hardware")
     async def get_hardware() -> dict[str, Any]:
-        from launcher.detect_hardware import detect_hardware
-
-        profile = detect_hardware()
-        return profile.to_dict()
+        profile = state.get_hardware_profile()
+        base_dict = dict(profile.to_dict())
+        detected_backend = base_dict.get("recommended_backend")
+        eff = resolve_effective_backend(
+            state.config_manager.load().active_backend,
+            detected_backend=detected_backend,
+        )
+        base_dict["detected_backend"] = detected_backend
+        base_dict["recommended_backend"] = eff.backend
+        base_dict["effective_backend"] = eff.backend
+        base_dict["configured_backend"] = eff.configured_backend
+        base_dict["backend_source"] = eff.source
+        base_dict["backend_override"] = eff.is_override
+        return base_dict
 
     @router.get("/config")
     async def get_config() -> dict[str, Any]:
@@ -178,10 +189,25 @@ def build_system_router(state: AppState) -> APIRouter:
         if "enable_diagnostic_logs" in changes and state.diagnostic_logger is not None:
             header = None
             if updated.enable_diagnostic_logs:
+                hw_profile = None
+                detected_backend: str | None = None
+                try:
+                    hw_profile = state.get_hardware_profile()
+                    detected_backend = hw_profile.to_dict().get("recommended_backend")
+                except Exception:
+                    hw_profile = None
+                eff = resolve_effective_backend(
+                    updated.active_backend,
+                    detected_backend=detected_backend,
+                )
                 header = build_session_header(
-                    active_backend=updated.active_backend,
+                    active_backend=eff.backend,
                     active_mode=updated.active_mode,
                     installed_modes=list(updated.installed_modes),
+                    hardware_profile=hw_profile,
+                    configured_backend=eff.configured_backend,
+                    backend_source=eff.source,
+                    backend_override=eff.is_override,
                 )
             state.diagnostic_logger.configure(
                 updated.enable_diagnostic_logs,

@@ -413,10 +413,16 @@ async function startModeDownload(
     if (plan.assets_to_download.length === 0) {
       if (opts.fromOnboarding) {
         try {
-          await api.patchConfig({
-            onboarding_completed: true,
-            active_backend: state.hardware?.recommended_backend,
-          });
+          const canPersistBackend =
+            !state.hardware?.backend_override && state.hardware?.backend_source !== "fallback";
+          await api.patchConfig(
+            canPersistBackend
+              ? {
+                  onboarding_completed: true,
+                  active_backend: state.hardware?.detected_backend ?? state.hardware?.recommended_backend,
+                }
+              : { onboarding_completed: true },
+          );
         } catch {
           // Proceed after activating/refreshing the already-installed mode.
         }
@@ -590,10 +596,16 @@ async function handleWsEvent(event: WsEvent): Promise<void> {
     if (event.type === "download.completed") {
       if (fromOnboarding) {
         try {
-          await api.patchConfig({
-            onboarding_completed: true,
-            active_backend: state.hardware?.recommended_backend,
-          });
+          const canPersistBackend =
+            !state.hardware?.backend_override && state.hardware?.backend_source !== "fallback";
+          await api.patchConfig(
+            canPersistBackend
+              ? {
+                  onboarding_completed: true,
+                  active_backend: state.hardware?.detected_backend ?? state.hardware?.recommended_backend,
+                }
+              : { onboarding_completed: true },
+          );
         } catch {
           // Keep progressing to workspace after refreshing real config.
         }
@@ -920,7 +932,17 @@ function renderModalLayer(): void {
   }
 
   if (m.kind === "job-progress" && state.originalAudio) {
-    const backendLabel = (state.config?.active_backend ?? state.hardware?.recommended_backend ?? "cpu").toUpperCase();
+    const effBackend =
+      state.hardware?.effective_backend ??
+      state.hardware?.recommended_backend ??
+      state.config?.active_backend ??
+      "cpu";
+    const backendSuffix = state.hardware?.backend_override
+      ? " (override)"
+      : state.hardware?.backend_source === "fallback"
+        ? " (fallback)"
+        : "";
+    const backendLabel = `${effBackend.toUpperCase()}${backendSuffix}`;
     const handle = createTaskProgressModal({
       coordinator,
       filename: state.originalAudio.filename,
@@ -1119,9 +1141,11 @@ async function bootstrap(): Promise<void> {
 
     const installedMode = catalog.modes.find((m) => m.status === "installed");
     if (installedMode) {
+      const canPersistBackend =
+        !hardware.backend_override && hardware.backend_source !== "fallback";
       const needsConfigSync =
         !config.onboarding_completed ||
-        !config.active_backend ||
+        (canPersistBackend && !config.active_backend) ||
         config.active_mode === null;
       if (needsConfigSync) {
         try {
@@ -1131,10 +1155,15 @@ async function bootstrap(): Promise<void> {
           ) {
             await api.activateMode(installedMode.mode);
           }
-          await api.patchConfig({
-            onboarding_completed: true,
-            active_backend: config.active_backend ?? hardware.recommended_backend,
-          });
+          await api.patchConfig(
+            canPersistBackend
+              ? {
+                  onboarding_completed: true,
+                  active_backend:
+                    config.active_backend ?? hardware.detected_backend ?? hardware.recommended_backend,
+                }
+              : { onboarding_completed: true },
+          );
           await refreshBackendState();
         } catch {
           // Still proceed straight to workspace when a mode is installed on disk.

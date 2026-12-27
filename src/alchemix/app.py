@@ -20,6 +20,10 @@ from alchemix.app_icon import (
 from alchemix.core.config import ConfigManager, get_data_dir, get_models_dir
 from alchemix.core.jobs import cleanup_tmp_jobs
 from alchemix.core.logging_utils import DiagnosticLogManager, build_session_header, get_logs_dir
+from alchemix.core.runtime_backend import (
+    get_cached_hardware_profile,
+    resolve_effective_backend,
+)
 from alchemix.installer.downloader import cleanup_part_files
 from alchemix.window_bounds import (
     apply_maximized_bounds,
@@ -69,12 +73,29 @@ def main() -> None:
 
     removed_tmp, removed_part = run_startup_hygiene(Path(config.output_dir), models_dir)
 
+    hardware_profile = None
+    detected_backend: str | None = None
+    try:
+        hardware_profile = get_cached_hardware_profile()
+        detected_backend = hardware_profile.to_dict().get("recommended_backend")
+    except Exception:
+        hardware_profile = None
+
+    eff_backend = resolve_effective_backend(
+        config.active_backend,
+        detected_backend=detected_backend,
+    )
+
     diagnostic_logger = DiagnosticLogManager(logs_dir=get_logs_dir(data_dir))
     session_header = (
         build_session_header(
-            active_backend=config.active_backend,
+            active_backend=eff_backend.backend,
             active_mode=config.active_mode,
             installed_modes=list(config.installed_modes),
+            hardware_profile=hardware_profile,
+            configured_backend=eff_backend.configured_backend,
+            backend_source=eff_backend.source,
+            backend_override=eff_backend.is_override,
         )
         if config.enable_diagnostic_logs
         else None
@@ -85,12 +106,16 @@ def main() -> None:
         "Startup hygiene completed",
         removed_tmp=removed_tmp,
         removed_part=removed_part,
+        effective_backend=eff_backend.backend,
+        backend_source=eff_backend.source,
+        backend_override=eff_backend.is_override,
     )
 
     state = AppState(
         config_manager=config_manager,
         models_dir=models_dir,
         diagnostic_logger=diagnostic_logger,
+        hardware_profile=hardware_profile,
     )
     app = create_app(state)
     port = _allocate_ephemeral_port(HOST)
