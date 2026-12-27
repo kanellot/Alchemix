@@ -15,7 +15,7 @@ from importlib import resources
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from alchemix.core.cpu_tuning import detect_physical_cpu_cores
+from alchemix.core.cpu_tuning import CpuTuningPolicy, compute_cpu_tuning_policy
 from alchemix.core.errors import InferenceOomError
 from alchemix.engines.base import BackendName, ModelSpec, ProgressCallback
 
@@ -294,24 +294,40 @@ class PyTorchBackend:
         self._spec = spec
         self._import_error = None
 
+        cpu_policy: CpuTuningPolicy | None = None
         try:
             import torch
 
             if self._device == "cpu":
-                physical = detect_physical_cpu_cores()
-                torch.set_num_threads(physical)
+                cpu_policy = compute_cpu_tuning_policy()
+                torch.set_num_threads(cpu_policy.num_threads)
+                with contextlib.suppress(RuntimeError):
+                    torch.set_num_interop_threads(cpu_policy.interop_threads)
         except ImportError as exc:
             raise RuntimeError("PyTorch is not installed in the active environment.") from exc
 
         _verify_device_available(torch, self._device)
         use_autocast = self._device.startswith(("cuda", "rocm", "xpu"))
-        logger.info(
-            "PyTorchBackend verified device=%s torch=%s use_autocast=%s torch_num_threads=%d",
-            self._device,
-            getattr(torch, "__version__", "unknown"),
-            use_autocast,
-            torch.get_num_threads(),
-        )
+        if cpu_policy is not None:
+            logger.info(
+                "PyTorchBackend verified device=%s torch=%s use_autocast=%s "
+                "cpu_policy=%s torch_num_threads=%d mdxc_overlap=%d demucs_shifts=%d",
+                self._device,
+                getattr(torch, "__version__", "unknown"),
+                use_autocast,
+                cpu_policy.strategy,
+                torch.get_num_threads(),
+                cpu_policy.mdxc_overlap,
+                cpu_policy.demucs_shifts,
+            )
+        else:
+            logger.info(
+                "PyTorchBackend verified device=%s torch=%s use_autocast=%s torch_num_threads=%d",
+                self._device,
+                getattr(torch, "__version__", "unknown"),
+                use_autocast,
+                torch.get_num_threads(),
+            )
 
         try:
             from audio_separator.separator import Separator
@@ -359,13 +375,30 @@ class PyTorchBackend:
                     data: dict[str, Any] = super().load_model_data_using_hash(model_path)
                     return data
 
-            separator = _SoundfileSeparator(
-                model_file_dir=str(spec.local_path.parent),
-                sample_rate=spec.sample_rate,
-                output_format="WAV",
-                use_soundfile=True,
-                use_autocast=use_autocast,
-            )
+            separator_kwargs: dict[str, Any] = {
+                "model_file_dir": str(spec.local_path.parent),
+                "sample_rate": spec.sample_rate,
+                "output_format": "WAV",
+                "use_soundfile": True,
+                "use_autocast": use_autocast,
+            }
+            if cpu_policy is not None:
+                # Pass full dicts because audio-separator replaces rather than merges them.
+                separator_kwargs["mdxc_params"] = {
+                    "segment_size": 256,
+                    "override_model_segment_size": False,
+                    "batch_size": 1,
+                    "overlap": cpu_policy.mdxc_overlap,
+                    "pitch_shift": 0,
+                }
+                separator_kwargs["demucs_params"] = {
+                    "segment_size": "Default",
+                    "shifts": cpu_policy.demucs_shifts,
+                    "overlap": 0.25,
+                    "segments_enabled": True,
+                }
+
+            separator = _SoundfileSeparator(**separator_kwargs)
             separator.load_model(model_filename=spec.local_path.name)
             self._separator = separator
         except ImportError as exc:

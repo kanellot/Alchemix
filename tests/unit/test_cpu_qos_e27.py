@@ -22,6 +22,7 @@ from alchemix.core import cpu_tuning
 from alchemix.core.cpu_tuning import (
     NORMAL_PRIORITY_CLASS,
     PROCESS_POWER_THROTTLING,
+    CpuTuningPolicy,
     detect_physical_cpu_cores,
     disable_windows_power_throttling,
 )
@@ -212,6 +213,14 @@ class TestWiringChecks(unittest.TestCase):
         fake_torch = mock.MagicMock()
         fake_torch.__version__ = "2.5.0+cpu"
         fake_torch.get_num_threads.return_value = 12
+        fake_policy = CpuTuningPolicy(
+            num_threads=12,
+            interop_threads=1,
+            affinity_mask=None,
+            mdxc_overlap=2,
+            demucs_shifts=1,
+            strategy="hybrid_pcores",
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
             ckpt = Path(tmp) / "model.th"
@@ -227,13 +236,13 @@ class TestWiringChecks(unittest.TestCase):
             with (
                 mock.patch.dict(sys.modules, {"torch": fake_torch}),
                 mock.patch(
-                    "alchemix.engines.pytorch_backend.detect_physical_cpu_cores",
-                    return_value=12,
-                ) as mock_detect,
+                    "alchemix.engines.pytorch_backend.compute_cpu_tuning_policy",
+                    return_value=fake_policy,
+                ) as mock_policy,
             ):
                 backend.load_model(spec)
 
-        mock_detect.assert_called_once_with()
+        mock_policy.assert_called_once_with()
         fake_torch.set_num_threads.assert_called_once_with(12)
 
     def test_jobs_subprocess_worker_entry_calls_disable_windows_power_throttling(self) -> None:

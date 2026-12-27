@@ -17,7 +17,11 @@ from pathlib import Path
 from typing import Any, Literal
 
 from alchemix.core.config import ConfigManager, ModeId
-from alchemix.core.cpu_tuning import disable_windows_power_throttling
+from alchemix.core.cpu_tuning import (
+    apply_windows_cpu_affinity,
+    compute_cpu_tuning_policy,
+    disable_windows_power_throttling,
+)
 from alchemix.core.errors import (
     AlchemixError,
     InferenceOomError,
@@ -295,6 +299,14 @@ def _subprocess_worker_entry(
     worker_logger = logging.getLogger("alchemix.jobs.worker")
     qos_info = disable_windows_power_throttling()
     worker_logger.info("Worker CPU QoS tuning: %s", qos_info)
+    if hardware_backend == "cpu":
+        cpu_policy = compute_cpu_tuning_policy()
+        affinity_applied = apply_windows_cpu_affinity(cpu_policy.affinity_mask)
+        worker_logger.info(
+            "Worker CPU tuning policy: %s affinity_applied=%s",
+            cpu_policy,
+            affinity_applied,
+        )
     started = time.perf_counter()
     try:
         from alchemix.installer.manifest import load_manifest
