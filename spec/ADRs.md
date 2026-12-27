@@ -34,7 +34,7 @@ last_updated: "2026-12-18"
 | **ADR-008** | Cancelación Transaccional (0 Residuos en Disco) | Propuesto (Acordado) | `*.part` + SHA-256 en descargas; subproceso aislado + `.tmp_<job_id>/` en inferencia |
 | **ADR-009** | Frontend Web Ligero, Modo Desarrollo Local y CI/CD en GitHub Actions | Propuesto (Acordado) | Vite + TypeScript + `wavesurfer.js` core + hot-reload local + CI/CD matriz `< 80 MB` |
 | **ADR-010** | Carga Bajo Demanda y Política Zero-Idle de Modelos en VRAM/RAM | Propuesto (Acordado) | 0 modelos residentes en *idle*; carga en subproceso aislado y liberación del 100 % VRAM/RAM al terminar |
-| **ADR-011** | Diseño Visual Oficial (Estilo RPG de finales de los 90) y Precocinado de Gráficos UI en Build-Time | En revisión (`v0.1.1`) | `ui_graphics/` + `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/` (0 WebGL en runtime) + fuentes OFL locales |
+| **ADR-011** | Diseño Visual Oficial (Estilo RPG de finales de los 90) y Pipeline de Gráficos UI (`vector_svg_and_webgl`) | En revisión (`v0.1.1`) | `ui_graphics/` + `scripts/bake_ui_assets.py` (stdlib) → SVG nativo + WebGL 3-Pass *event-driven* (0 % GPU en reposo) + fuentes OFL locales |
 
 ---
 
@@ -461,34 +461,32 @@ La identidad visual aprobada para **Alchemix** adopta una estética artesanal es
 ### Decisión
 Adoptar un **pipeline determinista de precocinado de gráficos UI en *build-time***:
 
-1. **Código fuente procedural en `ui_graphics/` (solo desarrollo):** El repositorio mantiene en la carpeta raíz `ui_graphics/` el código procedural fuente (`shaders/` WebGL 3-Pass, `svg_generators/` de pergamino/mármoles/iconos y `bake_harness.html`, adaptados de `pruebas de diseño UI/`), garantizando editabilidad y reproducibilidad 100 % open source. **Se excluye explícitamente del instalador/release final.**
-2. **Precocinado local y versionado conjunto en Git (`scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`):**
-   * El script `scripts/bake_ui_assets.py` (también excluido del release final) se ejecuta **únicamente en la estación de desarrollo** cuando se modifica `ui_graphics/`.
-   * Renderiza los ~15–20 assets optimizados (**~1–2 MB totales**, versionados directamente en Git **sin Git LFS**) hacia **`frontend/public/assets/ui/`** y escribe **`frontend/public/assets/ui/bake_manifest.json`** con el hash determinista de `ui_graphics/`:
-     * Textura de piedra *seamless tileable* (`stone_bg_tile.webp`) y piezas **`9-slice`** (`border-image-slice`) para paneles, cavidades, piedra hundida, losas modales, tarjetas de pergamino, botones ornamentados y scrollbar BG2 (`*_9s.png`), más medallones (`medallion_*.png`).
-     * Iconos vectoriales grabados a pluma y tinta (`icons/*.svg`) y texturas *tileables* de **mármol rojo** (`marble_red_tile.webp`, tareas `04`) y **mármol azul** (`marble_blue_tile.webp`, descargas/reparaciones `08`).
-     * **Tipografías locales `.woff2` (`Uncial Antiqua` y `Almendra`, SIL OFL 1.1)** en `frontend/public/fonts/` para funcionamiento **100 % offline**.
+1. **Código fuente procedural en `ui_graphics/` (solo desarrollo):** El repositorio mantiene en la carpeta raíz `ui_graphics/` el código procedural fuente (`shaders/` WebGL 3-Pass y `svg_generators/` de pergamino/mármoles/iconos, adaptados de `pruebas de diseño UI/`), garantizando editabilidad y reproducibilidad 100 % open source. **Se excluye explícitamente del instalador/release final.**
+2. **Exportación de iconos SVG y manifiesto (`scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`):**
+   * El script `scripts/bake_ui_assets.py` (**100 % Python stdlib**, sin Playwright, Chromium ni Pillow; también excluido del release final) se ejecuta cuando se modifica `ui_graphics/`.
+   * Exporta los **11 iconos SVG** grabados a pluma y tinta hacia **`frontend/public/assets/ui/icons/*.svg`** y escribe **`frontend/public/assets/ui/bake_manifest.json`** (`bake_mode: "vector_svg_and_webgl"`) con el hash determinista de `ui_graphics/`, versionados directamente en Git **sin Git LFS**.
+   * Las **tipografías locales `.woff2` (`Uncial Antiqua` y `Almendra`, SIL OFL 1.1)** se mantienen en `frontend/public/fonts/` para funcionamiento **100 % offline**.
 3. **Validación rápida por hash en CI sin GPU/WebGL y exclusión en release:**
    * En GitHub Actions (`ci.yml` y `release.yml`), **0 GPU, 0 WebGL y 0 navegador headless**: solo se ejecuta un chequeo instantáneo en Python (`< 0.1 s`, `scripts/bake_ui_assets.py --check`) que compara el hash actual de `ui_graphics/` frente a `frontend/public/assets/ui/bake_manifest.json`.
    * Al generar los artefactos de distribución, `scripts/build_local.py` empaqueta `frontend/dist/` (compilado por Vite a partir de `frontend/public/`) y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del release final.
-4. **Runtime ligero sin WebGL (`0 ms` de cálculo):** El frontend de producción (`frontend/dist/`) servido por FastAPI en `pywebview` consume únicamente los assets precocinados y CSS `border-image` (`9-slice`) estándar, logrando **0 % de uso de WebGL / GPU en la UI** en el PC del usuario final.
+4. **Runtime ligero (`vector_svg_and_webgl`, 0 % GPU en reposo):** El frontend de producción (`frontend/dist/`) servido por FastAPI en `pywebview` renderiza **SVG vectorial nativo** junto con piedra tallada **WebGL 3-Pass *event-driven*** (sin bucle `requestAnimationFrame`, **0 % GPU en reposo**, **0 *tiling***) y fallback automático a CSS si WebGL no está disponible.
 
 ### Alternativas Descartadas
-1. **Ejecutar el motor WebGL 3-Pass en tiempo real en el PC del usuario:**
-   * *Motivo de descarte:* Coste de horneado inicial al abrir/redimensionar, posible conflicto de contexto GPU/ANGLE en equipos básicos o Linux WebKit2GTK, y consumo de memoria gráfica en reposo contrario a la filosofía *Zero-Idle* (ADR-010).
+1. **Ejecutar el motor WebGL 3-Pass en bucle continuo (`requestAnimationFrame`) en el PC del usuario:**
+   * *Motivo de descarte:* Consumo constante de GPU en reposo contrario a la filosofía *Zero-Idle* (ADR-010); se sustituye por renderizado *event-driven* bajo demanda con fallback automático a CSS.
 2. **Crear imágenes estáticas manuales sin fuente procedural en el repositorio:**
    * *Motivo de descarte:* Dificulta ajustar colores, biseles, resoluciones o añadir nuevos controles manteniendo coherencia exacta de iluminación y grano mineral.
 3. **Cargar las tipografías `Uncial Antiqua` y `Almendra` desde Google Fonts en runtime:**
    * *Motivo de descarte:* Rompe el principio de aplicación **100 % local y offline** (`SPEC-FUNC §1`).
 
 ### Consecuencias y Mitigaciones
-* **Positivas:** Arranque visual instantáneo (`0 ms` de cálculo gráfico); **0 dependencia de WebGL** en el equipo del usuario; compatibilidad total en WebView2, WKWebView y WebKit2GTK; 100 % offline; assets flexibles a cualquier tamaño de ventana o longitud de texto mediante `9-slice` + truncamiento con tooltip.
+* **Positivas:** Paridad visual 720p–4K sin mosaicos (*tiling*); **0 % GPU en reposo** gracias al renderizado WebGL *event-driven*; fallback automático a CSS en entornos sin WebGL; 100 % offline; `scripts/bake_ui_assets.py` en **100 % stdlib** (sin Playwright, Chromium ni Pillow).
 * **Riesgos y mitigaciones:**
-  * *Tamaño de los assets precocinados en el instalador:* Usar formatos comprimidos optimizados (`WebP`/`PNG` lossless compacto + `SVG` limpio para iconos vectoriales) manteniendo el bundle estático muy por debajo del presupuesto del instalador `< 80 MB` (ADR-003).
+  * *Tamaño del bundle UI en el instalador:* Iconos SVG vectoriales y tipografías `.woff2` locales ocupan una fracción mínima del presupuesto del instalador `< 80 MB` (ADR-003).
   * *Desincronización entre `ui_graphics/` y `frontend/public/assets/ui/`:* Mitigada mediante el chequeo determinista por hash en `bake_manifest.json` (`scripts/bake_ui_assets.py --check`, `< 0.1 s` en Python) ejecutado automáticamente en `ci.yml` y `scripts/build_local.py` sin requerir GPU, WebGL ni navegador *headless* en CI.
 
 > **Adenda Fase 3 (`F3.1` — Evolución desde 15 losetas raster a SVG Vectorial Nativo + WebGL 3-Pass *Event-Driven*):**
-> Para garantizar **paridad visual del 100 % con los mockups del catálogo en cualquier resolución (720p–4K) sin mosaicos (*tiling*)**, Fase 3 sustituye los 15 mapas de bits precocinados (`stone_bg_tile.webp`, `*_9s.png`, `medallion_*.png`, `marble_*_tile.webp`) por una arquitectura híbrida ligera (Opción A confirmada en [borrador_fase3.md](./borrador_fase3.md)):
+> Para garantizar **paridad visual del 100 % con los mockups del catálogo en cualquier resolución (720p–4K) sin mosaicos (*tiling*)**, Fase 3 sustituye los antiguos mapas de bits raster por una arquitectura híbrida ligera (Opción A confirmada en [borrador_fase3.md](./borrador_fase3.md)):
 > * **SVG vectorial nativo (`frontend/src/graphics/svgRenderer.ts`):** pergaminos rasgados (`idx 0/1/2`), filtro de tinta `#bg2-ink-bleed`, barras de mármol rojo (`04`) y azul (`08`), sellos de lacre e iconos grabados a pluma (`icons/*.svg`).
 > * **WebGL 3-Pass *event-driven* (`frontend/src/graphics/stoneWebGL.ts`):** piedra tallada 3D continua renderizada a `devicePixelRatio` nativo **solo bajo demanda** (montaje, cambio de vista/modal, pulsación de botón o redimensionamiento con *debounce*; sin bucle `requestAnimationFrame`, **0 % GPU en reposo** y **0 *tiling***), con **fallback automático a CSS** si WebGL no está disponible.
-> * **`scripts/bake_ui_assets.py`:** pasa a modo `vector_svg_and_webgl` (exporta iconos SVG + `bake_manifest.json` y mantiene `--check` `< 0.1 s` sin Playwright ni navegador *headless*). Se mantiene `version: "0.1.1"` y `status: "approved"` hasta la revisión de serie de Fase 3.
+> * **`scripts/bake_ui_assets.py`:** opera en modo `vector_svg_and_webgl` (**100 % Python stdlib**: exporta 11 iconos SVG + `bake_manifest.json` y mantiene `--check` `< 0.1 s` sin Playwright, Chromium ni Pillow). Se mantiene `version: "0.1.1"` y `status: "approved"` hasta la revisión de serie de Fase 3.

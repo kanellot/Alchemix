@@ -8,7 +8,7 @@ last_updated: "2026-12-23"
 
 # Referencia Oficial de Diseño UI — Alchemix (v0.1.5)
 
-> **Propósito:** Fuente de verdad visual de **Alchemix** (estilo **RPG de finales de los 90** — piedra tallada, pergamino envejecido con tinta rojiza/sepia, jerarquía metálica Oro Luminoso vs. Plata Bruñida y barras de mármol veteado) para implementar el módulo de interfaz de usuario (`F1.5`: `FastAPI` + `pywebview` + Vite/TS + `wavesurfer.js` + assets precocinados vía `ADR-011`) sin ambigüedades.
+> **Propósito:** Fuente de verdad visual de **Alchemix** (estilo **RPG de finales de los 90** — piedra tallada, pergamino envejecido con tinta rojiza/sepia, jerarquía metálica Oro Luminoso vs. Plata Bruñida y barras de mármol veteado) para implementar el módulo de interfaz de usuario (`F1.5`: `FastAPI` + `pywebview` + Vite/TS + `wavesurfer.js` + SVG vectorial nativo y piedra WebGL 3-Pass *event-driven* vía `ADR-011`) sin ambigüedades.
 
 ---
 
@@ -39,13 +39,13 @@ last_updated: "2026-12-23"
    * Cualquier otra acción o cambio de pantalla/modal (pulsar el botón principal, abrir `03`, `05`, `06`, cargar nuevo archivo, iniciar tarea o abrir cualquier modal) **detiene inmediatamente la reproducción activa**.
 8. **Reutilización de plantilla de alerta (`07`):**
    * La misma plantilla de diálogo de error de `07` (pergamino con icono grabado a pluma y tinta) se reutiliza también para **Asset inaccesible por URL / error de integridad SHA-256** (`ERR_ASSET_UNREACHABLE` / `ERR_CHECKSUM_MISMATCH`).
-9. **Arquitectura de Precocinado de Gráficos UI (`ADR-011`):**
-   * El código fuente procedural (WebGL 3-Pass + generadores SVG, adaptado de `pruebas de diseño UI/`) vive en **`ui_graphics/`** (solo desarrollo; **excluido del instalador final**).
-   * El script **`scripts/bake_ui_assets.py`** precocina en la estación de desarrollo los ~15–20 assets (~1–2 MB totales: piedra tileable, marcos/botones `9-slice`, pergaminos, sellos de lacre, iconos y texturas de mármol rojo/azul) hacia **`frontend/public/assets/ui/`** y escribe **`frontend/public/assets/ui/bake_manifest.json`** con el hash de `ui_graphics/`, junto con las tipografías locales `.woff2` (`Uncial Antiqua` y `Almendra`, SIL OFL 1.1) en **`frontend/public/fonts/`**.
-   * En producción, el frontend carga los assets precocinados en **0 ms sin requerir WebGL en tiempo de ejecución**.
+9. **Arquitectura de Gráficos UI (`vector_svg_and_webgl`, `ADR-011`):**
+   * El código fuente procedural (shaders GLSL 3-Pass y generadores SVG, adaptado de `pruebas de diseño UI/`) vive en **`ui_graphics/`** (solo desarrollo; **excluido del instalador final**).
+   * El script **`scripts/bake_ui_assets.py`** (**100 % Python stdlib**, sin Playwright, Chromium ni Pillow) exporta los **11 iconos SVG** hacia **`frontend/public/assets/ui/icons/`** y actualiza **`frontend/public/assets/ui/bake_manifest.json`** con el hash determinista de `ui_graphics/` (`bake_mode: "vector_svg_and_webgl"`), junto con las tipografías locales `.woff2` (`Uncial Antiqua` y `Almendra`, SIL OFL 1.1) en **`frontend/public/fonts/`**.
+   * En producción, el frontend renderiza **SVG vectorial nativo** y un motor **WebGL 3-Pass *event-driven*** para la piedra tallada (**0 % GPU en reposo**, **0 *tiling*** y fallback automático a CSS).
 
 > **Adenda Fase 3 (`F3.1` — Evolución a SVG Vectorial Nativo + WebGL 3-Pass *Event-Driven*):**
-> En Fase 3 se sustituyen las 15 losetas raster estáticas (`stone_bg_tile.webp`, `*_9s.png`, `medallion_*.png`, `marble_*_tile.webp`) por **SVG vectorial nativo** (3 pergaminos rasgados `idx 0/1/2`, `#bg2-ink-bleed`, mármol rojo `04` y azul `08`, iconos a pluma) y un motor **WebGL 3-Pass *event-driven*** (piedra tallada 3D continua a `devicePixelRatio` nativo con **0 % GPU en reposo**, **0 mosaicos/*tiling***, **paridad 720p–4K** y fallback automático a CSS). El pipeline `scripts/bake_ui_assets.py` opera en modo `vector_svg_and_webgl` (iconos SVG + `bake_manifest.json` + `--check` `< 0.1 s` sin Playwright). Las reglas normativas funcionales 1–8 y el catálogo de 10 pantallas siguen plenamente vigentes.
+> En Fase 3 se sustituyeron las antiguas losetas raster estáticas por **SVG vectorial nativo** (3 pergaminos rasgados `idx 0/1/2`, `#bg2-ink-bleed`, mármol rojo `04` y azul `08`, iconos a pluma) y un motor **WebGL 3-Pass *event-driven*** (piedra tallada 3D continua a `devicePixelRatio` nativo con **0 % GPU en reposo**, **0 mosaicos/*tiling***, **paridad 720p–4K** y fallback automático a CSS). El pipeline `scripts/bake_ui_assets.py` opera en modo `vector_svg_and_webgl` (**100 % stdlib**: 11 iconos SVG + `bake_manifest.json` + `--check` `< 0.1 s`, sin Playwright, Chromium ni Pillow). Las reglas normativas funcionales 1–8 y el catálogo de 10 pantallas siguen plenamente vigentes.
 
 > **Adenda Ventana *Frameless* e Inicio Maximizado (`E07` — v0.1.2):**
 > * **Sin barra de título nativa:** La ventana de escritorio arranca con `frameless=True`, `easy_drag=False` y `maximized=True` (preservando `window_width`/`window_height` como tamaño restaurado al desmaximizar).
@@ -79,9 +79,9 @@ last_updated: "2026-12-23"
 
 ---
 
-## Arquitectura de Carpetas UI y Pipeline de Precocinado (*Build-Time Baking*)
+## Arquitectura de Carpetas UI y Pipeline `vector_svg_and_webgl`
 
-Para ofrecer la estética artesanal estilo **RPG de finales de los 90** sin penalizar el arranque, sin requerir WebGL en tiempo de ejecución y sin necesitar GPU ni navegadores *headless* en CI, **Alchemix** separa estrictamente el **código fuente procedural de gráficos** de los **assets precocinados** consumidos por el frontend (`ADR-011`).
+Para ofrecer la estética artesanal estilo **RPG de finales de los 90** con paridad visual en cualquier resolución (720p–4K), **0 % GPU en reposo** y sin requerir GPU ni navegadores *headless* en CI, **Alchemix** separa estrictamente el **código fuente procedural de gráficos** de los **iconos SVG exportados** y el renderizado en runtime (`ADR-011`).
 
 ### 1. Árbol de Carpetas y Responsabilidades
 
@@ -92,42 +92,27 @@ Alchemix/
 │   │   ├── stone_rock_pass.glsl                 # Pase 1: relieve y fracturas de roca mineral
 │   │   ├── stone_sculpt_pass.glsl               # Pase 2: cincelado de biseles y cavidades
 │   │   └── stone_lighting_pass.glsl             # Pase 3: iluminación direccional y oclusión
-│   ├── svg_generators/
-│   │   ├── parchment.js                         # Generador procedural de pergaminos y bordes rasgados
-│   │   ├── marbles.js                           # Generador de vetas de mármol rojo (04) y azul (08)
-│   │   └── icons.js                             # Iconos grabados a pluma/tinta y ornamentos BG2
-│   └── bake_harness.html                        # Entorno local de renderizado WebGL/SVG para precocinado
+│   └── svg_generators/
+│       ├── parchment.js                         # Generador procedural de pergaminos y bordes rasgados
+│       ├── marbles.js                           # Generador de vetas de mármol rojo (04) y azul (08)
+│       └── icons.js                             # Iconos grabados a pluma/tinta y ornamentos BG2
 ├── scripts/
-│   └── bake_ui_assets.py                        # Pipeline local (solo dev; EXCLUIDO del instalador final)
+│   └── bake_ui_assets.py                        # Exportador SVG + validador --check (100 % stdlib; sin Playwright/Chromium/Pillow; excluido del instalador)
 ├── frontend/
-│   ├── public/                                  # VERSIONADO EN GIT (sin Git LFS; ~1–2 MB totales)
+│   ├── public/                                  # VERSIONADO EN GIT (sin Git LFS)
 │   │   ├── fonts/
 │   │   │   └── *.woff2                          # Uncial Antiqua y Almendra (SIL OFL 1.1, 100 % offline)
 │   │   └── assets/
 │   │       └── ui/
-│   │           ├── bake_manifest.json           # Hash determinista de ui_graphics/ + inventario de assets
-│   │           ├── stone_bg_tile.webp           # Fondo de piedra caliza/pizarra seamless tileable
-│   │           ├── panel_9s.png                 # Pieza 9-slice: panel principal elevado
-│   │           ├── sunken_9s.png                # Pieza 9-slice: barra de piedra hundida en sombra
-│   │           ├── recessed_9s.png              # Pieza 9-slice: cavidad rebajada (contenedores)
-│   │           ├── modal_slab_9s.png            # Pieza 9-slice: losa flotante para diálogos modales
-│   │           ├── btn_normal_9s.png            # Pieza 9-slice: botón estándar reposo
-│   │           ├── btn_pressed_9s.png           # Pieza 9-slice: botón estándar pulsado
-│   │           ├── btn_ornate_9s.png            # Pieza 9-slice: botón principal ornamentado reposo
-│   │           ├── btn_ornate_pressed_9s.png    # Pieza 9-slice: botón principal ornamentado pulsado
-│   │           ├── parchment_card_9s.png        # Pieza 9-slice: tarjeta de pergamino envejecido
-│   │           ├── scrollbar_9s.png             # Pieza 9-slice: barra de scroll BG2 (6+ stems)
-│   │           ├── medallion_normal.png         # Medallón circular de control (reposo)
-│   │           ├── medallion_pressed.png        # Medallón circular de control (pulsado)
-│   │           ├── marble_red_tile.webp         # Textura tileable mármol rojo (progreso extracción 04)
-│   │           ├── marble_blue_tile.webp        # Textura tileable mármol azul (progreso descargas 08)
+│   │           ├── bake_manifest.json           # Hash determinista de ui_graphics/ (mode: vector_svg_and_webgl)
 │   │           └── icons/
-│   │               └── *.svg                    # Iconos vectoriales grabados a pluma y tinta
+│   │               └── *.svg                    # 11 iconos vectoriales grabados a pluma y tinta
 │   ├── src/
 │   │   ├── main.ts                              # Punto de entrada y gestor de estado/vistas
+│   │   ├── graphics/                            # Renderizado runtime: svgRenderer.ts y stoneWebGL.ts (event-driven)
 │   │   ├── styles/
 │   │   │   ├── fonts.css                        # Declaraciones @font-face apuntando a /fonts/*.woff2
-│   │   │   └── theme-bg2.css                    # Reglas CSS border-image (9-slice), texturas y paleta BG2
+│   │   │   └── theme-bg2.css                    # Reglas CSS, fallback sin WebGL y paleta BG2
 │   │   ├── i18n/
 │   │   │   ├── index.ts                         # Cargador i18n (orden CAT | ES | EN; defecto: es)
 │   │   │   ├── cat.json
@@ -157,19 +142,19 @@ Alchemix/
         └── api/                                 # Sirve frontend/dist/ como estáticos (0 renderizado gráfico en Python)
 ```
 
-1. **`ui_graphics/` (solo desarrollo):** Contiene los shaders GLSL de 3 pases, los generadores SVG procedurales y `bake_harness.html`. Es la fuente de verdad editable del estilo visual, pero **se excluye completamente del instalador final**.
-2. **`scripts/bake_ui_assets.py` (pipeline local):** Se ejecuta únicamente en la estación de desarrollo cuando cambia algún archivo en `ui_graphics/`. Renderiza los ~15–20 assets optimizados (~1–2 MB en total) dentro de `frontend/public/assets/ui/` y actualiza `frontend/public/assets/ui/bake_manifest.json` con el hash determinista de `ui_graphics/`. También **se excluye del instalador final**.
-3. **`frontend/public/` (versionado en Git, sin Git LFS):** Contiene las tipografías OFL locales (`fonts/*.woff2`) y los assets precocinados (`assets/ui/*`, incluido `bake_manifest.json`). Su peso reducido (~1–2 MB) permite versionarlos directamente en Git sin necesidad de Git LFS.
-4. **`frontend/src/`:** Implementa la aplicación TypeScript/Vite consumiendo los assets de `frontend/public/` vía CSS estándar (`border-image` para piezas `9-slice` y `background-image` para texturas *tileables*) y organizando la interfaz en los 9 componentes de `frontend/src/ui/`.
+1. **`ui_graphics/` (solo desarrollo):** Contiene los shaders GLSL de 3 pases y los generadores SVG procedurales. Es la fuente de verdad editable del estilo visual, pero **se excluye completamente del instalador final**.
+2. **`scripts/bake_ui_assets.py` (100 % Python stdlib):** Se ejecuta en la estación de desarrollo cuando cambia algún archivo en `ui_graphics/` (sin Playwright, Chromium ni Pillow). Exporta los **11 iconos SVG** hacia `frontend/public/assets/ui/icons/` y actualiza `frontend/public/assets/ui/bake_manifest.json` (`bake_mode: "vector_svg_and_webgl"`). También **se excluye del instalador final**.
+3. **`frontend/public/` (versionado en Git, sin Git LFS):** Contiene las tipografías OFL locales (`fonts/*.woff2`), los 11 iconos SVG (`assets/ui/icons/*.svg`) y `bake_manifest.json`.
+4. **`frontend/src/`:** Implementa la aplicación TypeScript/Vite combinando **SVG vectorial nativo**, piedra **WebGL 3-Pass *event-driven*** (sin bucle `requestAnimationFrame`, **0 % GPU en reposo** y fallback automático a CSS en `theme-bg2.css`) y los 9 componentes de `frontend/src/ui/`.
 5. **`frontend/dist/` y `src/alchemix/`:** Vite compila `frontend/src/` y copia `frontend/public/` en `frontend/dist/` (ignorado en Git). En producción, `src/alchemix/api/` sirve `frontend/dist/` y `src/alchemix/app.py` lo muestra en la ventana nativa `pywebview`, sin que Python realice ningún renderizado gráfico.
 
 ### 2. Flujo de Ejecución: Desarrollo vs. CI/GitHub Actions vs. Usuario Final
 
 | Entorno | ¿Ejecuta `bake_ui_assets.py` / WebGL? | Comportamiento exacto |
 | :--- | :---: | :--- |
-| **Estación de Desarrollo** | **Solo si cambia `ui_graphics/`** | El desarrollador ejecuta `uv run python scripts/bake_ui_assets.py` al modificar shaders o generadores en `ui_graphics/`. Esto regenera `frontend/public/assets/ui/` y `bake_manifest.json`, y se hace **commit de ambos** (`ui_graphics/` + `frontend/public/assets/ui/`). En iteraciones sin cambios gráficos, no hace falta re-hornear. |
-| **CI / GitHub Actions (`ci.yml` / `release.yml`)** | **No (0 GPU, 0 WebGL, 0 navegador headless)** | Ejecuta una verificación instantánea en Python (`< 0.1 s`) comparando el hash actual de `ui_graphics/` con `frontend/public/assets/ui/bake_manifest.json` (fallando si alguien modificó `ui_graphics/` sin re-hornear). Al empaquetar, `scripts/build_local.py` compila `frontend/dist/` y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del artefacto de release. |
-| **Ordenador del Usuario Final** | **No (0 WebGL en runtime)** | Carga instantánea en **`0 ms`** mediante CSS `border-image` (`9-slice`) y texturas *tileables* precocinadas, con tipografías `.woff2` (SIL OFL 1.1) **100 % offline** y **0 % de uso de GPU/WebGL** por la interfaz. |
+| **Estación de Desarrollo** | **Solo si cambia `ui_graphics/`** | El desarrollador ejecuta `uv run python scripts/bake_ui_assets.py` (**100 % stdlib**, sin Playwright/Chromium/Pillow) al modificar shaders o generadores en `ui_graphics/`. Regenera `frontend/public/assets/ui/icons/*.svg` y `bake_manifest.json`, y se hace **commit de ambos** (`ui_graphics/` + `frontend/public/assets/ui/`). |
+| **CI / GitHub Actions (`ci.yml` / `release.yml`)** | **No (0 GPU, 0 WebGL, 0 navegador headless)** | Ejecuta una verificación instantánea en Python (`< 0.1 s`, `python scripts/bake_ui_assets.py --check`) comparando el hash actual de `ui_graphics/` con `frontend/public/assets/ui/bake_manifest.json`. Al empaquetar, `scripts/build_local.py` compila `frontend/dist/` y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del artefacto de release. |
+| **Ordenador del Usuario Final** | **WebGL *event-driven* + SVG nativo** | Renderiza SVG vectorial nativo y piedra tallada WebGL 3-Pass solo bajo demanda (montaje, cambio de vista/modal, pulsación o resize con *debounce*; **0 % GPU en reposo**, **0 *tiling***), con **fallback automático a CSS** si WebGL no está disponible y fuentes `.woff2` (SIL OFL 1.1) **100 % offline**. |
 
 ---
 

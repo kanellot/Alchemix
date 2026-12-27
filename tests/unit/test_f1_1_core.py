@@ -45,9 +45,18 @@ class TestPyprojectConfiguration(unittest.TestCase):
         ]
         self.assertIn(expected_extras, conflict_sets)
 
-    def test_playwright_in_dev_dependency_group(self) -> None:
-        dev_group = self.pyproject["dependency-groups"]["dev"]
-        self.assertIn("playwright", dev_group)
+    def test_dependency_groups_exclude_pixel_baking_and_isolate_pyinstaller(self) -> None:
+        dep_groups = self.pyproject["dependency-groups"]
+        dev_group = dep_groups["dev"]
+        packaging_group = dep_groups["packaging"]
+
+        for removed in ("playwright", "pillow", "pyinstaller"):
+            self.assertNotIn(removed, dev_group)
+
+        self.assertIn("pyinstaller", packaging_group)
+
+        for required in ("pytest", "pytest-asyncio", "httpx", "ruff", "mypy"):
+            self.assertIn(required, dev_group)
 
 
 class TestModelsManifest(unittest.TestCase):

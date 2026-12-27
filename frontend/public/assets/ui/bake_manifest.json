@@ -1,9 +1,8 @@
 {
   "schema_version": "0.1.1",
   "bake_mode": "vector_svg_and_webgl",
-  "ui_graphics_sha256": "58e431241c8656293e507e6854f8d85c4af0074371fa35846f01b5cc1c8e1320",
+  "ui_graphics_sha256": "c1c798e91cb7d0926e994875e7e971fb59acff90c3e7fe75f48b6d4aac39245e",
   "source_files": [
-    "bake_harness.html",
     "shaders/stone_lighting_pass.glsl",
     "shaders/stone_rock_pass.glsl",
     "shaders/stone_sculpt_pass.glsl",

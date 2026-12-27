@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import sys
 import tempfile
 import unittest
@@ -128,14 +129,24 @@ class TestWorkflowsAndIntegrationPolish(unittest.TestCase):
         self.assertIn("mypy", ci_text)
         self.assertIn("npm --prefix frontend ci", ci_text)
         self.assertIn("npm --prefix frontend run build", ci_text)
-        # Must NOT run Playwright/WebGL baking in CI.
-        self.assertNotIn("playwright install", ci_text.lower())
+        # Must NOT run Playwright/WebGL baking or install playwright/pillow/pyinstaller in CI.
+        ci_lower = ci_text.lower()
+        self.assertNotIn("playwright install", ci_lower)
+        for forbidden in ("playwright", "pillow", "pyinstaller"):
+            self.assertNotIn(forbidden, ci_lower)
+
+    def test_bake_harness_removed_from_repo_and_manifest(self) -> None:
+        self.assertFalse((ROOT / "ui_graphics" / "bake_harness.html").exists())
+        manifest_path = ROOT / "frontend" / "public" / "assets" / "ui" / "bake_manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertNotIn("bake_harness.html", manifest.get("source_files", []))
+        self.assertNotIn("bake_harness.html", manifest.get("baked_assets", []))
 
     def test_release_workflow_matrix_and_artifacts(self) -> None:
         rel_text = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         for runner in ("windows-latest", "ubuntu-latest", "macos-15"):
             self.assertIn(runner, rel_text)
-        self.assertIn("scripts/build_local.py", rel_text)
+        self.assertIn("uv run --no-default-groups python scripts/build_local.py", rel_text)
         self.assertIn("SHA256SUMS.txt", rel_text)
         self.assertNotIn("playwright install", rel_text.lower())
 

@@ -36,7 +36,7 @@ Alchemix/
 │   ├── vite.config.ts         # HMR en 127.0.0.1:5173 con proxy /api y /ws → 127.0.0.1:8765
 │   ├── public/
 │   │   ├── fonts/             # Fuentes locales offline SIL OFL 1.1 (*.woff2)
-│   │   └── assets/ui/         # Assets precocinados (SVG/PNG) + bake_manifest.json
+│   │   └── assets/ui/         # 11 iconos SVG exportados + bake_manifest.json (vector_svg_and_webgl)
 │   ├── dist/                  # Salida de Vite (ignorada en Git; servida por FastAPI)
 │   └── src/
 │       ├── main.ts            # Entrada principal, rutas (workspace / modes / onboarding) y modales
@@ -53,7 +53,7 @@ Alchemix/
 ├── manifests/
 │   └── models_manifest.json   # Catálogo de modelos v0.1 (MIT, gated: false, requisitos, SHA-256)
 ├── scripts/
-│   ├── bake_ui_assets.py      # Precocinado UI (Playwright) + exportación SVG + validador --check
+│   ├── bake_ui_assets.py      # Exportación SVG (100 % stdlib, sin Playwright/Chromium/Pillow) + validador --check
 │   └── build_local.py         # Empaquetado multiplataforma local/CI (< 80 MB) + --install-local
 ├── src/alchemix/
 │   ├── app.py                 # Higiene de arranque, FastAPI en 127.0.0.1:0 y ventana pywebview
@@ -64,7 +64,7 @@ Alchemix/
 │   ├── tasks/                 # base.py, acapella.py, instrumental.py, stems.py
 │   └── api/                   # server.py (factory create_app), routes_*.py, ws.py
 ├── tests/                     # Suite de pruebas unitarias e integración sin GPU (unittest)
-├── ui_graphics/               # Solo desarrollo (excluido del release): shaders GLSL, SVG generators, bake_harness.html
+├── ui_graphics/               # Solo desarrollo (excluido del release): shaders GLSL 3-Pass y SVG generators
 ├── pyproject.toml             # Dependencias base, extras mutuamente excluyentes y config ruff/mypy/pytest
 └── uv.lock                    # Lockfile reproducible multiplataforma
 ```
@@ -135,33 +135,23 @@ npm --prefix frontend run typecheck
 
 ---
 
-## 4. Pipeline de precocinado de gráficos UI y fuentes offline (`ADR-011`)
+## 4. Pipeline de gráficos UI (`vector_svg_and_webgl`) y fuentes offline (`ADR-011`)
 
-En producción, **Alchemix ejecuta 0 WebGL en tiempo de ejecución**. Todo el código fuente procedural del tema BG2 (shaders GLSL 3-pass, generadores SVG de iconos/mármoles/pergaminos y `bake_harness.html`) vive exclusivamente en `ui_graphics/` y se precocina hacia `frontend/public/assets/ui/` junto con `bake_manifest.json`.
+La interfaz de **Alchemix** combina **SVG vectorial nativo** (pergaminos rasgados, mármol rojo/azul, sellos de lacre e iconos a pluma) y un motor de piedra tallada **WebGL 3-Pass *event-driven*** (renderizado bajo demanda a `devicePixelRatio` nativo, **0 % GPU en reposo** y fallback automático a CSS). Todo el código fuente procedural del tema BG2 (shaders GLSL 3-Pass y generadores SVG de iconos/mármoles/pergaminos) vive exclusivamente en `ui_graphics/` (excluido del release).
 
-### Modos de `scripts/bake_ui_assets.py`
+### Modos de `scripts/bake_ui_assets.py` (100 % Python stdlib)
 
-1. **Precocinado completo (estación de desarrollo con Playwright Chromium):**
+No requiere Playwright, Chromium headless ni Pillow:
 
-   Necesario cuando se modifican shaders, texturas raster o `ui_graphics/bake_harness.html`. Exporta los iconos SVG y renderiza/captura cada asset `data-asset` desde Chromium headless en `frontend/public/assets/ui/`.
+1. **Exportación de iconos SVG y manifiesto (`bake_mode: "vector_svg_and_webgl"`):**
+
+   Exporta los **11 iconos SVG** desde `ui_graphics/svg_generators/icons.js` hacia `frontend/public/assets/ui/icons/*.svg` y regenera `frontend/public/assets/ui/bake_manifest.json`:
 
    ```bash
-   # Si es la primera vez con Playwright en la máquina:
-   uv run playwright install chromium
-
-   # Ejecutar precocinado completo + actualizar bake_manifest.json:
    uv run python scripts/bake_ui_assets.py
    ```
 
-2. **Exportación rápida de iconos SVG y manifiesto (solo stdlib, sin navegador):**
-
-   Actualiza `frontend/public/assets/ui/icons/*.svg`, el `README.md` de fuentes y `bake_manifest.json` (`bake_mode: "manifest_and_icons"`):
-
-   ```bash
-   uv run python scripts/bake_ui_assets.py --write-manifest-only
-   ```
-
-3. **Verificación determinista en CI y build (`< 0.1 s`, 0 GPU / 0 WebGL / 0 navegador):**
+2. **Verificación determinista en CI y build (`< 0.1 s`, 0 GPU / 0 navegador):**
 
    Compara el hash SHA-256 determinista de `ui_graphics/` contra `ui_graphics_sha256` en `frontend/public/assets/ui/bake_manifest.json`:
 
@@ -169,7 +159,7 @@ En producción, **Alchemix ejecuta 0 WebGL en tiempo de ejecución**. Todo el c�
    python scripts/bake_ui_assets.py --check
    ```
 
-> **Estado actual:** el repositorio se entrega con `bake_manifest.json` en modo `manifest_and_icons` (11 iconos SVG exportados desde `ui_graphics/svg_generators/icons.js`). Si modificas cualquier archivo en `ui_graphics/`, regenera `bake_manifest.json` y confirma ambos directorios juntos en Git.
+> **Estado actual:** `bake_manifest.json` opera en modo `vector_svg_and_webgl` (11 iconos SVG exportados desde `ui_graphics/svg_generators/icons.js`). Si modificas cualquier archivo en `ui_graphics/`, ejecuta `python scripts/bake_ui_assets.py` y confirma ambos directorios juntos en Git.
 
 ### Fuentes locales offline (SIL OFL 1.1)
 

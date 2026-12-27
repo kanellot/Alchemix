@@ -21,7 +21,7 @@ last_updated: "2026-12-23"
 **Alchemix** sigue una arquitectura de **aplicación de escritorio híbrida 100 % local** compuesta por cuatro planos desacoplados (más el pipeline *build-time* de gráficos UI):
 
 1. **Plano de Arranque y Provisionamiento (`launcher/`):** *Thin Bootstrapper* ligero (`< 80 MB`) sin dependencias pesadas que detecta el hardware del equipo, provisiona Python (`python-build-standalone`) y el entorno aislado `.venv` con `uv sync --extra <backend>` (ADR-003).
-2. **Plano de Presentación (`frontend/` + `pywebview`):** Ventana nativa del SO (`pywebview`, ADR-001) que renderiza un bundle estático ligero (Vite + TypeScript + `wavesurfer.js` core + Web Audio API + `i18n/{cat,es,en}.json` + assets UI precocinados en `frontend/public/assets/ui/` sin WebGL en runtime, ADR-002, ADR-009, ADR-011) servido localmente por FastAPI.
+2. **Plano de Presentación (`frontend/` + `pywebview`):** Ventana nativa del SO (`pywebview`, ADR-001) que renderiza un bundle estático ligero (Vite + TypeScript + `wavesurfer.js` core + Web Audio API + `i18n/{cat,es,en}.json` + SVG vectorial nativo y piedra WebGL 3-Pass *event-driven* con 0 % GPU en reposo e iconos SVG en `frontend/public/assets/ui/`, ADR-002, ADR-009, ADR-011) servido localmente por FastAPI.
 3. **Plano de Control y Servicios (`src/alchemix/`):** Servidor local **FastAPI** enlazado exclusivamente a `127.0.0.1` en puerto efímero con autenticación por token de sesión por arranque. Orquesta configuración (`config.json`), catálogo (`models_manifest.json`), descargas transaccionales, decodificación/picos de audio (`soundfile`) y ciclo de vida de trabajos.
 4. **Plano de Cómputo Aislado (Subproceso de Inferencia — Política Zero-Idle):** Cada tarea de separación de audio (**Acapella**, **Instrumental**, **Stems**) se ejecuta en un **subproceso hijo aislado** (`spawn`) que carga el modelo bajo demanda desde caché local, invoca el `InferenceRouter` (`PyTorch`, `ONNX Runtime`, `Apple MLX`, `OpenVINO`, ADR-004), escribe en `.tmp_<job_id>/` y garantiza cancelación instantánea con 0 residuos (ADR-008) y liberación del 100 % de VRAM/RAM al terminar (ADR-010).
 
@@ -30,7 +30,7 @@ last_updated: "2026-12-23"
 ```mermaid
 flowchart TD
     subgraph Desktop["Ventana Nativa (pywebview: WebView2 / WKWebView / WebKit2GTK)"]
-        UI["Frontend Vite + TypeScript + i18n (CAT/ES/EN) + Assets UI precocinados (0 WebGL)"]
+        UI["Frontend Vite + TypeScript + i18n (CAT/ES/EN) + SVG nativo + WebGL event-driven (0 % GPU en reposo)"]
         PLAYER["Reproductor: Web Audio API (AudioContext + GainNodes + stopAll()) + wavesurfer.js core"]
     end
 
@@ -81,11 +81,11 @@ Alchemix/
 │   ├── public/                        # Versionado en Git sin Git LFS (~1–2 MB totales)
 │   │   ├── fonts/                     # Tipografías OFL 1.1 locales (*.woff2: Uncial Antiqua, Almendra)
 │   │   └── assets/
-│   │       └── ui/                    # ~15–20 assets BG2 precocinados + bake_manifest.json (hash de ui_graphics/)
+│   │       └── ui/                    # 11 iconos SVG exportados + bake_manifest.json (vector_svg_and_webgl, hash de ui_graphics/)
 │   ├── dist/                          # Ignorado en Git; bundle estático generado por Vite (servido por FastAPI)
 │   └── src/
 │       ├── main.ts                    # Punto de entrada y gestor de vistas (Wizard / Main / Modos)
-│       ├── styles/                    # fonts.css (@font-face local) y theme-bg2.css (border-image 9-slice)
+│       ├── styles/                    # fonts.css (@font-face local) y theme-bg2.css (paleta BG2 y fallback sin WebGL)
 │       ├── api/                       # client.ts (REST + X-Session-Token) y events.ts (WebSocket /ws/events)
 │       ├── audio/                     # coordinator.ts (stopAll()), multitrack.ts (GainNodes), waveform.ts
 │       ├── i18n/
@@ -103,7 +103,7 @@ Alchemix/
 ├── manifests/
 │   └── models_manifest.json           # Catálogo versionado de modelos v0.1 (URLs, SHA-256, licencias, VRAM)
 ├── scripts/
-│   ├── bake_ui_assets.py              # Pipeline local dev: precocina ui_graphics/ → frontend/public/assets/ui/ + bake_manifest.json (excluido del release)
+│   ├── bake_ui_assets.py              # Pipeline local dev (100 % stdlib, sin Playwright/Chromium/Pillow): exporta 11 iconos SVG + bake_manifest.json (excluido del release)
 │   ├── build_local.py                 # Script único multiplataforma de build/despliegue local y CI (valida hash UI y excluye ui_graphics/ y bake_ui_assets.py)
 │   └── uninstall.py                   # Desinstalación limpia completa 100 % stdlib (incluido en el archive de release por build_local.py)
 ├── spec/
@@ -150,7 +150,7 @@ Alchemix/
 ├── tests/
 │   ├── unit/                          # Tests unitarios sin GPU (mocks HW, contratos, manifest, cancelación)
 │   └── integration/                   # Tests API FastAPI + AudioService + JobManager con backend simulado
-├── ui_graphics/                       # Solo desarrollo (excluido del release): shaders/ (GLSL 3-Pass), svg_generators/ y bake_harness.html (ADR-011)
+├── ui_graphics/                       # Solo desarrollo (excluido del release): shaders/ (GLSL 3-Pass) y svg_generators/ (ADR-011)
 ├── pyproject.toml                     # Dependencias base, extras mutuamente excluyentes e índices explícitos uv
 └── uv.lock                            # Lockfile reproducible multiplataforma
 ```
@@ -166,7 +166,8 @@ Alchemix/
   * `directml`: `torch`, `torchaudio` (índice explícito `pytorch-cpu`), `onnxruntime-directml`.
   * `macos`: `torch`, `torchaudio`, `mlx`, `mlx-audio-separator`, `demucs-mlx` (condicionados a `sys_platform == 'darwin' and platform_machine == 'arm64'`), `onnxruntime`.
   * `cpu`: `torch`, `torchaudio` (índice explícito `pytorch-cpu`), `onnxruntime`, `openvino`.
-* **Grupo de desarrollo (`[dependency-groups] dev`):** `pytest`, `pytest-asyncio`, `httpx`, `ruff`, `mypy`, `pyinstaller` (para empaquetado local del bootstrapper).
+* **Grupo de desarrollo (`[dependency-groups] dev`):** `pytest`, `pytest-asyncio`, `httpx`, `ruff`, `mypy`.
+* **Grupo de empaquetado (`[dependency-groups] packaging`):** `pyinstaller` (separado de `dev` para no instalarse en `ci.yml`).
 
 ---
 
@@ -356,11 +357,11 @@ class HardwareProfile:
 * **Cierre limpio desde la ventana o el botón Cerrar integrado:**
   * Tanto el evento nativo de cierre de la ventana como el botón personalizado *Cerrar* (`POST /api/v1/system/window/close`) ejecutan el ciclo de vida limpio `_on_closed`: cancelan cualquier descarga o tarea activa (`state.cancel_all_operations()`, limpieza transaccional ADR-008) y detienen `uvicorn` (`server.should_exit = True`, seguido de `server_thread.join(timeout=2.0)`) sin dejar procesos huérfanos.
 
-#### Pipeline de Gráficos UI Precocinados (`ui_graphics/` + `scripts/bake_ui_assets.py`, ADR-011)
+#### Pipeline de Gráficos UI (`vector_svg_and_webgl`, `ui_graphics/` + `scripts/bake_ui_assets.py`, ADR-011)
 
-* El código fuente procedural del tema visual (shaders WebGL 3-Pass, SVG de pergaminos/tinta/mármol rojo y azul y CSS base adaptados de `pruebas de diseño UI/`) se mantiene en **`ui_graphics/`**.
-* El script **`scripts/bake_ui_assets.py`** (invocable manualmente y como paso en `scripts/build_local.py` y `release.yml`) precocina en *build-time* todos los assets hacia **`frontend/public/assets/ui/`** (piedra tileable, marcos/botones `9-slice`, pergaminos, sellos, iconos, scroll BG2, texturas de mármol rojo/azul y fuentes locales `.woff2` `Uncial Antiqua` y `Almendra` SIL OFL 1.1).
-* En producción, el frontend renderiza la interfaz completa desde estos assets precocinados en **0 ms sin WebGL en tiempo de ejecución**.
+* El código fuente procedural del tema visual (shaders GLSL 3-Pass y generadores SVG de pergaminos/tinta/mármol rojo y azul, adaptados de `pruebas de diseño UI/`) se mantiene en **`ui_graphics/`** (excluido del release).
+* El script **`scripts/bake_ui_assets.py`** (**100 % Python stdlib**, sin Playwright, Chromium ni Pillow) exporta los **11 iconos SVG** hacia **`frontend/public/assets/ui/icons/`** y actualiza **`frontend/public/assets/ui/bake_manifest.json`** (`bake_mode: "vector_svg_and_webgl"`).
+* En producción, el frontend renderiza **SVG vectorial nativo**, piedra tallada **WebGL 3-Pass *event-driven*** (**0 % GPU en reposo**, **0 *tiling*** y fallback automático a CSS) y fuentes locales `.woff2` (`Uncial Antiqua` y `Almendra`, SIL OFL 1.1).
 
 #### Flujos de UI Obligatorios (`SPEC-FUNC §§3, 4, 5, 6, 8` y `DOC-DEV-UI`)
 
@@ -921,9 +922,9 @@ ALCHEMIX_DEV_URL=http://127.0.0.1:5173 uv run python -m alchemix.app
 
 El pipeline de gráficos UI sigue un flujo determinista en dos tiempos (ver arquitectura detallada de carpetas en [ui_design_reference.md](file:///c:/Users/kanel/Alchemix/docs/developers/ui_design_reference.md) y `ADR-011`):
 
-1. **Precocinado local en la estación de desarrollo (`scripts/bake_ui_assets.py`):**
-   * Solo es necesario ejecutarlo cuando se modifica algún shader o generador dentro de `ui_graphics/`.
-   * Genera los ~15–20 assets optimizados (~1–2 MB totales) en `frontend/public/assets/ui/` y escribe **`frontend/public/assets/ui/bake_manifest.json`** con el hash determinista de `ui_graphics/`.
+1. **Exportación local de iconos SVG (`scripts/bake_ui_assets.py`, 100 % Python stdlib):**
+   * Solo es necesario ejecutarlo cuando se modifica algún shader o generador dentro de `ui_graphics/` (no requiere Playwright, Chromium ni Pillow).
+   * Exporta los **11 iconos SVG** en `frontend/public/assets/ui/icons/` y escribe **`frontend/public/assets/ui/bake_manifest.json`** (`bake_mode: "vector_svg_and_webgl"`) con el hash determinista de `ui_graphics/`.
    * Ambos directorios (`ui_graphics/` y `frontend/public/assets/ui/`, sin Git LFS) se confirman juntos en Git.
 
 ```bash

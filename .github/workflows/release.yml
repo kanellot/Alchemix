@@ -45,7 +45,7 @@ jobs:
         run: npm --prefix frontend ci
 
       - name: Build Thin Bootstrapper (< 80 MB gate, excludes ui_graphics/)
-        run: uv run python scripts/build_local.py --output-dir dist
+        run: uv run --no-default-groups python scripts/build_local.py --output-dir dist
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
