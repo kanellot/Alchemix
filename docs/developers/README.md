@@ -54,7 +54,8 @@ Alchemix/
 │   └── models_manifest.json   # Catálogo de modelos v0.1 (MIT, gated: false, requisitos, SHA-256)
 ├── scripts/
 │   ├── bake_ui_assets.py      # Exportación SVG (100 % stdlib, sin Playwright/Chromium/Pillow) + validador --check
-│   └── build_local.py         # Empaquetado multiplataforma local/CI (< 80 MB) + --install-local
+│   ├── build_local.py         # Empaquetado multiplataforma local/CI (< 80 MB) + --install-local
+│   └── dev_engines.py         # Helper manual multi-venv en Windows (stdlib, excluido de CI/release)
 ├── src/alchemix/
 │   ├── app.py                 # Higiene de arranque, FastAPI en 127.0.0.1:0 y ventana pywebview
 │   ├── core/                  # config.py, jobs.py (spawn + .tmp_*), errors.py (códigos e i18n_key)
@@ -93,6 +94,40 @@ npm --prefix frontend install
 ```
 
 > **Nota sobre conflictos `uv`:** los 6 extras de inferencia están declarados en `[tool.uv] conflicts`, por lo que nunca deben combinarse dos extras en el mismo `.venv`.
+
+### Entornos multi-motor en paralelo en Windows (`scripts/dev_engines.py`)
+
+Para probar `cuda`, `directml`, `cpu` (y opcionalmente `xpu`) lado a lado en Windows sin sobrescribir el `.venv` principal (`cuda`), el repositorio incluye el helper `scripts/dev_engines.py` (100 % biblioteca estándar de Python). Usa `UV_PROJECT_ENVIRONMENT` junto con `uv sync --frozen` para mantener un entorno aislado por motor:
+
+| Motor | Virtualenv | Notas |
+| :--- | :--- | :--- |
+| `cuda` | `.venv` | Entorno principal (incluido por defecto) |
+| `directml` | `.venv-directml` | Incluido por defecto |
+| `cpu` | `.venv-cpu` | Incluido por defecto |
+| `xpu` | `.venv-xpu` | Opcional mediante `--include-xpu` |
+
+```powershell
+# Crear o sincronizar cuda, directml y cpu (añade --include-xpu para .venv-xpu)
+python scripts/dev_engines.py setup
+python scripts/dev_engines.py setup --include-xpu
+python scripts/dev_engines.py setup --engines directml,cpu --no-dev
+python scripts/dev_engines.py setup --dry-run
+
+# Inspeccionar el estado y proveedores instalados en los 4 virtualenvs
+python scripts/dev_engines.py status
+
+# Lanzar Alchemix con el venv elegido y ALCHEMIX_BACKEND_OVERRIDE=<motor>
+python scripts/dev_engines.py run directml
+python scripts/dev_engines.py run cpu -- <argumentos-extra>
+```
+
+* **Flags de `setup`:**
+  * `--engines <lista>`: motores separados por comas a sincronizar (por defecto: `cuda,directml,cpu`).
+  * `--include-xpu`: añade el virtualenv opcional Intel XPU (`.venv-xpu`).
+  * `--no-dev`: usa `--no-default-groups` en lugar de `--dev` al ejecutar `uv sync --frozen`.
+  * `--dry-run`: muestra los comandos `uv sync` y `UV_PROJECT_ENVIRONMENT` sin ejecutarlos.
+* **`run <motor>`:** ejecuta `<venv>/Scripts/python.exe -m alchemix.app` (con argumentos opcionales tras `--`) exportando `ALCHEMIX_BACKEND_OVERRIDE=<motor>`.
+* **Alcance e higiene:** `.venv-*/` está ignorado en `.gitignore`. `scripts/dev_engines.py` es estrictamente manual (no se ejecuta en CI) y se excluye de los artefactos de release mediante `scripts/build_local.py`.
 
 ---
 

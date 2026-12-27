@@ -53,6 +53,7 @@ EXCLUDED_TOP_LEVEL_NAMES: frozenset[str] = frozenset(
 EXCLUDED_REL_PATHS: frozenset[str] = frozenset(
     {
         "scripts/bake_ui_assets.py",
+        "scripts/dev_engines.py",
     }
 )
 PRESERVED_DATA_ITEMS: frozenset[str] = frozenset(
