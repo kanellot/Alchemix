@@ -51,15 +51,15 @@ class TestFastApiJsonRouting(unittest.TestCase):
             self.assertEqual(resp.json()["language"], "cat")
             self.assertEqual(resp.json()["models_dir"], str(tmp_path / "models"))
 
-            # POST /api/v1/models/plan
+            # POST /api/v1/models/plan (use "light" so GPU-less CI runners allow it)
             resp = client.post(
                 "/api/v1/models/plan",
-                json={"mode": "studio"},
+                json={"mode": "light"},
                 headers=headers,
             )
             self.assertEqual(resp.status_code, 200, resp.text)
             plan = resp.json()
-            self.assertEqual(plan["mode"], "studio")
+            self.assertEqual(plan["mode"], "light")
             self.assertGreater(plan["total_bytes"], 0)
             self.assertGreater(plan["disk_free_bytes"], 0)
 
