@@ -4,11 +4,19 @@ from __future__ import annotations
 
 import os
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
 
 from alchemix.api.server import AppState, create_app
+from alchemix.app_icon import (
+    apply_macos_dock_icon,
+    apply_windows_window_icon,
+    build_webview_start_kwargs,
+    resolve_app_icon_path,
+    set_windows_app_user_model_id,
+)
 from alchemix.core.config import ConfigManager, get_data_dir, get_models_dir
 from alchemix.core.jobs import cleanup_tmp_jobs
 from alchemix.core.logging_utils import DiagnosticLogManager, build_session_header, get_logs_dir
@@ -104,6 +112,8 @@ def main() -> None:
     target_url = f"{base_url}?token={state.session_token}"
 
     native_drag = is_windows()
+    icon_path = resolve_app_icon_path()
+    set_windows_app_user_model_id()
     window = webview.create_window(
         WINDOW_TITLE,
         url=target_url,
@@ -125,6 +135,8 @@ def main() -> None:
             return
         hwnd = get_window_hwnd(window)
         if hwnd is not None:
+            if icon_path is not None:
+                apply_windows_window_icon(hwnd, icon_path)
             work_area = get_monitor_work_area(hwnd)
             if work_area is not None:
                 scale = get_window_dpi_scale(hwnd)
@@ -154,7 +166,9 @@ def main() -> None:
         if restored_event is not None:
             restored_event += _on_restored
     window.events.closed += _on_closed
-    webview.start(debug=bool(dev_url))
+    if sys.platform == "darwin" and icon_path is not None:
+        apply_macos_dock_icon(icon_path)
+    webview.start(**build_webview_start_kwargs(dev_url, icon_path, webview.start))
 
     state.cancel_all_operations()
     server.should_exit = True
