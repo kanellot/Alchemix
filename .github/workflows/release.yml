@@ -3,28 +3,158 @@ name: Release
 on:
   push:
     tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Branch to build without origin/ prefix (leave empty to use the selected ref)"
+        required: false
+        type: string
+        default: ""
+      windows:
+        description: "Build Windows (.exe)"
+        required: false
+        type: boolean
+        default: true
+      linux:
+        description: "Build Linux (.AppImage)"
+        required: false
+        type: boolean
+        default: true
+      macos:
+        description: "Build macOS (.dmg)"
+        required: false
+        type: boolean
+        default: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  prepare:
+    name: Prepare release matrix
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      is_dispatch: ${{ steps.plan.outputs.is_dispatch }}
+      checkout_ref: ${{ steps.plan.outputs.checkout_ref }}
+      branch_slug: ${{ steps.plan.outputs.branch_slug }}
+      artifact_suffix: ${{ steps.plan.outputs.artifact_suffix }}
+    steps:
+      - name: Compute build matrix and ref metadata
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          INPUT_WINDOWS: ${{ inputs.windows }}
+          INPUT_LINUX: ${{ inputs.linux }}
+          INPUT_MACOS: ${{ inputs.macos }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          import re
+          import subprocess
+          import sys
+
+          event_name = os.environ["EVENT_NAME"]
+          is_dispatch = event_name == "workflow_dispatch"
+
+          all_targets = [
+              ("INPUT_WINDOWS", {"os": "windows-latest", "target": "x64-windows"}),
+              ("INPUT_LINUX", {"os": "ubuntu-latest", "target": "x86_64-linux"}),
+              ("INPUT_MACOS", {"os": "macos-15", "target": "arm64-macos"}),
+          ]
+
+          if is_dispatch:
+              include = [
+                  entry
+                  for env_key, entry in all_targets
+                  if os.environ.get(env_key, "").strip().lower() == "true"
+              ]
+              if not include:
+                  print("Select at least one platform to build.", file=sys.stderr)
+                  sys.exit(1)
+
+              raw_branch = os.environ.get("INPUT_BRANCH", "").strip()
+              if raw_branch:
+                  if (
+                      raw_branch == "@"
+                      or "@{" in raw_branch
+                      or raw_branch.startswith("-")
+                      or re.search(r"[\s\x00-\x1f\x7f]", raw_branch)
+                  ):
+                      print(
+                          f"Invalid branch ref: {raw_branch!r}.",
+                          file=sys.stderr,
+                      )
+                      sys.exit(1)
+                  ref_check = subprocess.run(
+                      ["git", "check-ref-format", "--branch", raw_branch],
+                      capture_output=True,
+                      text=True,
+                  )
+                  if ref_check.returncode != 0:
+                      err_detail = ref_check.stderr.strip()
+                      msg = f"Invalid branch ref: {raw_branch!r}."
+                      if err_detail:
+                          msg = f"{msg} {err_detail}"
+                      print(msg, file=sys.stderr)
+                      sys.exit(1)
+                  checkout_ref = raw_branch
+                  raw_slug_source = raw_branch
+              else:
+                  checkout_ref = os.environ["GITHUB_REF"]
+                  raw_slug_source = os.environ["GITHUB_REF_NAME"]
+
+              branch_slug = (
+                  re.sub(r"[^A-Za-z0-9._-]+", "-", raw_slug_source).strip(".-") or "branch"
+              )
+              if len(branch_slug) > 80:
+                  branch_slug = (
+                      branch_slug[:73].rstrip(".-")
+                      + "-"
+                      + hashlib.sha256(raw_slug_source.encode("utf-8")).hexdigest()[:6]
+                  )
+              artifact_suffix = f"-{branch_slug}"
+          else:
+              include = [entry for _, entry in all_targets]
+              checkout_ref = os.environ["GITHUB_REF"]
+              branch_slug = ""
+              artifact_suffix = ""
+
+          outputs = {
+              "matrix": json.dumps({"include": include}, separators=(",", ":")),
+              "is_dispatch": "true" if is_dispatch else "false",
+              "checkout_ref": checkout_ref,
+              "branch_slug": branch_slug,
+              "artifact_suffix": artifact_suffix,
+          }
+
+          output_path = os.environ["GITHUB_OUTPUT"]
+          with open(output_path, "a", encoding="utf-8") as fh:
+              for key, value in outputs.items():
+                  if "\n" in value or "\r" in value:
+                      print(f"Refusing multiline output for {key!r}.", file=sys.stderr)
+                      sys.exit(1)
+                  fh.write(f"{key}={value}\n")
+          PY
+
   build:
     name: Build Thin Bootstrapper (${{ matrix.target }})
+    needs: prepare
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            target: x64-windows
-          - os: ubuntu-latest
-            target: x86_64-linux
-          - os: macos-15
-            target: arm64-macos
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.prepare.outputs.checkout_ref }}
 
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
@@ -79,10 +209,61 @@ jobs:
           UV_BIN="$(command -v uv)"
           uv run --no-default-groups --only-group packaging --frozen python scripts/build_local.py --format native --uv-binary "$UV_BIN" --output-dir dist
 
+      - name: Append branch slug to artifacts (workflow_dispatch)
+        if: needs.prepare.outputs.is_dispatch == 'true'
+        shell: bash
+        env:
+          BRANCH_SLUG: ${{ needs.prepare.outputs.branch_slug }}
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          import sys
+          from pathlib import Path
+
+          branch_slug = os.environ["BRANCH_SLUG"].strip()
+          if not branch_slug:
+              print("BRANCH_SLUG is empty.", file=sys.stderr)
+              sys.exit(1)
+
+          dist_dir = Path("dist")
+          patterns = ("Alchemix-*.exe", "Alchemix-*.AppImage", "Alchemix-*.dmg")
+          artifacts = sorted(
+              path
+              for pattern in patterns
+              for path in dist_dir.glob(pattern)
+              if path.is_file()
+          )
+          if not artifacts:
+              print("No built artifacts found in dist/ to rename.", file=sys.stderr)
+              sys.exit(1)
+
+          suffix = f"-{branch_slug}"
+          renamed = []
+          for artifact in artifacts:
+              target = artifact.with_name(f"{artifact.stem}{suffix}{artifact.suffix}")
+              if target.exists():
+                  print(f"Target artifact already exists: {target}", file=sys.stderr)
+                  sys.exit(1)
+              artifact.rename(target)
+              renamed.append(target)
+
+          renamed.sort(key=lambda p: p.name)
+          lines = []
+          for path in renamed:
+              digest = hashlib.sha256()
+              with path.open("rb") as fh:
+                  for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              lines.append(f"{digest.hexdigest()}  {path.name}\n")
+
+          (dist_dir / "SHA256SUMS.txt").write_text("".join(lines), encoding="utf-8", newline="\n")
+          PY
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: alchemix-${{ matrix.target }}
+          name: alchemix-${{ matrix.target }}${{ needs.prepare.outputs.artifact_suffix }}
           path: |
             dist/Alchemix-*.exe
             dist/Alchemix-*.AppImage
@@ -92,7 +273,10 @@ jobs:
   publish:
     name: Publish GitHub Release
     needs: build
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -104,7 +288,13 @@ jobs:
         run: |
           rm -f artifacts/SHA256SUMS.txt
           cd artifacts
-          sha256sum Alchemix-*.exe Alchemix-*.AppImage Alchemix-*.dmg > SHA256SUMS.txt
+          shopt -s nullglob
+          files=(Alchemix-*.exe Alchemix-*.AppImage Alchemix-*.dmg)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No release artifacts found to checksum." >&2
+            exit 1
+          fi
+          sha256sum -- "${files[@]}" > SHA256SUMS.txt
 
       - name: Detect prerelease tag
         id: release_meta
