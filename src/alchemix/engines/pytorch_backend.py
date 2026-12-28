@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import gc
+import importlib.machinery
+import importlib.util
 import json
 import logging
 import re
@@ -253,6 +255,28 @@ def _forward_tqdm_progress(on_progress: ProgressCallback | None) -> Iterator[Non
                 mod.tqdm = original
 
 
+def _ensure_onnxruntime_stub() -> None:
+    """Register a minimal onnxruntime stub when unavailable so audio-separator can import."""
+    if "onnxruntime" in sys.modules:
+        return
+    if importlib.util.find_spec("onnxruntime") is not None:
+        return
+
+    def _preload_dlls(*_args: Any, **_kwargs: Any) -> None:
+        return None
+
+    def _get_available_providers() -> list[str]:
+        return []
+
+    stub: Any = types.ModuleType("onnxruntime")
+    stub.__spec__ = importlib.machinery.ModuleSpec("onnxruntime", loader=None)
+    stub.preload_dlls = _preload_dlls
+    stub.get_available_providers = _get_available_providers
+    stub.__alchemix_stub__ = True
+    sys.modules["onnxruntime"] = stub
+    logger.debug("Registered minimal onnxruntime stub because onnxruntime is not installed.")
+
+
 class PyTorchBackend:
     """Lazy-loading PyTorch backend supporting FP16 autocast on GPU and CPU threading."""
 
@@ -328,6 +352,7 @@ class PyTorchBackend:
             )
 
         try:
+            _ensure_onnxruntime_stub()
             from audio_separator.separator import Separator
 
             class _SoundfileSeparator(Separator):  # type: ignore[misc]

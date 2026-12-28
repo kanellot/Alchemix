@@ -15,6 +15,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import TypedDict
 
 from launcher.detect_hardware import BackendId, HardwareProfile, detect_hardware
 
@@ -28,6 +29,10 @@ MAX_LOG_FILES = 5
 LOG_FILE_PREFIX = "alchemix_"
 LOG_FILE_SUFFIX = ".log"
 _LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
+_SMOKE_DEVICE_STAGE_MARKER = "__ALCHEMIX_STAGE__=DEVICE"
+_CORRUPT_ATTR_RE = re.compile(r"module '([A-Za-z0-9_.-]+)' has no attribute")
+_MISSING_MODULE_RE = re.compile(r"No module named '([A-Za-z0-9_.-]+)'")
+_PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 
 _TOKEN_QUERY_RE = re.compile(
     r"""(?i)((?<![a-z0-9])token(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^&\s\r\n"',;)\]}])+)"""
@@ -238,6 +243,45 @@ def find_uv_executable(search_dirs: Sequence[Path] | None = None) -> str:
     raise FileNotFoundError("Could not locate bundled 'uv' executable or find 'uv' on PATH.")
 
 
+class _WindowsSubprocessKwargs(TypedDict, total=False):
+    creationflags: int
+
+
+def _windows_subprocess_kwargs() -> _WindowsSubprocessKwargs:
+    """Hide console windows for child processes on Windows."""
+    if sys.platform == "win32":
+        return {"creationflags": int(getattr(subprocess, "CREATE_NO_WINDOW", 0))}
+    return {}
+
+
+def _tail_excerpt(text: str, limit: int = 1000) -> str:
+    if limit <= 0:
+        return ""
+    cleaned = (text or "").strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    return f"...[truncated]\n{cleaned[-limit:]}"
+
+
+def _extract_corrupt_package_name(stderr_text: str) -> str | None:
+    if not stderr_text:
+        return None
+    match = _CORRUPT_ATTR_RE.search(stderr_text) or _MISSING_MODULE_RE.search(stderr_text)
+    if match is None:
+        return None
+    top_level = match.group(1).split(".", 1)[0]
+    if not _PACKAGE_NAME_RE.match(top_level):
+        return None
+    return top_level
+
+
+def _emit_status(on_status: Callable[[str], None] | None, message: str) -> None:
+    if on_status is None:
+        return
+    with contextlib.suppress(Exception):
+        on_status(message)
+
+
 def _default_command_runner(
     cmd: Sequence[str],
     cwd: Path | None,
@@ -248,16 +292,18 @@ def _default_command_runner(
         cwd=str(cwd) if cwd is not None else None,
         env=env,
         check=False,
+        **_windows_subprocess_kwargs(),
     )
     return int(completed.returncode)
 
 
-def _default_smoke_test(venv_python: Path, backend: BackendId) -> bool:
+def _run_default_smoke_test(venv_python: Path, backend: BackendId) -> tuple[bool, str, str]:
     logger.info("Running backend smoke test: backend=%s python=%s", backend, venv_python)
     code = (
         "import sys\n"
         f"backend = {backend!r}\n"
         "import torch\n"
+        f"print({_SMOKE_DEVICE_STAGE_MARKER!r}, flush=True)\n"
         "if backend in {'cuda', 'rocm'}:\n"
         "    assert torch.cuda.is_available(), f'{backend} requested but CUDA/ROCm unavailable'\n"
         "elif backend == 'xpu':\n"
@@ -278,26 +324,36 @@ def _default_smoke_test(venv_python: Path, backend: BackendId) -> bool:
             text=True,
             timeout=30,
             check=False,
+            **_windows_subprocess_kwargs(),
         )
     except subprocess.TimeoutExpired:
         logger.warning("Backend smoke test timed out after 30s: backend=%s", backend)
-        return False
+        return (False, "unknown", "timeout")
     except OSError as exc:
         logger.warning("Backend smoke test failed to launch: backend=%s error=%s", backend, exc)
-        return False
+        return (False, "unknown", str(exc))
 
     if completed.returncode == 0:
         logger.info("Backend smoke test passed: backend=%s", backend)
-        return True
+        return (True, "ok", "")
 
+    stdout_text = completed.stdout or ""
+    stderr_text = completed.stderr or ""
     logger.warning(
         "Backend smoke test failed: backend=%s exit_code=%d stdout=%s stderr=%s",
         backend,
         completed.returncode,
-        _sanitize_single_line(_redact_secrets((completed.stdout or "").strip()[:1000])),
-        _sanitize_single_line(_redact_secrets((completed.stderr or "").strip()[:1000])),
+        _sanitize_single_line(_tail_excerpt(_redact_secrets(stdout_text))),
+        _sanitize_single_line(_tail_excerpt(_redact_secrets(stderr_text))),
     )
-    return False
+    if _SMOKE_DEVICE_STAGE_MARKER not in stdout_text:
+        return (False, "env_corrupt", stderr_text)
+    return (False, "device_unavailable", stderr_text)
+
+
+def _default_smoke_test(venv_python: Path, backend: BackendId) -> bool:
+    ok, _reason, _stderr = _run_default_smoke_test(venv_python, backend)
+    return ok
 
 
 def bootstrap_environment(
@@ -311,6 +367,7 @@ def bootstrap_environment(
     command_runner: CommandRunner | None = None,
     smoke_test: SmokeTestFn | None = None,
     log_path: Path | None = None,
+    on_status: Callable[[str], None] | None = None,
 ) -> BootstrapResult:
     """Provision Python + isolated .venv via uv, skipping sync if uv.lock hash matches."""
     handler = (
@@ -319,6 +376,7 @@ def bootstrap_environment(
         else None
     )
     try:
+        _emit_status(on_status, "Checking runtime environment...")
         root = Path(project_dir)
         lock_path = root / "uv.lock"
         if not lock_path.exists():
@@ -335,7 +393,6 @@ def bootstrap_environment(
             backend_override if backend_override is not None else hw.recommended_backend
         )
         runner = command_runner
-        smoke = smoke_test if smoke_test is not None else _default_smoke_test
         sync_env = os.environ.copy()
         sync_env["UV_PROJECT_ENVIRONMENT"] = str(venv_dir)
 
@@ -349,7 +406,7 @@ def bootstrap_environment(
             lock_hash_path.read_text(encoding="utf-8").strip() if lock_hash_path.exists() else None
         )
 
-        needs_sync = not (venv_dir.exists() and stored_hash == lock_hash)
+        needs_sync = not (venv_dir.exists() and venv_python.exists() and stored_hash == lock_hash)
         logger.info(
             "Lockfile check: lock_hash=%s stored_hash=%s needs_sync=%s requested_backend=%s",
             lock_hash,
@@ -359,10 +416,15 @@ def bootstrap_environment(
         )
         synced = False
 
-        def _sync_backend(target_backend: BackendId) -> None:
+        def _sync_backend(
+            target_backend: BackendId,
+            *,
+            reinstall_package: str | None = None,
+        ) -> None:
             nonlocal synced
             target_data_dir.mkdir(parents=True, exist_ok=True)
             if not venv_python.exists():
+                _emit_status(on_status, "Installing Python runtime...")
                 py_cmd = [uv_executable, "python", "install", python_version]
                 logger.info("Running command: %s", _redact_secrets(" ".join(py_cmd)))
                 py_rc = _exec_cmd(py_cmd, root)
@@ -375,6 +437,10 @@ def bootstrap_environment(
                     raise RuntimeError(
                         f"uv python install {python_version} failed with exit code {py_rc}"
                     )
+            if reinstall_package is not None:
+                _emit_status(on_status, f"Repairing Python environment ({reinstall_package})...")
+            else:
+                _emit_status(on_status, f"Installing AI dependencies ({target_backend})...")
             sync_cmd = [
                 uv_executable,
                 "sync",
@@ -383,6 +449,8 @@ def bootstrap_environment(
                 "--extra",
                 target_backend,
             ]
+            if reinstall_package is not None:
+                sync_cmd.extend(["--reinstall-package", reinstall_package])
             logger.info("Running command: %s", _redact_secrets(" ".join(sync_cmd)))
             rc = _exec_cmd(sync_cmd, root)
             logger.info("Command exited with code %d: %s", rc, _redact_secrets(" ".join(sync_cmd)))
@@ -400,24 +468,134 @@ def bootstrap_environment(
 
         active_backend = requested_backend
         degraded = False
-        if not smoke(venv_python, active_backend):
-            degraded = True
-            next_backend = fallback_backend(hw.os_name, active_backend)
-            if next_backend != active_backend:
-                logger.warning(
-                    "Smoke test failed; degrading backend %s -> %s",
-                    active_backend,
-                    next_backend,
-                )
-                active_backend = next_backend
-                _sync_backend(active_backend)
-                if not smoke(venv_python, active_backend) and active_backend != "cpu":
+        if smoke_test is not None:
+            _emit_status(on_status, f"Verifying {active_backend} runtime...")
+            if not smoke_test(venv_python, active_backend):
+                degraded = True
+                next_backend = fallback_backend(hw.os_name, active_backend)
+                if next_backend != active_backend:
                     logger.warning(
-                        "Smoke test failed after fallback; degrading backend %s -> cpu",
+                        "Smoke test failed; degrading backend %s -> %s",
                         active_backend,
+                        next_backend,
                     )
-                    active_backend = "cpu"
+                    _emit_status(
+                        on_status,
+                        "Switching to CPU fallback..."
+                        if next_backend == "cpu"
+                        else f"Switching to {next_backend} fallback...",
+                    )
+                    active_backend = next_backend
                     _sync_backend(active_backend)
+                    _emit_status(on_status, f"Verifying {active_backend} runtime...")
+                    if not smoke_test(venv_python, active_backend) and active_backend != "cpu":
+                        logger.warning(
+                            "Smoke test failed after fallback; degrading backend %s -> cpu",
+                            active_backend,
+                        )
+                        _emit_status(on_status, "Switching to CPU fallback...")
+                        active_backend = "cpu"
+                        _sync_backend(active_backend)
+        else:
+            _emit_status(on_status, f"Verifying {active_backend} runtime...")
+            ok, reason, stderr_text = _run_default_smoke_test(venv_python, active_backend)
+            if not ok and reason == "env_corrupt":
+                reinstall_pkg = _extract_corrupt_package_name(stderr_text)
+                if reinstall_pkg is not None:
+                    logger.warning(
+                        "Corrupt environment detected for backend=%s; "
+                        "attempting targeted reinstall of %s",
+                        active_backend,
+                        reinstall_pkg,
+                    )
+                    try:
+                        _sync_backend(active_backend, reinstall_package=reinstall_pkg)
+                    except RuntimeError as exc:
+                        logger.warning(
+                            "Targeted reinstall of %s failed for backend=%s: %s; "
+                            "falling back to clean .venv recreation",
+                            reinstall_pkg,
+                            active_backend,
+                            _sanitize_single_line(_redact_secrets(str(exc))),
+                        )
+                    else:
+                        _emit_status(on_status, f"Verifying {active_backend} runtime...")
+                        ok, reason, stderr_text = _run_default_smoke_test(
+                            venv_python, active_backend
+                        )
+
+                if not ok and reason == "env_corrupt":
+                    if (
+                        venv_dir.name == ".venv"
+                        and not venv_dir.is_symlink()
+                        and not getattr(venv_dir, "is_junction", lambda: False)()
+                        and venv_dir.parent.resolve() == target_data_dir.resolve()
+                        and venv_dir.resolve() == (target_data_dir.resolve() / ".venv")
+                    ):
+                        logger.warning(
+                            "Environment still corrupt for backend=%s; recreating %s",
+                            active_backend,
+                            venv_dir,
+                        )
+                        _emit_status(on_status, "Recreating Python environment...")
+                        if venv_dir.exists():
+                            shutil.rmtree(venv_dir)
+                        _sync_backend(active_backend)
+                        _emit_status(on_status, f"Verifying {active_backend} runtime...")
+                        ok, reason, stderr_text = _run_default_smoke_test(
+                            venv_python, active_backend
+                        )
+                    else:
+                        logger.error(
+                            "Refusing to remove unexpected venv path during recovery: %s",
+                            venv_dir,
+                        )
+
+            if not ok and reason in {"env_corrupt", "unknown"}:
+                excerpt = _tail_excerpt(_redact_secrets(stderr_text))
+                log_hint = f" Log file: {log_path}" if log_path is not None else ""
+                raise RuntimeError(
+                    f"Failed to verify {active_backend} runtime environment ({reason}): "
+                    f"{excerpt or 'no details available'}.{log_hint}"
+                )
+
+            if not ok and reason == "device_unavailable":
+                degraded = True
+                next_backend = fallback_backend(hw.os_name, active_backend)
+                if next_backend != active_backend:
+                    logger.warning(
+                        "Smoke test failed (device_unavailable); degrading backend %s -> %s",
+                        active_backend,
+                        next_backend,
+                    )
+                    _emit_status(
+                        on_status,
+                        "Switching to CPU fallback..."
+                        if next_backend == "cpu"
+                        else f"Switching to {next_backend} fallback...",
+                    )
+                    active_backend = next_backend
+                    _sync_backend(active_backend)
+                    _emit_status(on_status, f"Verifying {active_backend} runtime...")
+                    fb_ok, fb_reason, fb_stderr = _run_default_smoke_test(
+                        venv_python, active_backend
+                    )
+                    if not fb_ok:
+                        if fb_reason in {"env_corrupt", "unknown"}:
+                            excerpt = _tail_excerpt(_redact_secrets(fb_stderr))
+                            log_hint = f" Log file: {log_path}" if log_path is not None else ""
+                            raise RuntimeError(
+                                f"Failed to verify fallback {active_backend} runtime environment "
+                                f"({fb_reason}): {excerpt or 'no details available'}.{log_hint}"
+                            )
+                        if active_backend != "cpu":
+                            logger.warning(
+                                "Smoke test failed after fallback; degrading backend %s -> cpu",
+                                active_backend,
+                            )
+                            _emit_status(on_status, "Switching to CPU fallback...")
+                            active_backend = "cpu"
+                            _sync_backend(active_backend)
 
         result = BootstrapResult(
             venv_dir=venv_dir,

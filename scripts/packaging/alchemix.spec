@@ -49,6 +49,7 @@ a = Analysis(  # type: ignore[name-defined]
         "launcher",
         "launcher.bootstrap",
         "launcher.detect_hardware",
+        "launcher.progress_window",
     ],
     hookspath=[],
     hooksconfig={},

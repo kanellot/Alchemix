@@ -400,7 +400,10 @@ class TestBootstrap(unittest.TestCase):
                 hash_file.read_text(encoding="utf-8").strip(), compute_file_sha256(lock_path)
             )
 
-            # Second run with identical uv.lock skips uv sync.
+            # Second run with identical uv.lock and existing python binary skips uv sync.
+            venv_python = get_venv_python(data_dir / ".venv")
+            venv_python.parent.mkdir(parents=True, exist_ok=True)
+            venv_python.write_text("", encoding="utf-8")
             commands.clear()
             res2 = bootstrap_environment(
                 project_dir=project_dir,
@@ -414,9 +417,6 @@ class TestBootstrap(unittest.TestCase):
 
             # Modified uv.lock triggers uv sync and updates stored hash.
             lock_path.write_text("version = 2\n", encoding="utf-8")
-            venv_python = get_venv_python(data_dir / ".venv")
-            venv_python.parent.mkdir(parents=True, exist_ok=True)
-            venv_python.write_text("", encoding="utf-8")
 
             res3 = bootstrap_environment(
                 project_dir=project_dir,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -163,11 +164,15 @@ class TestBootstrapNoDefaultGroupsAndEnv(unittest.TestCase):
                 mode_restrictions={},
             )
 
-            recorded: list[tuple[list[str], str | None, dict[str, str] | None]] = []
+            recorded: list[
+                tuple[list[str], str | None, dict[str, str] | None, dict[str, object]]
+            ] = []
 
-            def fake_run(cmd, cwd=None, env=None, check=False):  # type: ignore[no-untyped-def]
+            def fake_run(cmd, cwd=None, env=None, check=False, **kwargs):  # type: ignore[no-untyped-def]
                 del check
-                recorded.append((list(cmd), cwd, dict(env) if env is not None else None))
+                recorded.append(
+                    (list(cmd), cwd, dict(env) if env is not None else None, dict(kwargs))
+                )
                 return SimpleNamespace(returncode=0)
 
             with mock.patch.object(bootstrap.subprocess, "run", side_effect=fake_run):
@@ -181,7 +186,7 @@ class TestBootstrapNoDefaultGroupsAndEnv(unittest.TestCase):
 
             sync_calls = [entry for entry in recorded if "sync" in entry[0]]
             self.assertEqual(len(sync_calls), 1)
-            sync_cmd, _sync_cwd, sync_env = sync_calls[0]
+            sync_cmd, _sync_cwd, sync_env, sync_kwargs = sync_calls[0]
             self.assertIn("--no-default-groups", sync_cmd)
             self.assertIn("--frozen", sync_cmd)
             self.assertIn("--extra", sync_cmd)
@@ -190,6 +195,8 @@ class TestBootstrapNoDefaultGroupsAndEnv(unittest.TestCase):
             assert sync_env is not None
             self.assertEqual(sync_env.get("UV_PROJECT_ENVIRONMENT"), str(data_dir / ".venv"))
             self.assertEqual(sync_env.get("PATH"), os.environ.get("PATH"))
+            if sys.platform == "win32":
+                self.assertEqual(sync_kwargs.get("creationflags"), subprocess.CREATE_NO_WINDOW)
             self.assertTrue(result.synced)
             self.assertEqual(result.backend, "cpu")
 
