@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import ctypes
 import json
+import locale
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -25,8 +28,167 @@ APP_NAME_LINUX = "alchemix"
 LanguageCode = Literal["cat", "es", "en"]
 ModeId = Literal["light", "normal", "studio"]
 
+DEFAULT_LANGUAGE: LanguageCode = "en"
 VALID_LANGUAGES: tuple[LanguageCode, ...] = ("cat", "es", "en")
 VALID_MODES: tuple[ModeId, ...] = ("light", "normal", "studio")
+
+_POSIX_LOCALE_SENTINELS: frozenset[str] = frozenset({"c", "posix"})
+
+
+def _clean_locale_base(raw: str | None) -> str | None:
+    """Strip whitespace, encoding (.UTF-8), and modifier (@euro); reject POSIX sentinels."""
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return None
+    base = cleaned.split(".", 1)[0].split("@", 1)[0].strip()
+    if not base or base in _POSIX_LOCALE_SENTINELS:
+        return None
+    return base
+
+
+def _match_supported_language(raw: str | None) -> LanguageCode | None:
+    """Map a single locale token to a supported LanguageCode, or None if unsupported/sentinel."""
+    base = _clean_locale_base(raw)
+    if base is None:
+        return None
+    subtag = base.replace("_", "-").split("-", 1)[0].strip()
+    if not subtag or subtag in _POSIX_LOCALE_SENTINELS:
+        return None
+    if subtag in ("cat", "ca"):
+        return "cat"
+    if subtag == "es":
+        return "es"
+    if subtag == "en":
+        return "en"
+    return None
+
+
+def normalize_language_code(raw: str | None) -> LanguageCode:
+    """Normalize a BCP-47/POSIX locale tag (or colon-separated list) to a supported code.
+
+    Falls back to ``DEFAULT_LANGUAGE`` (``"en"``) for empty values, POSIX sentinels
+    (``C``, ``POSIX``, ``C.UTF-8``), or unsupported languages.
+    """
+    if not isinstance(raw, str):
+        return DEFAULT_LANGUAGE
+    for part in raw.split(":"):
+        matched = _match_supported_language(part)
+        if matched is not None:
+            return matched
+    return DEFAULT_LANGUAGE
+
+
+def _detect_locale_from_env() -> LanguageCode | None:
+    """Inspect POSIX locale env vars (LC_ALL, LC_MESSAGES, LANGUAGE, LANG) in order."""
+    for var in ("LC_ALL", "LC_MESSAGES"):
+        raw = os.environ.get(var)
+        if _clean_locale_base(raw) is not None:
+            return normalize_language_code(raw)
+
+    raw_language = os.environ.get("LANGUAGE")
+    if isinstance(raw_language, str) and raw_language.strip():
+        parts = [part for part in raw_language.split(":") if _clean_locale_base(part) is not None]
+        if parts:
+            for part in parts:
+                matched = _match_supported_language(part)
+                if matched is not None:
+                    return matched
+            return DEFAULT_LANGUAGE
+
+    raw_lang = os.environ.get("LANG")
+    if _clean_locale_base(raw_lang) is not None:
+        return normalize_language_code(raw_lang)
+
+    return None
+
+
+def _detect_locale_from_stdlib() -> LanguageCode | None:
+    """Fallback lookup using locale.getlocale()."""
+    try:
+        lang_tag, _encoding = locale.getlocale()
+    except Exception:
+        return None
+    if _clean_locale_base(lang_tag) is not None:
+        return normalize_language_code(lang_tag)
+    return None
+
+
+def _detect_windows_language() -> LanguageCode | None:
+    """Detect the Windows UI/user locale via kernel32 with graceful fallback."""
+    windll = getattr(ctypes, "windll", None)
+    kernel32 = getattr(windll, "kernel32", None) if windll is not None else None
+    if kernel32 is not None:
+        try:
+            lang_id = int(kernel32.GetUserDefaultUILanguage())
+            mapped = locale.windows_locale.get(lang_id)
+            if _clean_locale_base(mapped) is not None:
+                return normalize_language_code(mapped)
+        except Exception:
+            pass
+
+        try:
+            buf = ctypes.create_unicode_buffer(85)
+            length = int(kernel32.GetUserDefaultLocaleName(buf, len(buf)))
+            if length > 0 and _clean_locale_base(buf.value) is not None:
+                return normalize_language_code(buf.value)
+        except Exception:
+            pass
+
+    return _detect_locale_from_stdlib()
+
+
+def _parse_apple_languages(stdout: str) -> str | None:
+    """Extract the first non-sentinel language tag from `defaults read -g AppleLanguages`."""
+    for line in stdout.splitlines():
+        token = line.strip().strip("(),").strip().strip('"').strip("'").strip()
+        if token and _clean_locale_base(token) is not None:
+            return token
+    return None
+
+
+def _detect_macos_language() -> LanguageCode | None:
+    """Detect the preferred macOS language via AppleLanguages, then POSIX env/locale."""
+    try:
+        proc = subprocess.run(
+            ["defaults", "read", "-g", "AppleLanguages"],
+            capture_output=True,
+            text=True,
+            timeout=2,
+            check=False,
+        )
+        if proc.returncode == 0 and proc.stdout:
+            first_lang = _parse_apple_languages(proc.stdout)
+            if first_lang is not None:
+                return normalize_language_code(first_lang)
+    except Exception:
+        pass
+
+    env_lang = _detect_locale_from_env()
+    if env_lang is not None:
+        return env_lang
+    return _detect_locale_from_stdlib()
+
+
+def detect_system_language() -> LanguageCode:
+    """Detect the OS language using stdlib only; never raises.
+
+    Returns ``"cat"``, ``"es"``, or ``"en"`` when matched, otherwise
+    ``DEFAULT_LANGUAGE`` (``"en"``).
+    """
+    try:
+        if sys.platform == "win32":
+            detected = _detect_windows_language()
+        elif sys.platform == "darwin":
+            detected = _detect_macos_language()
+        else:
+            detected = _detect_locale_from_env()
+            if detected is None:
+                detected = _detect_locale_from_stdlib()
+        return detected if detected is not None else DEFAULT_LANGUAGE
+    except Exception:
+        return DEFAULT_LANGUAGE
 
 
 def get_config_dir() -> Path:
@@ -139,7 +301,7 @@ class AppConfig:
     """Persistent application configuration matching SPEC-TECH §4.2."""
 
     schema_version: str = SCHEMA_VERSION
-    language: LanguageCode = "es"
+    language: LanguageCode = field(default_factory=detect_system_language)
     onboarding_completed: bool = False
     active_backend: str | None = None
     active_mode: ModeId | None = None
@@ -229,9 +391,15 @@ class AppConfig:
         raw_diag_logs = data.get("enable_diagnostic_logs")
         enable_diagnostic_logs = True if raw_diag_logs is None else bool(raw_diag_logs)
 
+        raw_language = data.get("language")
+        if raw_language is None or (isinstance(raw_language, str) and not raw_language.strip()):
+            language: LanguageCode = detect_system_language()
+        else:
+            language = cast(LanguageCode, raw_language)
+
         return cls(
             schema_version=schema_version,
-            language=cast(LanguageCode, data.get("language", "es")),
+            language=language,
             onboarding_completed=bool(data.get("onboarding_completed", False)),
             active_backend=data.get("active_backend"),
             active_mode=cast(ModeId | None, data.get("active_mode")),
@@ -336,6 +504,7 @@ class ConfigManager:
 
 
 __all__ = [
+    "DEFAULT_LANGUAGE",
     "SCHEMA_VERSION",
     "VALID_LANGUAGES",
     "VALID_MODES",
@@ -344,9 +513,11 @@ __all__ = [
     "LanguageCode",
     "ModeId",
     "UiPreferences",
+    "detect_system_language",
     "get_config_dir",
     "get_config_path",
     "get_data_dir",
     "get_default_output_dir",
     "get_models_dir",
+    "normalize_language_code",
 ]

@@ -1,7 +1,7 @@
 /**
- * Internationalization loader enforcing DOC-DEV-UI v0.1.1 rules:
+ * Internationalization loader enforcing DOC-DEV-UI rules:
  * - Mandatory selector order: CAT | ES | EN
- * - Default language on first launch: "es"
+ * - Default / fallback language on first launch: "en" (OS auto-detected by backend)
  */
 
 import catDict from "./cat.json";
@@ -10,7 +10,7 @@ import esDict from "./es.json";
 
 export type LanguageCode = "cat" | "es" | "en";
 
-export const DEFAULT_LANGUAGE: LanguageCode = "es";
+export const DEFAULT_LANGUAGE: LanguageCode = "en";
 
 /** Mandatory display order in every language selector (DOC-DEV-UI rule 2). */
 export const LANGUAGE_ORDER: readonly LanguageCode[] = ["cat", "es", "en"] as const;
@@ -32,11 +32,28 @@ const DICTS: Record<LanguageCode, DictNode> = {
 let currentLang: LanguageCode = DEFAULT_LANGUAGE;
 const listeners = new Set<(lang: LanguageCode) => void>();
 
+const POSIX_LOCALE_SENTINELS = new Set(["c", "posix"]);
+
+function matchSupportedLanguage(raw: string): LanguageCode | null {
+  const cleaned = raw.trim().toLowerCase();
+  if (!cleaned) return null;
+  const base = (cleaned.split(".")[0] ?? "").split("@")[0]?.trim() ?? "";
+  if (!base || POSIX_LOCALE_SENTINELS.has(base)) return null;
+  const subtag = (base.replace(/_/g, "-").split("-")[0] ?? "").trim();
+  if (!subtag || POSIX_LOCALE_SENTINELS.has(subtag)) return null;
+  if (subtag === "cat" || subtag === "ca") return "cat";
+  if (subtag === "es") return "es";
+  if (subtag === "en") return "en";
+  return null;
+}
+
 export function normalizeLanguage(raw: string | null | undefined): LanguageCode {
-  const lowered = (raw ?? "").toLowerCase();
-  if (lowered === "cat" || lowered === "ca") return "cat";
-  if (lowered === "en") return "en";
-  return "es";
+  if (!raw) return DEFAULT_LANGUAGE;
+  for (const part of raw.split(":")) {
+    const matched = matchSupportedLanguage(part);
+    if (matched !== null) return matched;
+  }
+  return DEFAULT_LANGUAGE;
 }
 
 export function getLanguage(): LanguageCode {
@@ -72,7 +89,7 @@ function lookupPath(dict: DictNode, key: string): string | null {
 }
 
 export function t(key: string, params?: Record<string, string | number>): string {
-  const raw = lookupPath(DICTS[currentLang], key) ?? lookupPath(DICTS.es, key) ?? key;
+  const raw = lookupPath(DICTS[currentLang], key) ?? lookupPath(DICTS.en, key) ?? key;
   if (!params) return raw;
   return raw.replace(/\{(\w+)\}/g, (match, token: string) => {
     const val = params[token];

@@ -1,16 +1,16 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.7"
+version: "0.1.8"
 spec_series: "0.1"
-implements_functional: "0.1.2"
+implements_functional: "0.1.3"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-27"
+last_updated: "2026-12-29"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.7)
+# Especificación Técnica — Alchemix (v0.1.8)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de gráficos UI (`vector_svg_and_webgl`), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.2`), [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`) y los 11 registros de [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.2`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de gráficos UI (`vector_svg_and_webgl`), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.3`), [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.2`), [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`) y los 11 registros de [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.2`).
 
 ---
 
@@ -90,10 +90,10 @@ Alchemix/
 │       ├── api/                       # client.ts (REST + X-Session-Token) y events.ts (WebSocket /ws/events)
 │       ├── audio/                     # coordinator.ts (stopAll()), multitrack.ts (GainNodes), waveform.ts
 │       ├── i18n/
-│       │   ├── index.ts               # Cargador i18n (orden selector: CAT | ES | EN; defecto: es)
+│       │   ├── index.ts               # Cargador i18n (orden selector: CAT | ES | EN; fallback: en)
 │       │   ├── cat.json               # Traducciones en catalán
-│       │   ├── es.json                # Traducciones en español (idioma por defecto al primer arranque)
-│       │   └── en.json                # Traducciones en inglés
+│       │   ├── es.json                # Traducciones en español
+│       │   └── en.json                # Traducciones en inglés (idioma por defecto / fallback)
 │       └── ui/                        # TopBar.ts, MainWorkspace.ts, OnboardingWizard.ts, ExtractTaskModal.ts,
 │                                      # TaskProgressModal.ts, ModeManagerView.ts, SettingsModal.ts,
 │                                      # ErrorModal.ts, DownloadProgressModal.ts, WindowResizeHandles.ts
@@ -111,8 +111,8 @@ Alchemix/
 │   ├── packaging/                     # Plantillas PyInstaller, NSIS (.exe), AppRun/desktop (.AppImage)
 │   └── uninstall.py                   # Desinstalación limpia completa 100 % stdlib (incluido en el archive de release por build_local.py)
 ├── spec/
-│   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.2
-│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.7 (este documento)
+│   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.3
+│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.8 (este documento)
 │   ├── arquitectura_software.md       # SPEC-ARCH v0.1.2 (arquitectura visual, Zero-Idle y stack completo)
 │   ├── ADRs.md                        # SPEC-ADR v0.1.2 (ADR-001 a ADR-011)
 │   ├── FASES_DEL_PROYECTO.md          # SPEC-PHASES v0.1.2 (Fase 0 doc, Fase 1 impl v0.1, Fase 2 QA Win, Fase 3 alpha)
@@ -363,7 +363,7 @@ class HardwareProfile:
 
 ### 2.3. Módulo 3: Interfaz de Usuario (UI), Precocinado Gráfico e Internacionalización (i18n)
 
-**Responsabilidad:** Ofrecer una experiencia de escritorio nativa con la identidad visual oficial **Alchemix** (estilo RPG de finales de los 90, `DOC-DEV-UI v0.1.1`), guiada y trilingüe (**`CAT | ES | EN`**, Español por defecto), conectada de forma segura al backend local FastAPI.
+**Responsabilidad:** Ofrecer una experiencia de escritorio nativa con la identidad visual oficial **Alchemix** (estilo RPG de finales de los 90, `DOC-DEV-UI v0.1.1`), guiada y trilingüe (**`CAT | ES | EN`**, autodetección del SO en primer arranque con fallback a **Inglés `"en"`**), conectada de forma segura al backend local FastAPI.
 
 #### Seguridad y Ciclo de Vida de Ventana (`src/alchemix/app.py`, `src/alchemix/api/server.py`, `src/alchemix/api/routes_system.py`)
 
@@ -386,7 +386,7 @@ class HardwareProfile:
 #### Flujos de UI Obligatorios (`SPEC-FUNC §§3, 4, 5, 6, 8` y `DOC-DEV-UI`)
 
 1. **Asistente de Primer Arranque (`OnboardingWizard` — `02`):**
-   * **Barra superior persistente:** Selector de idioma en orden obligatorio **`CAT | ES | EN`** (Español seleccionado por defecto al primer arranque).
+   * **Barra superior persistente:** Selector de idioma en orden obligatorio **`CAT | ES | EN`** (preseleccionado automáticamente según el idioma del SO en primer arranque si es `cat`/`es`/`en`, o **Inglés `"en"`** como fallback).
    * **Diagnóstico de Hardware:** Barra de piedra hundida mostrando SO, GPU detectada, VRAM / Memoria unificada, backend asignado y avisos accionables si existen (ej. driver NVIDIA antiguo o `/dev/kfd`).
    * **Selección de Modo (sin checkboxes de tareas):** 3 pergaminos para **Ligero**, **Normal** y **Estudio**. Cada modo incluye automáticamente las **3 tareas** (**Acapella**, **Instrumental** y **Stems**) y muestra su tamaño en disco. Los modos no incluidos en `allowed_modes` para el **backend efectivo** aparecen **deshabilitados** tanto para selección como para descarga, mostrando la razón exacta de restricción (`mode_restrictions`).
    * **Confirmación y Descarga:** Botón *Confirmar e Instalar* que abre el diálogo modal de descarga **`08`** con **barra de progreso en mármol azul**, fases de descarga + verificación SHA-256 en pergamino y botón *Cancelar descarga* (0 residuos).
@@ -447,12 +447,36 @@ class HardwareProfile:
 | `POST /api/v1/jobs/{job_id}/cancel` | Termina el subproceso hijo y elimina `.tmp_<job_id>/` (0 residuos). | `200 OK` `{ status: "cancelled" }` |
 | `WS /ws/events?token=...` | Canal unidireccional de eventos en tiempo real al frontend. | Eventos: `download.progress`, `download.completed`, `download.cancelled`, `download.error`, `job.progress`, `job.completed`, `job.cancelled`, `job.error` |
 
-#### Internacionalización (`frontend/src/i18n/`)
+#### Internacionalización (`src/alchemix/core/config.py` + `frontend/src/i18n/`)
 
-* Archivos externos JSON planos/jerárquicos: **`cat.json`**, **`es.json`** (idioma por defecto al primer arranque) y **`en.json`**.
-* Orden obligatorio en todos los selectores de idioma (cabecera y Ajustes `06`): **`CAT | ES | EN`** (`Català`, `Español`, `English`).
-* Convención de claves por dominio: `common.*`, `onboarding.*`, `workspace.*`, `tasks.*`, `player.*`, `modes.*`, `errors.*`.
-* El cambio de idioma actualiza el DOM inmediatamente sin recargar la app y persiste vía `PATCH /api/v1/system/config`.
+* **Archivos externos JSON:** **`cat.json`**, **`es.json`** y **`en.json`** (idioma de *fallback* cuando el SO usa otro idioma o falla la detección).
+* **Orden obligatorio en todos los selectores de idioma** (cabecera y Ajustes `06`): **`CAT | ES | EN`** (`Català`, `Español`, `English`).
+* **Convención de claves por dominio:** `common.*`, `onboarding.*`, `workspace.*`, `tasks.*`, `player.*`, `modes.*`, `errors.*`.
+* **Constante por defecto / fallback:** `DEFAULT_LANGUAGE = "en"` tanto en backend (`src/alchemix/core/config.py`) como en frontend (`frontend/src/i18n/index.ts`). En `t()`, el respaldo ante una clave ausente en el diccionario activo consulta `DICTS.en` antes de devolver la clave literal.
+* **Normalización de variantes regionales (`normalize_language_code` en backend y `normalizeLanguage` en frontend):**
+  * Normaliza a minúsculas, recorta espacios, elimina sufijos de codificación o modificadores (`.UTF-8`, `@euro`, etc.) y evalúa el subtag de idioma (separando por `-`, `_`, `.`, `@`, `:`).
+  * Reglas de mapeo:
+    * `cat` o prefijo `ca` (`ca`, `ca-ES`, `ca_ES.UTF-8`, `ca_AD`, `cat`, `ca-valencia`, etc.) → `"cat"`.
+    * Prefijo `es` (`es`, `es-ES`, `es_MX`, `es_AR.UTF-8`, `es-419`, etc.) → `"es"`.
+    * Prefijo `en` (`en`, `en-US`, `en_GB.UTF-8`, `en-AU`, etc.) → `"en"`.
+    * Cualquier otro idioma (p. ej. `fr-FR`, `de_DE.UTF-8`, `ja-JP`), valor vacío, `None` o centinela POSIX (`C`, `POSIX`, `C.UTF-8`) → `"en"` (`DEFAULT_LANGUAGE`).
+* **Detección multiplataforma en backend (`detect_system_language() -> LanguageCode` en `src/alchemix/core/config.py`):**
+  * Se ejecuta en stdlib pura (sin dependencias externas) y captura cualquier excepción (`ctypes`, `subprocess`, `locale`) para no impedir nunca el arranque. Descarta valores vacíos y centinelas POSIX (`"C"`, `"POSIX"`, `"C.UTF-8"`, `"C.utf8"`).
+  * **Windows (`sys.platform == "win32"`):**
+    1. Consulta `ctypes.windll.kernel32.GetUserDefaultUILanguage()` (resolviendo el LANGID a tag BCP-47 vía `locale.windows_locale.get(langid)`).
+    2. Como segundo recurso, consulta `ctypes.windll.kernel32.GetUserDefaultLocaleName(...)` (buffer UTF-16 de 85 caracteres, p. ej. `ca-ES`, `es-ES`, `en-US`).
+    3. Como último recurso, consulta `locale.getlocale()[0]`.
+  * **macOS (`sys.platform == "darwin"`):**
+    1. Consulta las preferencias del sistema mediante `defaults read -g AppleLanguages` (ejecutado con `timeout=2` y parseando el primer tag válido de la lista plist, o `NSLocale` si estuviera disponible).
+    2. Como fallback, consulta las variables de entorno `LC_ALL`, `LC_MESSAGES`, `LANGUAGE`, `LANG` y `locale.getlocale()[0]`.
+  * **Linux / otros POSIX:**
+    1. Evalúa en orden de precedencia `LC_ALL`, `LC_MESSAGES`, `LANGUAGE` (lista separada por `:`, conforme a la semántica de gettext: si contiene entradas válidas se evalúan en orden priorizando la primera que normalice a `cat`/`es`/`en`), `LANG` y finalmente `locale.getlocale()[0]`.
+  * **Resultado:** En Windows y macOS (y en variables de valor único `LC_ALL`/`LC_MESSAGES`/`LANG`/`locale.getlocale()`), el primer identificador válido no centinela se normaliza a `cat` / `es` / `en`; si no corresponde a ninguno de los tres o no se obtiene ningún identificador válido, devuelve **`"en"`**.
+* **Prioridad de `config.json` y ausencia de efectos secundarios en lectura:**
+  * `AppConfig` usa `detect_system_language` como `default_factory` de `language`, y `AppConfig.from_dict()` solo invoca `detect_system_language()` cuando la clave `"language"` falta, es `None` o es cadena vacía.
+  * Si `config.json` ya define un `"language"` explícito válido (`"cat"`, `"es"`, `"en"`), **tiene prioridad absoluta** y nunca se sobrescribe con el idioma del SO.
+  * `ConfigManager.load()` permanece como operación de lectura pura (no crea ni modifica `config.json` en disco); el valor resuelto se expone en `GET /api/v1/system/config` y se persiste atómicamente en `config.json` cuando el usuario guarda configuración/preferencia o completa el onboarding.
+* **Cambio manual en vivo:** El cambio de idioma desde el selector `CAT | ES | EN` actualiza el DOM inmediatamente sin recargar la app y persiste vía `PATCH /api/v1/system/config` (validando estrictamente los códigos canónicos `cat` | `es` | `en`).
 
 ---
 
@@ -551,7 +575,7 @@ Evaluadas siempre contra el **backend efectivo** (`override > config > detected 
 ```json
 {
   "schema_version": "0.1.1",
-  "language": "es",
+  "language": "en",
   "onboarding_completed": true,
   "enable_diagnostic_logs": true,
   "active_backend": "cuda",
@@ -567,7 +591,7 @@ Evaluadas siempre contra el **backend efectivo** (`override > config > detected 
 ```
 
 > **Invariantes de `language`, `active_mode`, `installed_modes` y `ui_preferences`:**
-> * `language`: `"cat" | "es" | "en"`. El valor por defecto en el primer arranque es `"es"` (Español), y el orden visual de selección es siempre **`CAT | ES | EN`**.
+> * `language`: `"cat" | "es" | "en"`. En primer arranque (sin `config.json` o sin clave `"language"` / valor `null`), `AppConfig` resuelve el valor inicial mediante `detect_system_language()` (devuelve `"cat"`, `"es"` o `"en"` según el idioma del SO, con **fallback `"en"`** si el SO usa otro idioma o falla la detección). Un valor explícito guardado en `config.json` tiene siempre prioridad sobre la autodetección y no se sobrescribe. `ConfigManager.load()` no escribe en disco: el idioma se persiste al guardar preferencias o completar el onboarding. El orden visual de selección es siempre **`CAT | ES | EN`**.
 > * `installed_modes`: lista de modos instalados (`ModeId[]`); **puede ser `[]`** si el usuario elimina todos los modos instalados.
 > * `active_mode`: `"light" | "normal" | "studio" | null`. Es **`null`** exclusivamente cuando `installed_modes` está vacío (`[]`). Si se elimina el modo activo y quedan otros modos instalados, el backend reasigna automáticamente `active_mode` al primer modo disponible en `installed_modes`.
 > * `enable_diagnostic_logs`: `boolean` opcional y retrocompatible (por defecto `true` en `0.1.x`; un `false` explícito se respeta siempre). Activa o desactiva la escritura de logs de diagnóstico rotativos en `<data_dir>/logs/` (`E17`, `E19`, `§4.5`).

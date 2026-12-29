@@ -1,10 +1,10 @@
 ---
 doc_id: SPEC-FUNC
-version: "0.1.2"
+version: "0.1.3"
 spec_series: "0.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-23"
+last_updated: "2026-12-29"
 ---
 
 # Especificación Funcional — Alchemix (v0.1)
@@ -49,9 +49,11 @@ Las siguientes capacidades quedan explícitamente fuera del alcance de esta prim
 
 Al ejecutar la aplicación por primera vez, un asistente guiado acompaña al usuario paso a paso para preparar el entorno según su equipo y sus necesidades:
 
-1. **Idioma inicial accesible:**
-   * El **español (`ES`)** es el idioma por defecto al abrir la aplicación por primera vez.
-   * El selector de idioma está disponible desde el inicio con el orden obligatorio **`CAT | ES | EN`** (**Catalán**, **Español**, **Inglés**) para que el usuario pueda cambiar en cualquier momento.
+1. **Idioma inicial accesible y detección automática del SO:**
+   * En el **primer arranque** (cuando no existe `config.json` o no hay un idioma guardado), Alchemix detecta automáticamente el idioma del sistema operativo (**Windows**, **macOS** o **Linux**).
+   * Si el idioma del sistema es **español (`es*`)**, **catalán (`ca*` / `cat*`)** o **inglés (`en*`)**, la aplicación arranca automáticamente en ese idioma.
+   * Si el sistema operativo utiliza cualquier otro idioma o no puede detectarse, el idioma por defecto (*fallback*) es **inglés (`EN`)**.
+   * El selector de idioma está disponible desde el inicio con el orden obligatorio **`CAT | ES | EN`** (**Catalán**, **Español**, **Inglés**) para que el usuario pueda cambiar en cualquier momento. Cualquier cambio manual guardado en `config.json` tiene **prioridad absoluta** sobre el idioma del sistema operativo.
 2. **Detección automática del equipo:**
    * La aplicación identifica automáticamente el sistema operativo (Windows, Linux o macOS) y las capacidades de hardware disponibles en la máquina.
 3. **Selección del nivel de capacidad (Modo):**
@@ -190,7 +192,7 @@ La aplicación debe detectar y comunicar mediante mensajes claros y comprensible
 ### 8.2. Soporte Multiidioma (Internacionalización)
 * La interfaz gráfica incluye un **selector de idioma** accesible para el usuario (en cabecera y Ajustes) que actualiza todos los textos visibles de la aplicación.
 * Todos los textos de la interfaz deben gestionarse mediante archivos de idioma externos separados, facilitando el mantenimiento y la futura incorporación de nuevos idiomas.
-* **Idiomas iniciales (v0.1) y orden obligatorio:** **Catalán (`CAT`)**, **Español (`ES`, idioma por defecto al primer arranque)** e **Inglés (`EN`)**, mostrados siempre en el orden **`CAT | ES | EN`** (`Català`, `Español`, `English`).
+* **Idiomas iniciales (v0.1), detección automática y orden obligatorio:** **Catalán (`CAT`)**, **Español (`ES`)** e **Inglés (`EN`)**, mostrados siempre en el orden **`CAT | ES | EN`** (`Català`, `Español`, `English`). En el primer arranque (sin `config.json` o sin idioma guardado), se selecciona automáticamente el idioma del sistema operativo si es `es*`, `ca*`/`cat*` o `en*`; en caso contrario (otro idioma o detección fallida), el idioma por defecto (*fallback*) es **inglés (`EN`)**. Una vez elegido y guardado un idioma manualmente en `config.json`, esa preferencia prevalece siempre sobre el idioma del SO.
 
 ### 8.3. Desinstalación Limpia Completa
 El usuario debe poder **desinstalar Alchemix por completo** de forma transparente, segura y sin residuos gestionados:
