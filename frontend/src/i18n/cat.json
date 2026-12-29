@@ -178,13 +178,16 @@
       "confirmTitle": "Desinstal·lar Alchemix",
       "confirmBody": "Es tancarà Alchemix i s'eliminarà la instal·lació local completa.",
       "willDeleteTitle": "S'eliminarà:",
-      "willDelete": "L'aplicació, models descarregats (models/), motors d'inferència (.venv/), registres (logs/) i configuració (config.json).",
+      "willDelete": "L'aplicació (.app / .AppImage), models descarregats (models/), motors d'inferència (.venv/), entorn uv aïllat (uv/), registres (logs/), configuració (config.json) i memòries cau/preferències del sistema.",
       "willPreserveTitle": "Es conservarà:",
       "willPreserve": "Els teus arxius d'àudio exportats a {outputDir}.",
       "confirmAction": "Confirmar desinstal·lació",
       "cancelAction": "Cancel·lar",
       "unsupportedNotice": "La desinstal·lació automàtica des de la interfície no està disponible en aquest entorn (navegador o build sense script).",
-      "devCheckoutNotice": "Mode desenvolupament detectat (.git). La desinstal·lació automàtica està bloquejada per protegir el repositori."
+      "devCheckoutNotice": "Mode desenvolupament detectat (.git). La desinstal·lació automàtica està bloquejada per protegir el repositori.",
+      "osManagedNotice": "A Windows, Alchemix es desinstal·la des de Configuració → Aplicacions. S'eliminen els models, .venv, uv, registres i configuració, conservant els teus àudios exportats.",
+      "openAppsSettings": "Obrir Configuració d'aplicacions",
+      "openAppsSettingsError": "No s'ha pogut obrir la Configuració d'aplicacions de Windows. Obre-la manualment des del menú Inici."
     }
   },
   "errors": {

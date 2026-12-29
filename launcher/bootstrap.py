@@ -393,8 +393,11 @@ def bootstrap_environment(
             backend_override if backend_override is not None else hw.recommended_backend
         )
         runner = command_runner
+        uv_dir = target_data_dir / "uv"
         sync_env = os.environ.copy()
         sync_env["UV_PROJECT_ENVIRONMENT"] = str(venv_dir)
+        sync_env["UV_PYTHON_INSTALL_DIR"] = str(uv_dir / "python")
+        sync_env["UV_CACHE_DIR"] = str(uv_dir / "cache")
 
         def _exec_cmd(cmd: Sequence[str], cwd: Path | None) -> int:
             if runner is not None:

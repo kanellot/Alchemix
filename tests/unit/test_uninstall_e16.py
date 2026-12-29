@@ -35,6 +35,9 @@ EXPECTED_UNINSTALL_I18N_KEYS: tuple[str, ...] = (
     "cancelAction",
     "unsupportedNotice",
     "devCheckoutNotice",
+    "osManagedNotice",
+    "openAppsSettings",
+    "openAppsSettingsError",
 )
 
 
@@ -291,7 +294,32 @@ def test_uninstall_endpoint_requires_valid_session_token(tmp_path: Path) -> None
     assert resp_invalid.status_code == 401
 
 
-def test_uninstall_endpoint_returns_headless_when_window_is_none(tmp_path: Path) -> None:
+def test_uninstall_endpoint_windows_returns_managed_by_os(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window = MagicMock()
+    api_state = _make_api_state(tmp_path, window=window)
+    api_state.cancel_all_operations = MagicMock()  # type: ignore[method-assign]
+    popen_mock = MagicMock()
+
+    monkeypatch.setattr(routes_system.sys, "platform", "win32")
+    monkeypatch.setattr(routes_system.subprocess, "Popen", popen_mock)
+
+    app = create_app(api_state)
+    client = TestClient(app)
+
+    resp = client.post("/api/v1/system/uninstall", headers=_auth_headers())
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": False, "supported": False, "reason": "managed_by_os"}
+    popen_mock.assert_not_called()
+    api_state.cancel_all_operations.assert_not_called()
+    window.destroy.assert_not_called()
+
+
+def test_uninstall_endpoint_returns_headless_when_window_is_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(routes_system.sys, "platform", "linux")
     app = create_app(_make_api_state(tmp_path, window=None))
     client = TestClient(app)
 
@@ -303,6 +331,7 @@ def test_uninstall_endpoint_returns_headless_when_window_is_none(tmp_path: Path)
 def test_uninstall_endpoint_returns_dev_checkout_when_inside_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(routes_system.sys, "platform", "linux")
     fake_repo = tmp_path / "repo"
     (fake_repo / ".git").mkdir(parents=True)
     monkeypatch.setattr(routes_system, "_resolve_repo_root", lambda: fake_repo)
@@ -318,6 +347,7 @@ def test_uninstall_endpoint_returns_dev_checkout_when_inside_git(
 def test_uninstall_endpoint_returns_no_external_python(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(routes_system.sys, "platform", "linux")
     fake_repo = tmp_path / "installed_app"
     (fake_repo / "scripts").mkdir(parents=True)
     (fake_repo / "scripts" / "uninstall.py").write_text("# stub\n", encoding="utf-8")
@@ -367,6 +397,7 @@ def test_select_uninstall_python_rejects_windowsapps_and_venv(
 def test_uninstall_endpoint_happy_path_spawns_temp_copy_and_schedules_destroy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(routes_system.sys, "platform", "linux")
     fake_repo = tmp_path / "installed_app"
     script_src = fake_repo / "scripts" / "uninstall.py"
     script_src.parent.mkdir(parents=True)
@@ -374,9 +405,13 @@ def test_uninstall_endpoint_happy_path_spawns_temp_copy_and_schedules_destroy(
 
     data_dir = tmp_path / "data"
     data_dir.mkdir()
-    ext_python = tmp_path / "external_python" / "python.exe"
+    ext_python = tmp_path / "external_python" / "python3"
     ext_python.parent.mkdir(parents=True)
     ext_python.write_bytes(b"py")
+
+    appimage_path = tmp_path / "Alchemix-x86_64-linux.AppImage"
+    appimage_path.write_bytes(b"appimage")
+    monkeypatch.setenv("APPIMAGE", str(appimage_path))
 
     window = MagicMock()
     api_state = _make_api_state(tmp_path, window=window)
@@ -431,6 +466,8 @@ def test_uninstall_endpoint_happy_path_spawns_temp_copy_and_schedules_destroy(
     assert cmd[1] == str(temp_copy_path)
     assert "--yes" in cmd
     assert "--remove-self" in cmd
+    assert "--include-os-traces" in cmd
+    assert cmd[cmd.index("--app-path") + 1] == str(appimage_path)
     assert cmd[cmd.index("--wait-pid") + 1] == str(os.getpid())
     assert cmd[cmd.index("--data-dir") + 1] == str(data_dir)
     assert cmd[cmd.index("--config-dir") + 1] == str(api_state.config_manager.config_path.parent)
@@ -446,6 +483,128 @@ def test_uninstall_endpoint_happy_path_spawns_temp_copy_and_schedules_destroy(
     # Invoke the scheduled callback to confirm it calls window.destroy().
     timer_obj.fn()
     window.destroy.assert_called_once()
+
+
+def test_uninstall_endpoint_macos_passes_detected_app_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app_bundle = tmp_path / "Applications" / "Alchemix.app"
+    fake_exe = app_bundle / "Contents" / "MacOS" / "Alchemix"
+    fake_exe.parent.mkdir(parents=True, exist_ok=True)
+    fake_exe.write_bytes(b"bin")
+    fake_repo = tmp_path / "installed_app"
+    script_src = fake_repo / "scripts" / "uninstall.py"
+    script_src.parent.mkdir(parents=True)
+    script_src.write_text("# real uninstaller\n", encoding="utf-8")
+
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    ext_python = tmp_path / "external_python" / "python3"
+    ext_python.parent.mkdir(parents=True)
+    ext_python.write_bytes(b"py")
+
+    spawned: dict[str, Any] = {}
+    temp_copy_path = tmp_path / "alchemix_uninstall_mac.py"
+
+    def fake_mkstemp(prefix: str = "", suffix: str = "") -> tuple[int, str]:
+        del prefix, suffix
+        fd = os.open(temp_copy_path, os.O_CREAT | os.O_RDWR)
+        return fd, str(temp_copy_path)
+
+    def fake_popen(cmd: list[str], **_kwargs: Any) -> MagicMock:
+        spawned["cmd"] = cmd
+        return MagicMock()
+
+    monkeypatch.setattr(routes_system.sys, "platform", "darwin")
+    monkeypatch.setattr(routes_system.sys, "executable", str(fake_exe))
+    monkeypatch.setattr(routes_system, "_resolve_repo_root", lambda: fake_repo)
+    monkeypatch.setattr(routes_system, "get_data_dir", lambda: data_dir)
+    monkeypatch.setattr(routes_system, "_select_uninstall_python", lambda _dd: str(ext_python))
+    monkeypatch.setattr(routes_system.tempfile, "mkstemp", fake_mkstemp)
+    monkeypatch.setattr(routes_system.subprocess, "Popen", fake_popen)
+
+    class _NoopTimer:
+        def __init__(self, _interval: float, _fn: Any) -> None:
+            self.daemon = False
+
+        def start(self) -> None:
+            pass
+
+    monkeypatch.setattr(threading, "Timer", _NoopTimer)
+
+    app = create_app(_make_api_state(tmp_path, window=MagicMock()))
+    client = TestClient(app)
+
+    resp = client.post("/api/v1/system/uninstall", headers=_auth_headers())
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "supported": True}
+    cmd: list[str] = spawned["cmd"]
+    assert "--include-os-traces" in cmd
+    assert cmd[cmd.index("--app-path") + 1] == str(app_bundle.resolve())
+
+
+@pytest.mark.parametrize(
+    ("platform_name", "expected"),
+    [
+        ("win32", {"os_name": "windows", "uninstall_via_os": True}),
+        ("darwin", {"os_name": "macos", "uninstall_via_os": False}),
+        ("linux", {"os_name": "linux", "uninstall_via_os": False}),
+    ],
+)
+def test_platform_endpoint_reports_os_and_uninstall_policy(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    platform_name: str,
+    expected: dict[str, Any],
+) -> None:
+    monkeypatch.setattr(routes_system.sys, "platform", platform_name)
+    app = create_app(_make_api_state(tmp_path, window=MagicMock()))
+    client = TestClient(app)
+
+    resp = client.get("/api/v1/system/platform", headers=_auth_headers())
+    assert resp.status_code == 200
+    assert resp.json() == expected
+
+
+def test_open_apps_settings_endpoint_windows_and_fallback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(routes_system.sys, "platform", "win32")
+    startfile_mock = MagicMock()
+    popen_mock = MagicMock()
+    monkeypatch.setattr(routes_system.os, "startfile", startfile_mock, raising=False)
+    monkeypatch.setattr(routes_system.subprocess, "Popen", popen_mock)
+
+    app = create_app(_make_api_state(tmp_path, window=MagicMock()))
+    client = TestClient(app)
+
+    resp = client.post("/api/v1/system/open-apps-settings", headers=_auth_headers())
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": True, "supported": True}
+    startfile_mock.assert_called_once_with("ms-settings:appsfeatures")
+    popen_mock.assert_not_called()
+
+    # Fallback to control appwiz.cpl when startfile raises OSError.
+    startfile_fail = MagicMock(side_effect=OSError("uri failed"))
+    monkeypatch.setattr(routes_system.os, "startfile", startfile_fail, raising=False)
+    resp_fb = client.post("/api/v1/system/open-apps-settings", headers=_auth_headers())
+    assert resp_fb.status_code == 200
+    assert resp_fb.json() == {"ok": True, "supported": True}
+    popen_mock.assert_called_once()
+    assert popen_mock.call_args[0][0] == ["control", "appwiz.cpl"]
+
+
+@pytest.mark.parametrize("platform_name", ["darwin", "linux"])
+def test_open_apps_settings_endpoint_unsupported_on_non_windows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform_name: str
+) -> None:
+    monkeypatch.setattr(routes_system.sys, "platform", platform_name)
+    app = create_app(_make_api_state(tmp_path, window=MagicMock()))
+    client = TestClient(app)
+
+    resp = client.post("/api/v1/system/open-apps-settings", headers=_auth_headers())
+    assert resp.status_code == 200
+    assert resp.json() == {"ok": False, "supported": False, "reason": "unsupported_os"}
 
 
 # ---------------------------------------------------------------------------

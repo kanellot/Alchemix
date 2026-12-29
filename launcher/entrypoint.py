@@ -20,7 +20,7 @@ from launcher.bootstrap import (
 )
 from launcher.progress_window import BootstrapStatusWindow
 
-PRESERVED_DATA_ITEMS: frozenset[str] = frozenset({"models", "config.json", ".venv"})
+PRESERVED_DATA_ITEMS: frozenset[str] = frozenset({"models", "config.json", ".venv", "uv"})
 
 
 def resolve_payload_dir() -> Path:

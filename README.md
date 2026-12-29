@@ -38,7 +38,11 @@ Alchemix uses a single unified **`PyTorch`** backend with 7 MIT-licensed, non-ga
 | `cpu` | Fallback when no supported GPU backend is available | `light` only |
 
 * **Diagnostic Logs:** Toggleable in **Settings** (enabled by default), stored as up to 5 rotating plain-text files in `<data_dir>/logs/` with secret redaction.
-* **Clean Uninstall:** Use **Settings → Uninstall Alchemix…** or run `python scripts/uninstall.py`. Exported audio in `output_dir` is **never** deleted.
+* **Install, Update & Clean Uninstall:** Upgrading in place preserves `models/`, `.venv/`, `uv/`, `logs/`, and `config.json`. Exported audio in `output_dir` is **never** deleted.
+  * **Windows:** Uninstall from **Settings → Apps** (or **Control Panel → Programs and Features**). Removes `%LOCALAPPDATA%\Alchemix` (`.venv/`, `models/`, `uv/`, `logs/`, `app/`), `%APPDATA%\Alchemix` (`config.json`), shortcuts, and registry entries while preserving `output_dir`.
+  * **macOS:** Use **Settings → Uninstall Alchemix…** to remove `Alchemix.app`, `~/Library/Application Support/Alchemix`, caches, logs, preferences, saved state, and WebKit/HTTP storage (or remove manually / via `python3 scripts/uninstall.py --include-os-traces`).
+  * **Linux:** Use **Settings → Uninstall Alchemix…** to remove the `.AppImage`, XDG data/config/cache/state dirs, and `alchemix*.desktop`/icon files (or remove manually / via `python3 scripts/uninstall.py --include-os-traces`).
+  * Full per-OS guide: [docs/usuarios/README.md](./docs/usuarios/README.md).
 
 ---
 
@@ -76,7 +80,11 @@ Alchemix utiliza un único motor **`PyTorch`** unificado con 7 modelos bajo lice
 | `cpu` | Respaldo cuando no hay GPU compatible disponible | Solo `light` |
 
 * **Logs de diagnóstico:** Activables desde **Ajustes** (activos por defecto); hasta 5 archivos rotativos en texto plano dentro de `<data_dir>/logs/` con ocultación de secretos.
-* **Desinstalación limpia:** Usa **Ajustes → Desinstalar Alchemix…** o ejecuta `python scripts/uninstall.py`. Los audios exportados en `output_dir` **nunca** se borran.
+* **Instalación, Actualización y Desinstalación Limpia:** Actualizar encima de una instalación previa conserva `models/`, `.venv/`, `uv/`, `logs/` y `config.json`. Los audios exportados en `output_dir` **nunca** se borran.
+  * **Windows:** Desinstala desde **Configuración → Aplicaciones** (o **Panel de Control → Programas y características**). Elimina `%LOCALAPPDATA%\Alchemix` (`.venv/`, `models/`, `uv/`, `logs/`, `app/`), `%APPDATA%\Alchemix` (`config.json`), accesos directos y registro, conservando `output_dir`.
+  * **macOS:** Usa **Ajustes → Desinstalar Alchemix…** para eliminar `Alchemix.app`, `~/Library/Application Support/Alchemix`, cachés, logs, preferencias, estado guardado y datos de WebKit/HTTPStorage (o manualmente / vía `python3 scripts/uninstall.py --include-os-traces`).
+  * **Linux:** Usa **Ajustes → Desinstalar Alchemix…** para eliminar el `.AppImage`, los directorios XDG de datos/configuración/caché/estado y las entradas `alchemix*.desktop`/iconos (o manualmente / vía `python3 scripts/uninstall.py --include-os-traces`).
+  * Guía completa por SO: [docs/usuarios/README.md](./docs/usuarios/README.md).
 
 ---
 
