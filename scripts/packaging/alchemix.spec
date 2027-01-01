@@ -1,5 +1,5 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for the Alchemix Thin Bootstrapper (ADR-003).
+"""PyInstaller spec for the Alchemix Thin Bootstrapper.
 
 Reads environment variables provided by scripts/build_local.py:
   ALCHEMIX_STAGED_PAYLOAD  Directory containing staged app files (excludes ui_graphics/, tests/).
@@ -42,14 +42,16 @@ if icon_file and not Path(icon_file).is_file():
 
 a = Analysis(  # type: ignore[name-defined]
     [str(REPO_ROOT / "launcher" / "entrypoint.py")],
-    pathex=[str(REPO_ROOT)],
+    pathex=[str(REPO_ROOT), str(REPO_ROOT / "src")],
     binaries=binaries,
     datas=datas,
     hiddenimports=[
         "launcher",
         "launcher.bootstrap",
-        "launcher.detect_hardware",
         "launcher.progress_window",
+        "alchemix.platform",
+        "alchemix.platform.hardware",
+        "alchemix.platform.logging_base",
     ],
     hookspath=[],
     hooksconfig={},

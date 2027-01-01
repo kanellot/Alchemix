@@ -1,10 +1,8 @@
-"""Managed .venv bootstrapper using uv and lockfile hash caching (SPEC-TECH §2.2, ADR-003)."""
+"""Managed .venv bootstrapper using uv and lockfile hash caching."""
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
-import json
 import logging
 import os
 import re
@@ -13,11 +11,21 @@ import subprocess
 import sys
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from typing import TypedDict
 
 from alchemix.platform.hardware import BackendId, HardwareProfile, detect_hardware
+from alchemix.platform.logging_base import (
+    MAX_LOG_FILES,
+    attach_file_handler,
+    detach_file_handler,
+    has_file_handler,
+    is_diagnostic_logging_enabled,
+    next_log_path,
+    prune_old_logs,
+    redact_secrets,
+    sanitize_log_line_text,
+    windows_subprocess_kwargs,
+)
 
 logger = logging.getLogger("alchemix.launcher.bootstrap")
 
@@ -25,120 +33,13 @@ LOCK_HASH_FILENAME = ".alchemix_lock_hash"
 APP_NAME_WIN_MAC = "Alchemix"
 APP_NAME_LINUX = "alchemix"
 DEFAULT_PYTHON_VERSION = "3.12"
-MAX_LOG_FILES = 5
-LOG_FILE_PREFIX = "alchemix_"
-LOG_FILE_SUFFIX = ".log"
-_LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 _SMOKE_DEVICE_STAGE_MARKER = "__ALCHEMIX_STAGE__=DEVICE"
 _CORRUPT_ATTR_RE = re.compile(r"module '([A-Za-z0-9_.-]+)' has no attribute")
 _MISSING_MODULE_RE = re.compile(r"No module named '([A-Za-z0-9_.-]+)'")
 _PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*\Z")
 
-_TOKEN_QUERY_RE = re.compile(
-    r"""(?i)((?<![a-z0-9])token(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^&\s\r\n"',;)\]}])+)"""
-)
-_SESSION_HEADER_RE = re.compile(
-    r"""(?i)(x-session-token(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^\s\r\n"',;}\]])(?:(?!\\")[^\r\n"',;}\]])*)"""
-)
-_AUTH_HEADER_RE = re.compile(
-    r"""(?i)(authorization(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^\s\r\n"',;}\]])(?:(?!\\")[^\r\n"',;}\]])*)"""
-)
-
 CommandRunner = Callable[[Sequence[str], Path | None], int]
 SmokeTestFn = Callable[[Path, BackendId], bool]
-
-
-def _redact_secrets(text: str) -> str:
-    if not text:
-        return text
-    redacted = _TOKEN_QUERY_RE.sub(r"\1[REDACTED]", text)
-    redacted = _SESSION_HEADER_RE.sub(r"\1[REDACTED]", redacted)
-    redacted = _AUTH_HEADER_RE.sub(r"\1[REDACTED]", redacted)
-    return redacted
-
-
-def _sanitize_single_line(text: str) -> str:
-    return text.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n")
-
-
-class _SecretRedactingFilter(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
-        with contextlib.suppress(Exception):
-            rendered = record.getMessage()
-            redacted = _redact_secrets(rendered)
-            if redacted != rendered:
-                record.msg = redacted
-                record.args = None
-        if isinstance(record.exc_text, str):
-            record.exc_text = _redact_secrets(record.exc_text)
-        return True
-
-
-class _RedactingFormatter(logging.Formatter):
-    def format(self, record: logging.LogRecord) -> str:
-        return _redact_secrets(super().format(record))
-
-
-def _prune_old_logs(logs_dir: Path, keep: int) -> int:
-    if not logs_dir.exists():
-        return 0
-    keep_count = max(0, int(keep))
-    candidates: list[tuple[float, str, Path]] = []
-    for entry in logs_dir.iterdir():
-        if not entry.is_file():
-            continue
-        if not (entry.name.startswith(LOG_FILE_PREFIX) and entry.name.endswith(LOG_FILE_SUFFIX)):
-            continue
-        try:
-            mtime = entry.stat().st_mtime
-        except OSError:
-            continue
-        candidates.append((mtime, entry.name, entry))
-    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    removed = 0
-    for _, _, old_path in candidates[keep_count:]:
-        try:
-            old_path.unlink(missing_ok=True)
-            removed += 1
-        except OSError:
-            continue
-    return removed
-
-
-def _has_file_handler(log_path: Path) -> bool:
-    target = str(log_path.resolve())
-    root_alchemix = logging.getLogger("alchemix")
-    for existing in root_alchemix.handlers:
-        if isinstance(existing, logging.FileHandler):
-            try:
-                if str(Path(existing.baseFilename).resolve()) == target:
-                    return True
-            except OSError:
-                continue
-    return False
-
-
-def _attach_file_handler(log_path: Path, mode: str = "a") -> logging.FileHandler:
-    log_path.parent.mkdir(parents=True, exist_ok=True)
-    handler = logging.FileHandler(log_path, mode=mode, encoding="utf-8")
-    handler.setLevel(logging.INFO)
-    handler.setFormatter(_RedactingFormatter(_LOG_FORMAT))
-    handler.addFilter(_SecretRedactingFilter())
-    root_alchemix = logging.getLogger("alchemix")
-    if root_alchemix.level == logging.NOTSET or root_alchemix.level > logging.INFO:
-        root_alchemix.setLevel(logging.INFO)
-    root_alchemix.addHandler(handler)
-    return handler
-
-
-def _detach_file_handler(handler: logging.FileHandler) -> None:
-    root_alchemix = logging.getLogger("alchemix")
-    with contextlib.suppress(Exception):
-        root_alchemix.removeHandler(handler)
-    with contextlib.suppress(Exception):
-        handler.flush()
-    with contextlib.suppress(Exception):
-        handler.close()
 
 
 def open_bootstrap_log_if_enabled(
@@ -147,27 +48,14 @@ def open_bootstrap_log_if_enabled(
 ) -> logging.FileHandler | None:
     """Open a rotating bootstrap diagnostic log unless enable_diagnostic_logs is False."""
     cfg_path = Path(config_path) if config_path is not None else Path(data_dir) / "config.json"
-    enabled = True
-    if cfg_path.exists():
-        try:
-            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
-            if isinstance(raw, dict) and raw.get("enable_diagnostic_logs") is False:
-                enabled = False
-        except Exception:
-            enabled = True
-    if not enabled:
+    if not is_diagnostic_logging_enabled(cfg_path):
         return None
 
     logs_dir = Path(data_dir) / "logs"
     logs_dir.mkdir(parents=True, exist_ok=True)
-    _prune_old_logs(logs_dir, keep=max(0, MAX_LOG_FILES - 1))
-    stem = datetime.now().strftime(f"{LOG_FILE_PREFIX}%Y-%m-%d_%H-%M-%S_%f")
-    candidate = logs_dir / f"{stem}{LOG_FILE_SUFFIX}"
-    counter = 1
-    while candidate.exists():
-        candidate = logs_dir / f"{stem}_{counter:03d}{LOG_FILE_SUFFIX}"
-        counter += 1
-    return _attach_file_handler(candidate, mode="a")
+    prune_old_logs(logs_dir, keep=max(0, MAX_LOG_FILES - 1))
+    candidate = next_log_path(logs_dir)
+    return attach_file_handler(candidate, mode="a")
 
 
 @dataclass(frozen=True)
@@ -176,11 +64,12 @@ class BootstrapResult:
 
     venv_dir: Path
     python_path: Path
-    backend: BackendId
-    requested_backend: BackendId
+    backend: BackendId | None
+    requested_backend: BackendId | None
     synced: bool
     degraded: bool
     lock_hash: str
+    hardware_profile: HardwareProfile | None = None
 
 
 def get_managed_data_dir() -> Path:
@@ -243,15 +132,16 @@ def find_uv_executable(search_dirs: Sequence[Path] | None = None) -> str:
     raise FileNotFoundError("Could not locate bundled 'uv' executable or find 'uv' on PATH.")
 
 
-class _WindowsSubprocessKwargs(TypedDict, total=False):
-    creationflags: int
-
-
-def _windows_subprocess_kwargs() -> _WindowsSubprocessKwargs:
-    """Hide console windows for child processes on Windows."""
-    if sys.platform == "win32":
-        return {"creationflags": int(getattr(subprocess, "CREATE_NO_WINDOW", 0))}
-    return {}
+def _is_safe_managed_venv(venv_dir: Path, target_data_dir: Path) -> bool:
+    """Return True only when venv_dir is a real `.venv` directory directly under target_data_dir."""
+    is_junction = bool(getattr(venv_dir, "is_junction", lambda: False)())
+    return (
+        venv_dir.name == ".venv"
+        and not venv_dir.is_symlink()
+        and not is_junction
+        and venv_dir.parent.resolve() == target_data_dir.resolve()
+        and venv_dir.resolve() == (target_data_dir.resolve() / ".venv")
+    )
 
 
 def _tail_excerpt(text: str, limit: int = 1000) -> str:
@@ -278,8 +168,10 @@ def _extract_corrupt_package_name(stderr_text: str) -> str | None:
 def _emit_status(on_status: Callable[[str], None] | None, message: str) -> None:
     if on_status is None:
         return
-    with contextlib.suppress(Exception):
+    try:
         on_status(message)
+    except Exception:
+        logger.debug("Status callback failed for message %r", message, exc_info=True)
 
 
 def _default_command_runner(
@@ -292,7 +184,7 @@ def _default_command_runner(
         cwd=str(cwd) if cwd is not None else None,
         env=env,
         check=False,
-        **_windows_subprocess_kwargs(),
+        **windows_subprocess_kwargs(),
     )
     return int(completed.returncode)
 
@@ -322,9 +214,11 @@ def _run_default_smoke_test(venv_python: Path, backend: BackendId) -> tuple[bool
             [str(venv_python), "-c", code],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=30,
             check=False,
-            **_windows_subprocess_kwargs(),
+            **windows_subprocess_kwargs(),
         )
     except subprocess.TimeoutExpired:
         logger.warning("Backend smoke test timed out after 30s: backend=%s", backend)
@@ -343,17 +237,12 @@ def _run_default_smoke_test(venv_python: Path, backend: BackendId) -> tuple[bool
         "Backend smoke test failed: backend=%s exit_code=%d stdout=%s stderr=%s",
         backend,
         completed.returncode,
-        _sanitize_single_line(_tail_excerpt(_redact_secrets(stdout_text))),
-        _sanitize_single_line(_tail_excerpt(_redact_secrets(stderr_text))),
+        sanitize_log_line_text(_tail_excerpt(redact_secrets(stdout_text))),
+        sanitize_log_line_text(_tail_excerpt(redact_secrets(stderr_text))),
     )
     if _SMOKE_DEVICE_STAGE_MARKER not in stdout_text:
         return (False, "env_corrupt", stderr_text)
     return (False, "device_unavailable", stderr_text)
-
-
-def _default_smoke_test(venv_python: Path, backend: BackendId) -> bool:
-    ok, _reason, _stderr = _run_default_smoke_test(venv_python, backend)
-    return ok
 
 
 def bootstrap_environment(
@@ -368,11 +257,17 @@ def bootstrap_environment(
     smoke_test: SmokeTestFn | None = None,
     log_path: Path | None = None,
     on_status: Callable[[str], None] | None = None,
+    force_recreate: bool = False,
 ) -> BootstrapResult:
-    """Provision Python + isolated .venv via uv, skipping sync if uv.lock hash matches."""
+    """Verify the managed .venv by uv.lock hash; sync and smoke-test only when needed.
+
+    When the managed environment already exists and its stored lock hash matches
+    ``uv.lock`` (and ``force_recreate`` is False), hardware detection, ``uv sync``,
+    and the pre-launch smoke test are skipped.
+    """
     handler = (
-        _attach_file_handler(Path(log_path), mode="a")
-        if log_path is not None and not _has_file_handler(Path(log_path))
+        attach_file_handler(Path(log_path), mode="a")
+        if log_path is not None and not has_file_handler(Path(log_path))
         else None
     )
     try:
@@ -388,10 +283,54 @@ def bootstrap_environment(
         venv_python = get_venv_python(venv_dir)
         lock_hash_path = venv_dir / LOCK_HASH_FILENAME
 
+        lock_hash = compute_file_sha256(lock_path)
+        stored_hash = (
+            lock_hash_path.read_text(encoding="utf-8").strip() if lock_hash_path.exists() else None
+        )
+        needs_sync = not (venv_dir.exists() and venv_python.exists() and stored_hash == lock_hash)
+
+        if not needs_sync and not force_recreate:
+            logger.info(
+                "Fast-path bootstrap: lock_hash=%s matches stored hash; "
+                "skipping hardware probe, sync, and smoke test",
+                lock_hash,
+            )
+            return BootstrapResult(
+                venv_dir=venv_dir,
+                python_path=venv_python,
+                backend=None,
+                requested_backend=None,
+                synced=False,
+                degraded=False,
+                lock_hash=lock_hash,
+                hardware_profile=profile,
+            )
+
+        if force_recreate:
+            if not _is_safe_managed_venv(venv_dir, target_data_dir):
+                logger.error(
+                    "Refusing to remove unexpected venv path during recreate: %s", venv_dir
+                )
+                raise RuntimeError(f"Refusing to remove unexpected venv path: {venv_dir}")
+            logger.warning("Force-recreating managed virtual environment: %s", venv_dir)
+            _emit_status(on_status, "Recreating Python environment...")
+            if venv_dir.exists():
+                shutil.rmtree(venv_dir)
+
         hw = profile if profile is not None else detect_hardware()
         requested_backend: BackendId = (
             backend_override if backend_override is not None else hw.recommended_backend
         )
+        logger.info(
+            "Lockfile check: lock_hash=%s stored_hash=%s needs_sync=%s force_recreate=%s "
+            "requested_backend=%s",
+            lock_hash,
+            stored_hash,
+            needs_sync,
+            force_recreate,
+            requested_backend,
+        )
+
         runner = command_runner
         uv_dir = target_data_dir / "uv"
         sync_env = os.environ.copy()
@@ -404,19 +343,6 @@ def bootstrap_environment(
                 return runner(cmd, cwd)
             return _default_command_runner(cmd, cwd, env=sync_env)
 
-        lock_hash = compute_file_sha256(lock_path)
-        stored_hash = (
-            lock_hash_path.read_text(encoding="utf-8").strip() if lock_hash_path.exists() else None
-        )
-
-        needs_sync = not (venv_dir.exists() and venv_python.exists() and stored_hash == lock_hash)
-        logger.info(
-            "Lockfile check: lock_hash=%s stored_hash=%s needs_sync=%s requested_backend=%s",
-            lock_hash,
-            stored_hash,
-            needs_sync,
-            requested_backend,
-        )
         synced = False
 
         def _sync_backend(
@@ -429,12 +355,12 @@ def bootstrap_environment(
             if not venv_python.exists():
                 _emit_status(on_status, "Installing Python runtime...")
                 py_cmd = [uv_executable, "python", "install", python_version]
-                logger.info("Running command: %s", _redact_secrets(" ".join(py_cmd)))
+                logger.info("Running command: %s", redact_secrets(" ".join(py_cmd)))
                 py_rc = _exec_cmd(py_cmd, root)
                 logger.info(
                     "Command exited with code %d: %s",
                     py_rc,
-                    _redact_secrets(" ".join(py_cmd)),
+                    redact_secrets(" ".join(py_cmd)),
                 )
                 if py_rc != 0:
                     raise RuntimeError(
@@ -454,9 +380,9 @@ def bootstrap_environment(
             ]
             if reinstall_package is not None:
                 sync_cmd.extend(["--reinstall-package", reinstall_package])
-            logger.info("Running command: %s", _redact_secrets(" ".join(sync_cmd)))
+            logger.info("Running command: %s", redact_secrets(" ".join(sync_cmd)))
             rc = _exec_cmd(sync_cmd, root)
-            logger.info("Command exited with code %d: %s", rc, _redact_secrets(" ".join(sync_cmd)))
+            logger.info("Command exited with code %d: %s", rc, redact_secrets(" ".join(sync_cmd)))
             if rc != 0:
                 raise RuntimeError(
                     f"uv sync --frozen --no-default-groups --extra {target_backend} "
@@ -466,10 +392,9 @@ def bootstrap_environment(
             lock_hash_path.write_text(lock_hash + "\n", encoding="utf-8")
             synced = True
 
-        if needs_sync:
-            _sync_backend(requested_backend)
+        _sync_backend(requested_backend)
 
-        active_backend = requested_backend
+        active_backend: BackendId = requested_backend
         degraded = False
         if smoke_test is not None:
             _emit_status(on_status, f"Verifying {active_backend} runtime...")
@@ -519,7 +444,7 @@ def bootstrap_environment(
                             "falling back to clean .venv recreation",
                             reinstall_pkg,
                             active_backend,
-                            _sanitize_single_line(_redact_secrets(str(exc))),
+                            sanitize_log_line_text(redact_secrets(str(exc))),
                         )
                     else:
                         _emit_status(on_status, f"Verifying {active_backend} runtime...")
@@ -528,13 +453,7 @@ def bootstrap_environment(
                         )
 
                 if not ok and reason == "env_corrupt":
-                    if (
-                        venv_dir.name == ".venv"
-                        and not venv_dir.is_symlink()
-                        and not getattr(venv_dir, "is_junction", lambda: False)()
-                        and venv_dir.parent.resolve() == target_data_dir.resolve()
-                        and venv_dir.resolve() == (target_data_dir.resolve() / ".venv")
-                    ):
+                    if _is_safe_managed_venv(venv_dir, target_data_dir):
                         logger.warning(
                             "Environment still corrupt for backend=%s; recreating %s",
                             active_backend,
@@ -555,7 +474,7 @@ def bootstrap_environment(
                         )
 
             if not ok and reason in {"env_corrupt", "unknown"}:
-                excerpt = _tail_excerpt(_redact_secrets(stderr_text))
+                excerpt = _tail_excerpt(redact_secrets(stderr_text))
                 log_hint = f" Log file: {log_path}" if log_path is not None else ""
                 raise RuntimeError(
                     f"Failed to verify {active_backend} runtime environment ({reason}): "
@@ -585,7 +504,7 @@ def bootstrap_environment(
                     )
                     if not fb_ok:
                         if fb_reason in {"env_corrupt", "unknown"}:
-                            excerpt = _tail_excerpt(_redact_secrets(fb_stderr))
+                            excerpt = _tail_excerpt(redact_secrets(fb_stderr))
                             log_hint = f" Log file: {log_path}" if log_path is not None else ""
                             raise RuntimeError(
                                 f"Failed to verify fallback {active_backend} runtime environment "
@@ -608,6 +527,7 @@ def bootstrap_environment(
             synced=synced,
             degraded=degraded,
             lock_hash=lock_hash,
+            hardware_profile=hw,
         )
         logger.info(
             "Bootstrap complete: backend=%s requested_backend=%s synced=%s degraded=%s venv_dir=%s",
@@ -620,7 +540,7 @@ def bootstrap_environment(
         return result
     finally:
         if handler is not None:
-            _detach_file_handler(handler)
+            detach_file_handler(handler)
 
 
 __all__ = [
