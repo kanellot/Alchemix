@@ -1,18 +1,18 @@
 ---
 doc_id: SPEC-ADR
-version: "0.1.2"
+version: "0.1.3"
 spec_series: "0.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-27"
+last_updated: "2026-12-29"
 ---
 
-# Registros de Decisión Arquitectónica (ADRs) — Alchemix (v0.1.2)
+# Registros de Decisión Arquitectónica (ADRs) — Alchemix (v0.1.3)
 
 > **Propósito del documento:** Registrar de forma estructurada y auditable el *porqué* de las 11 decisiones arquitectónicas fundamentales de **Alchemix v0.1**, contrastando las alternativas evaluadas y sus consecuencias técnicas, legales y operativas como evidencia de ingeniería de software.
 >
 > **Fuentes de verdad de referencia:**
-> * [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.2`)
+> * [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.4`)
 > * [models.md](../Research/models.md) (`RES-MODELS v0.1.0`)
 > * [inference_engines.md](../Research/inference_engines.md) (`RES-ENGINES v0.1.0`)
 > * [audio_engine.md](../Research/audio_engine.md) (`RES-AUDIO v0.1.0`)
@@ -120,12 +120,12 @@ Los *wheels* de inferencia acelerada por GPU (ej. PyTorch + CUDA + cuDNN) supera
 Adoptar el patrón **Thin Bootstrapper + `uv` + `python-build-standalone`**:
 
 1. **Artefacto ejecutable único por SO (`< 80 MiB`):** Cada release de GitHub entrega un único archivo instalable/ejecutable por plataforma (Thin Bootstrapper con el binario **`uv`** empaquetado + `launcher/entrypoint.py` congelado + payload de `alchemix`, `pyproject.toml`, `uv.lock`, `manifests/models_manifest.json`, `frontend/dist/` e iconos del caldero en `src/alchemix/assets/`):
-   * **Windows (`x64`):** `Alchemix-x64-windows.exe` — instalador **NSIS** (licencia zlib/libpng, aprobada por OSI; instala en `$LOCALAPPDATA\Alchemix\app`, preserva `models/`, `config.json` y `.venv` en actualizaciones, crea acceso directo en Menú Inicio y desinstala limpiamente sin tocar `output_dir`).
+   * **Windows (`x64`):** `Alchemix-x64-windows.exe` — instalador **NSIS** (licencia zlib/libpng, aprobada por OSI; instala en `$LOCALAPPDATA\Alchemix\app`, registra `Publisher`, `InstallLocation` y `EstimatedSize`, y preserva `models/`, `config.json`, `.venv/` y `uv/` en **actualizaciones**). En Windows la desinstalación oficial se realiza desde el sistema operativo (**Configuración → Aplicaciones** / **Panel de Control** → `Uninstall.exe`), donde `Section "Uninstall"` elimina por completo `%LOCALAPPDATA%\Alchemix` (`.venv/`, `models/`, `logs/`, `uv/`, `app/`), `%APPDATA%\Alchemix` (`config.json`), accesos directos y entradas del registro, **protegiendo siempre `output_dir`** (incluyendo borrado selectivo si está anidado).
    * **Linux (`x86_64`):** `Alchemix-x86_64-linux.AppImage` (`PyInstaller --onedir` + `appimagetool`, licencia MIT).
    * **macOS (`arm64`):** `Alchemix-arm64-macos.dmg` (`PyInstaller --onedir --windowed` `Alchemix.app` + `hdiutil`, `CFBundleIconFile=alchemix.icns`).
 2. **Detección de hardware sin dependencias pesadas:** En el primer arranque, `launcher/detect_hardware.py` sondea SO, GPU(s), VRAM dedicada, versión de driver y RAM total usando únicamente la librería estándar de Python y llamadas nativas del SO (`nvml.dll`/`nvidia-smi`, DXGI/CIM en Windows; `/dev/nvidia0`, `/dev/kfd`, `lspci` en Linux; `platform.machine()`, `sysctl`, `sw_vers` en macOS).
    * En portátiles con doble GPU (Optimus / Switchable Graphics), se enumeran **todos** los adaptadores y se puntúa para seleccionar la GPU discreta de mayor capacidad (`NVIDIA > AMD dedicada > Intel Arc > iGPU`).
-3. **Instalación aislada del extra exacto:** El binario empaquetado de `uv` provisiona un intérprete Python embebido (`python-build-standalone`, Python `>=3.11,<3.13`) y crea un `.venv` aislado dentro del directorio de datos de usuario (`platformdirs`) usando `UV_PROJECT_ENVIRONMENT=<data_dir>/.venv` y **`uv sync --frozen --no-default-groups --extra <backend>`** con exactamente uno de los **5 extras mutuamente excluyentes** (`cuda`, `rocm`, `xpu`, `macos`, `cpu`) declarados mediante `[tool.uv] conflicts` e índices explícitos (`explicit = true`). Nunca se instalan los grupos `dev` ni `packaging` en máquinas de usuario.
+3. **Instalación aislada del extra exacto:** El binario empaquetado de `uv` provisiona un intérprete Python embebido (`python-build-standalone`, Python `>=3.11,<3.13`) y crea un `.venv` aislado dentro del directorio de datos de usuario (`platformdirs`) configurando **`UV_PROJECT_ENVIRONMENT=<data_dir>/.venv`**, **`UV_PYTHON_INSTALL_DIR=<data_dir>/uv/python`** y **`UV_CACHE_DIR=<data_dir>/uv/cache`**, ejecutando **`uv sync --frozen --no-default-groups --extra <backend>`** con exactamente uno de los **5 extras mutuamente excluyentes** (`cuda`, `rocm`, `xpu`, `macos`, `cpu`) declarados mediante `[tool.uv] conflicts` e índices explícitos (`explicit = true`). Nunca se instalan los grupos `dev` ni `packaging` en máquinas de usuario ni se contamina un `uv` global del usuario.
 4. **Verificación y degradación segura:** Tras instalar el backend, se ejecuta un *smoke test* mínimo de tensor en el acelerador elegido; si falla por driver o permisos, se muestra un aviso claro y se degrada de forma segura a **`cpu` (limitado estrictamente a modo `light`)**.
 5. **Complemento para desarrolladores:** Publicación opcional como wheel Python estándar (`alchemix`) instalable con `uv`/`pip` en entornos de desarrollo.
 6. **Licenciamiento de empaquetado:** `PyInstaller` (GPLv2 con excepción de *bootloader* para binarios distribuidos), `NSIS` (zlib/libpng), `AppImageKit` (MIT) y `uv` (MIT / Apache-2.0).
@@ -137,7 +137,7 @@ Adoptar el patrón **Thin Bootstrapper + `uv` + `python-build-standalone`**:
    * *Motivo de descarte:* Hostil para usuarios finales no técnicos (requiere instalar Python manualmente, gestionar entornos virtuales y resolver conflictos entre wheels de GPU).
 
 ### Consecuencias y Mitigaciones
-* **Positivas:** Instalador inicial `< 80 MB` (cumple holgadamente el límite de 2 GiB de GitHub Releases); CI/CD 100 % ejecutable en runners gratuitos de GitHub Actions; nunca contamina el Python global ni el `PATH` del sistema; desinstalación limpia; actualizaciones desacopladas en 3 capas (código app, entorno `uv`, manifiesto de modelos).
+* **Positivas:** Instalador inicial `< 80 MB` (cumple holgadamente el límite de 2 GiB de GitHub Releases); CI/CD 100 % ejecutable en runners gratuitos de GitHub Actions; nunca contamina el Python global, el `uv` global ni el `PATH` del sistema; desinstalación limpia sin rastros (vía `Uninstall.exe` en Windows y botón en Ajustes / `scripts/uninstall.py` en macOS y Linux); actualizaciones desacopladas en 3 capas (código app, entorno `uv`, manifiesto de modelos).
 * **Riesgos y mitigaciones:**
   * *Requiere conexión a internet en el primer arranque:* Mitigado con validación previa de conectividad, mensajes claros (`SPEC-FUNC §7.2`) y descarga transaccional/limpia si se cancela (`SPEC-FUNC §7.1`).
   * *Firma de código (SmartScreen en Windows / Gatekeeper en macOS):* Mitigable con firma open source (ej. SignPath.io en Windows) y documentación clara de instalación mientras no se disponga de notarización Apple.

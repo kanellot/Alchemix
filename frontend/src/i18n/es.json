@@ -178,13 +178,16 @@
       "confirmTitle": "Desinstalar Alchemix",
       "confirmBody": "Se cerrará Alchemix y se eliminará la instalación local completa.",
       "willDeleteTitle": "Se eliminará:",
-      "willDelete": "La aplicación, modelos descargados (models/), motores de inferencia (.venv/), registros (logs/) y configuración (config.json).",
+      "willDelete": "La aplicación (.app / .AppImage), modelos descargados (models/), motores de inferencia (.venv/), entorno uv aislado (uv/), registros (logs/), configuración (config.json) y cachés/preferencias del sistema.",
       "willPreserveTitle": "Se conservará:",
       "willPreserve": "Tus archivos de audio exportados en {outputDir}.",
       "confirmAction": "Confirmar desinstalación",
       "cancelAction": "Cancelar",
       "unsupportedNotice": "La desinstalación automática desde la interfaz no está disponible en este entorno (navegador o build sin script).",
-      "devCheckoutNotice": "Modo desarrollo detectado (.git). La desinstalación automática está bloqueada para proteger el repositorio."
+      "devCheckoutNotice": "Modo desarrollo detectado (.git). La desinstalación automática está bloqueada para proteger el repositorio.",
+      "osManagedNotice": "En Windows, Alchemix se desinstala desde Configuración → Aplicaciones. Se eliminan modelos, .venv, uv, registros y configuración, conservando tus audios exportados.",
+      "openAppsSettings": "Abrir Configuración de aplicaciones",
+      "openAppsSettingsError": "No se pudo abrir Configuración de aplicaciones de Windows. Ábrela manualmente desde el menú Inicio."
     }
   },
   "errors": {

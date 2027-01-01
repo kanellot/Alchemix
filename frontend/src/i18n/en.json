@@ -178,13 +178,16 @@
       "confirmTitle": "Uninstall Alchemix",
       "confirmBody": "Alchemix will close and remove the complete local installation.",
       "willDeleteTitle": "Will be deleted:",
-      "willDelete": "The application, downloaded models (models/), inference engines (.venv/), logs (logs/), and settings (config.json).",
+      "willDelete": "The application (.app / .AppImage), downloaded models (models/), inference engines (.venv/), isolated uv runtime (uv/), logs (logs/), settings (config.json), and system caches/preferences.",
       "willPreserveTitle": "Will be preserved:",
       "willPreserve": "Your exported audio files in {outputDir}.",
       "confirmAction": "Confirm Uninstall",
       "cancelAction": "Cancel",
       "unsupportedNotice": "Automatic in-app uninstall is not available in this environment (browser or build without uninstall script).",
-      "devCheckoutNotice": "Development checkout detected (.git). Automatic uninstall is blocked to protect the repository."
+      "devCheckoutNotice": "Development checkout detected (.git). Automatic uninstall is blocked to protect the repository.",
+      "osManagedNotice": "On Windows, Alchemix is uninstalled from Settings → Apps. This removes models, .venv, uv, logs, and settings while preserving your exported audio.",
+      "openAppsSettings": "Open Apps Settings",
+      "openAppsSettingsError": "Could not open Windows Apps Settings. Please open it manually from the Start menu."
     }
   },
   "errors": {

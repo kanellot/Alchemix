@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 from pathlib import Path
+from typing import TypedDict
 
 from launcher.bootstrap import (
     bootstrap_environment,
@@ -17,8 +18,9 @@ from launcher.bootstrap import (
     get_managed_data_dir,
     open_bootstrap_log_if_enabled,
 )
+from launcher.progress_window import BootstrapStatusWindow
 
-PRESERVED_DATA_ITEMS: frozenset[str] = frozenset({"models", "config.json", ".venv"})
+PRESERVED_DATA_ITEMS: frozenset[str] = frozenset({"models", "config.json", ".venv", "uv"})
 
 
 def resolve_payload_dir() -> Path:
@@ -63,6 +65,17 @@ def sync_payload_to_dir(payload_dir: Path, app_dir: Path) -> Path:
     return dst_root
 
 
+def _append_diagnostic_log_note(message: str, log_path: Path | None) -> str:
+    """Append log file path or disabled notice to a fatal startup error message."""
+    if log_path is not None:
+        if str(log_path) in message:
+            return message
+        return f"{message}\n\nSee diagnostic logs for details:\n{log_path}"
+    if "Diagnostic logs are disabled." in message:
+        return message
+    return f"{message}\n\nDiagnostic logs are disabled."
+
+
 def _show_fatal_error(message: str) -> None:
     """Surface a user-friendly fatal error dialog on Windows or stderr elsewhere."""
     if sys.platform == "win32":
@@ -84,31 +97,53 @@ def _show_fatal_error(message: str) -> None:
     print(f"Alchemix startup error: {message}", file=sys.stderr)
 
 
+class _WindowsSubprocessKwargs(TypedDict, total=False):
+    creationflags: int
+
+
+def _windows_subprocess_kwargs() -> _WindowsSubprocessKwargs:
+    """Hide console windows for child processes on Windows."""
+    if sys.platform == "win32":
+        return {"creationflags": int(getattr(subprocess, "CREATE_NO_WINDOW", 0))}
+    return {}
+
+
 def main() -> int:
     """Sync payload, provision isolated .venv via bundled uv, and launch Alchemix."""
     data_dir = get_managed_data_dir()
     app_dir = data_dir / "app"
     log_handler = None
+    log_path: Path | None = None
     try:
         payload_dir = resolve_payload_dir()
         sync_payload_to_dir(payload_dir, app_dir)
         log_handler = open_bootstrap_log_if_enabled(data_dir)
         log_path = Path(log_handler.baseFilename) if log_handler is not None else None
         uv_path = find_uv_executable(search_dirs=(payload_dir, app_dir))
-        result = bootstrap_environment(
-            project_dir=app_dir,
-            data_dir=data_dir,
-            uv_executable=uv_path,
-            log_path=log_path,
-        )
+        with BootstrapStatusWindow(initial_message="Starting Alchemix...") as status_window:
+            result = bootstrap_environment(
+                project_dir=app_dir,
+                data_dir=data_dir,
+                uv_executable=uv_path,
+                log_path=log_path,
+                on_status=status_window.update,
+            )
         completed = subprocess.run(
             [str(result.python_path), "-m", "alchemix.app"],
             cwd=str(app_dir),
             check=False,
+            **_windows_subprocess_kwargs(),
         )
+        if completed.returncode != 0:
+            _show_fatal_error(
+                _append_diagnostic_log_note(
+                    f"Alchemix exited unexpectedly (exit code {completed.returncode}).",
+                    log_path,
+                )
+            )
         return int(completed.returncode)
     except Exception as exc:
-        _show_fatal_error(str(exc))
+        _show_fatal_error(_append_diagnostic_log_note(str(exc), log_path))
         return 1
     finally:
         if log_handler is not None:

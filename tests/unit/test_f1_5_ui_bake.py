@@ -109,7 +109,7 @@ class TestBakePipeline(unittest.TestCase):
 
 
 class TestI18nContracts(unittest.TestCase):
-    """Verify tri-lingual JSON parity, CAT | ES | EN order, default es, and key copy."""
+    """Verify tri-lingual JSON parity, CAT | ES | EN order, default en, and key copy."""
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -127,8 +127,8 @@ class TestI18nContracts(unittest.TestCase):
         self.assertEqual(es_keys, en_keys)
         self.assertGreater(len(es_keys), 100)
 
-    def test_mandatory_language_order_and_default_es(self) -> None:
-        self.assertIn('DEFAULT_LANGUAGE: LanguageCode = "es"', self.index_ts)
+    def test_mandatory_language_order_and_default_en(self) -> None:
+        self.assertIn('DEFAULT_LANGUAGE: LanguageCode = "en"', self.index_ts)
         self.assertIn(
             'LANGUAGE_ORDER: readonly LanguageCode[] = ["cat", "es", "en"]', self.index_ts
         )

@@ -1,16 +1,16 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.7"
+version: "0.1.9"
 spec_series: "0.1"
-implements_functional: "0.1.2"
+implements_functional: "0.1.4"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-27"
+last_updated: "2026-12-29"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.7)
+# Especificación Técnica — Alchemix (v0.1.9)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de gráficos UI (`vector_svg_and_webgl`), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.2`), [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.2`), [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`) y los 11 registros de [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.2`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de gráficos UI (`vector_svg_and_webgl`), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.4`), [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.2`), [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`) y los 11 registros de [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.3`).
 
 ---
 
@@ -90,10 +90,10 @@ Alchemix/
 │       ├── api/                       # client.ts (REST + X-Session-Token) y events.ts (WebSocket /ws/events)
 │       ├── audio/                     # coordinator.ts (stopAll()), multitrack.ts (GainNodes), waveform.ts
 │       ├── i18n/
-│       │   ├── index.ts               # Cargador i18n (orden selector: CAT | ES | EN; defecto: es)
+│       │   ├── index.ts               # Cargador i18n (orden selector: CAT | ES | EN; fallback: en)
 │       │   ├── cat.json               # Traducciones en catalán
-│       │   ├── es.json                # Traducciones en español (idioma por defecto al primer arranque)
-│       │   └── en.json                # Traducciones en inglés
+│       │   ├── es.json                # Traducciones en español
+│       │   └── en.json                # Traducciones en inglés (idioma por defecto / fallback)
 │       └── ui/                        # TopBar.ts, MainWorkspace.ts, OnboardingWizard.ts, ExtractTaskModal.ts,
 │                                      # TaskProgressModal.ts, ModeManagerView.ts, SettingsModal.ts,
 │                                      # ErrorModal.ts, DownloadProgressModal.ts, WindowResizeHandles.ts
@@ -111,10 +111,10 @@ Alchemix/
 │   ├── packaging/                     # Plantillas PyInstaller, NSIS (.exe), AppRun/desktop (.AppImage)
 │   └── uninstall.py                   # Desinstalación limpia completa 100 % stdlib (incluido en el archive de release por build_local.py)
 ├── spec/
-│   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.2
-│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.7 (este documento)
+│   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.4
+│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.9 (este documento)
 │   ├── arquitectura_software.md       # SPEC-ARCH v0.1.2 (arquitectura visual, Zero-Idle y stack completo)
-│   ├── ADRs.md                        # SPEC-ADR v0.1.2 (ADR-001 a ADR-011)
+│   ├── ADRs.md                        # SPEC-ADR v0.1.3 (ADR-001 a ADR-011)
 │   ├── FASES_DEL_PROYECTO.md          # SPEC-PHASES v0.1.2 (Fase 0 doc, Fase 1 impl v0.1, Fase 2 QA Win, Fase 3 alpha)
 │   └── VERSIONS.md                    # Registro central de versiones
 ├── src/
@@ -327,11 +327,18 @@ class HardwareProfile:
 
 #### Bootstrapper `uv` (`launcher/bootstrap.py`)
 
-1. Ubica el directorio de datos gestionado (`platformdirs.user_data_dir("Alchemix", appauthor=False)`).
-2. Verifica si ya existe `.venv` y compara el hash SHA-256 de `uv.lock` empaquetado contra `.venv/.alchemix_lock_hash`:
+1. Ubica el directorio de datos gestionado (`get_managed_data_dir()`, equivalente a `platformdirs.user_data_dir("Alchemix", appauthor=False)`).
+2. **Aislamiento de `uv` dentro de `<data_dir>/uv/` (`E36`, `ADR-003`):**
+   * Al preparar el entorno de ejecución (`sync_env`) para `uv python install` y `uv sync`, fija explícitamente:
+     * `UV_PROJECT_ENVIRONMENT=<data_dir>/.venv`
+     * `UV_PYTHON_INSTALL_DIR=<data_dir>/uv/python`
+     * `UV_CACHE_DIR=<data_dir>/uv/cache`
+   * De este modo, el intérprete Python descargado por `python-build-standalone` y la caché de *wheels* residen íntegramente dentro de `<data_dir>/uv/` y se eliminan por completo al desinstalar Alchemix, **sin modificar ni borrar jamás un `uv` global del usuario** (`~/.local/share/uv`, `~/.cache/uv`, `%APPDATA%\uv`, `%LOCALAPPDATA%\uv`).
+   * **Retrocompatibilidad:** en instalaciones previas donde `.venv` ya exista y `.venv/.alchemix_lock_hash` coincida con `uv.lock`, no se fuerza reinstalación ni se rompe el arranque. El aislamiento entra en efecto al crear o resincronizar el entorno.
+3. Verifica si ya existe `.venv` y compara el hash SHA-256 de `uv.lock` empaquetado contra `.venv/.alchemix_lock_hash`:
    * **Si coincide:** omite la sincronización de motores y arranca inmediatamente (crucial para actualizaciones rápidas y redespliegues locales).
-   * **Si no existe o cambió `uv.lock`:** ejecuta `uv python install 3.12` (si hace falta) y `uv sync --frozen --extra <backend>` en el `.venv` aislado.
-3. Ejecuta un *smoke test* mínimo de tensor en el backend elegido; si falla por driver/entorno, registra aviso y degrada de forma segura a **`cpu` (solo `light`)**.
+   * **Si no existe o cambió `uv.lock`:** ejecuta `uv python install 3.12` (si hace falta, dentro de `UV_PYTHON_INSTALL_DIR`) y `uv sync --frozen --no-default-groups --extra <backend>` en el `.venv` aislado.
+4. Ejecuta un *smoke test* mínimo de tensor en el backend elegido; si falla por driver/entorno, registra aviso y degrada de forma segura a **`cpu` (solo `light`)**.
 
 #### Descargador Resiliente y Gestor de Modos (`src/alchemix/installer/`)
 
@@ -363,7 +370,7 @@ class HardwareProfile:
 
 ### 2.3. Módulo 3: Interfaz de Usuario (UI), Precocinado Gráfico e Internacionalización (i18n)
 
-**Responsabilidad:** Ofrecer una experiencia de escritorio nativa con la identidad visual oficial **Alchemix** (estilo RPG de finales de los 90, `DOC-DEV-UI v0.1.1`), guiada y trilingüe (**`CAT | ES | EN`**, Español por defecto), conectada de forma segura al backend local FastAPI.
+**Responsabilidad:** Ofrecer una experiencia de escritorio nativa con la identidad visual oficial **Alchemix** (estilo RPG de finales de los 90, `DOC-DEV-UI v0.1.1`), guiada y trilingüe (**`CAT | ES | EN`**, autodetección del SO en primer arranque con fallback a **Inglés `"en"`**), conectada de forma segura al backend local FastAPI.
 
 #### Seguridad y Ciclo de Vida de Ventana (`src/alchemix/app.py`, `src/alchemix/api/server.py`, `src/alchemix/api/routes_system.py`)
 
@@ -386,7 +393,7 @@ class HardwareProfile:
 #### Flujos de UI Obligatorios (`SPEC-FUNC §§3, 4, 5, 6, 8` y `DOC-DEV-UI`)
 
 1. **Asistente de Primer Arranque (`OnboardingWizard` — `02`):**
-   * **Barra superior persistente:** Selector de idioma en orden obligatorio **`CAT | ES | EN`** (Español seleccionado por defecto al primer arranque).
+   * **Barra superior persistente:** Selector de idioma en orden obligatorio **`CAT | ES | EN`** (preseleccionado automáticamente según el idioma del SO en primer arranque si es `cat`/`es`/`en`, o **Inglés `"en"`** como fallback).
    * **Diagnóstico de Hardware:** Barra de piedra hundida mostrando SO, GPU detectada, VRAM / Memoria unificada, backend asignado y avisos accionables si existen (ej. driver NVIDIA antiguo o `/dev/kfd`).
    * **Selección de Modo (sin checkboxes de tareas):** 3 pergaminos para **Ligero**, **Normal** y **Estudio**. Cada modo incluye automáticamente las **3 tareas** (**Acapella**, **Instrumental** y **Stems**) y muestra su tamaño en disco. Los modos no incluidos en `allowed_modes` para el **backend efectivo** aparecen **deshabilitados** tanto para selección como para descarga, mostrando la razón exacta de restricción (`mode_restrictions`).
    * **Confirmación y Descarga:** Botón *Confirmar e Instalar* que abre el diálogo modal de descarga **`08`** con **barra de progreso en mármol azul**, fases de descarga + verificación SHA-256 en pergamino y botón *Cancelar descarga* (0 residuos).
@@ -411,16 +418,20 @@ class HardwareProfile:
    * **Barra inferior de piedra hundida:** Muestra el **Motor de inferencia activo**.
 4. **Diálogos de Aviso y Error (`07`):**
    * Plantilla unificada de pergamino con iconos a pluma para *Espacio insuficiente en disco*, *Sin conexión a internet*, *Archivo de audio no válido/corrupto* y *Asset inaccesible por URL / error SHA-256*.
-5. **Ajustes, Logs de Diagnóstico y Desinstalación Limpia (`SettingsModal` — `06`, `E16`, `E17`):**
+5. **Ajustes, Logs de Diagnóstico y Desinstalación Limpia (`SettingsModal` — `06`, `E16`, `E17`, `E36`):**
    * Incluye carpeta de resultados configurable, ruta de modelos gestionada en solo lectura, selector **`CAT | ES | EN`** y versión de Alchemix.
    * Incorpora el toggle trilingüe **«Logs de diagnóstico»** (activado por defecto en la serie `0.1.x` (`enable_diagnostic_logs: true`), desactivable por el usuario, guardado en borrador con *Guardar cambios*) y el botón **«Abrir carpeta de logs»** (`POST /api/v1/system/logs/open-folder`, ver `§4.5`).
-   * Incorpora una acción discreta de peligro **«Desinstalar Alchemix…»** (`CAT | ES | EN`: *«Desinstal·lar Alchemix…»* / *«Desinstalar Alchemix…»* / *«Uninstall Alchemix…»*) que invoca `stopAll()` y abre un diálogo modal de confirmación explícita detallando qué se **eliminará** (aplicación, `models/`, `.venv/`, `logs/`, `config.json`) y qué se **conservará** (audios exportados en `output_dir`). Al confirmar, llama a `POST /api/v1/system/uninstall` (ver contrato completo en `§4.4`).
+   * **Desinstalación diferenciada por SO** (consultando `GET /api/v1/system/platform`, sin depender únicamente de `navigator.userAgent`):
+     * **En Windows (`uninstall_via_os: true`):** sustituye el botón de desinstalación directa por un **aviso localizado** explicando que la desinstalación se realiza desde el sistema operativo y un botón que abre **Configuración → Aplicaciones** (`POST /api/v1/system/open-apps-settings` → `ms-settings:appsfeatures` con fallback seguro), evitando duplicar dos mecanismos incoherentes.
+     * **En macOS y Linux (`uninstall_via_os: false`):** incorpora la acción discreta de peligro **«Desinstalar Alchemix…»** (`CAT | ES | EN`: *«Desinstal·lar Alchemix…»* / *«Desinstalar Alchemix…»* / *«Uninstall Alchemix…»*) que invoca `stopAll()` y abre un diálogo modal de confirmación explícita detallando qué se **eliminará** (aplicación `.app`/`.AppImage`, `models/`, `.venv/`, `uv/`, `logs/`, `config.json`, cachés/preferencias/integraciones de escritorio) y qué se **conservará** (audios exportados en `output_dir`). Al confirmar, llama a `POST /api/v1/system/uninstall` (ver contrato completo en `§4.4`).
 
 #### Contrato de API REST y WebSocket (`/api/v1/*`)
 
 | Método y Ruta | Descripción | Payload / Respuesta Clave |
 | :--- | :--- | :--- |
 | `GET /api/v1/system/hardware` | Devuelve `HardwareProfile` detectado + `allowed_modes` y `mode_restrictions` calculados contra el **backend efectivo** (`override > config > detected > fallback`). | `{ os_name, selected_gpu, recommended_backend, effective_backend, allowed_modes, mode_restrictions, warnings }` |
+| `GET /api/v1/system/platform` | Informa al frontend de forma fiable el SO y si la desinstalación se delega al sistema operativo (`E36`, sin depender solo de `navigator.userAgent`). | `{ os_name: "windows" \| "macos" \| "linux", uninstall_via_os: boolean }` |
+| `POST /api/v1/system/open-apps-settings` | En Windows abre *Configuración → Aplicaciones* (`ms-settings:appsfeatures`, con fallback seguro a `control appwiz.cpl`). No-op seguro fuera de Windows (`E36`, requiere `X-Session-Token`). | `{ ok: boolean, supported: boolean }` |
 | `GET /api/v1/system/config` | Lee `config.json` actual. | `{ language, onboarding_completed, active_mode, installed_modes, output_dir, ... }` |
 | `PATCH /api/v1/system/config` | Actualiza idioma (`cat`/`es`/`en`), `output_dir` o preferencias (escritura atómica). | `{ language?, output_dir? }` → `200 OK` |
 | `POST /api/v1/system/select-folder` | Abre diálogo nativo del SO vía `pywebview` para elegir `output_dir`. | `{ path: string \| null }` |
@@ -429,7 +440,7 @@ class HardwareProfile:
 | `POST /api/v1/system/window/minimize` | Minimiza la ventana nativa `pywebview` (requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
 | `POST /api/v1/system/window/toggle-maximize` | Alterna entre maximizar y restaurar la ventana nativa (respetando `window_width`/`window_height` al restaurar; requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
 | `POST /api/v1/system/window/close` | Cancela operaciones activas y solicita cierre limpio de la ventana (`_on_closed`: detiene `uvicorn` sin procesos huérfanos; requiere `X-Session-Token`). | `{ ok: boolean }` |
-| `POST /api/v1/system/uninstall` | Inicia la desinstalación limpia completa (`E16`): cancela operaciones activas, lanza `scripts/uninstall.py --wait-pid <pid> --yes --data-dir <data_dir> --config-dir <config_dir>` desacoplado (copiado a directorio temporal en Windows) y programa `window.destroy()` diferido. Falla de forma controlada en modo dev (checkout `.git/`), si `state.window is None` o si no hay intérprete Python externo fuera de `.venv/` (requiere `X-Session-Token`). | `{ ok: boolean, supported: boolean, reason?: string }` |
+| `POST /api/v1/system/uninstall` | Inicia la desinstalación limpia completa (`E16`, `E36`) en **macOS y Linux**: cancela operaciones activas, lanza `scripts/uninstall.py --wait-pid <pid> --yes --remove-self --data-dir <data_dir> --config-dir <config_dir> [--output-dir <output_dir>] [--app-path <ruta>]` desacoplado (copiado a directorio temporal) y programa `window.destroy()` diferido. En **Windows** devuelve `{ ok: false, supported: false, reason: "managed_by_os" }` (la vía oficial es `Uninstall.exe` desde el SO). Falla también de forma controlada en modo dev (checkout `.git/`), si `state.window is None` o si no hay intérprete Python externo fuera de `.venv/` (requiere `X-Session-Token`). | `{ ok: boolean, supported: boolean, reason?: string }` |
 | `POST /api/v1/system/logs/open-folder` | Crea `<data_dir>/logs/` si no existe y la abre en el explorador de archivos del SO (`E17`, requiere `X-Session-Token`). | `{ ok: boolean, path: string }` |
 | `POST /api/v1/system/logs/client-error` | Registra un error crítico del frontend en el log de sesión activo si `enable_diagnostic_logs` está activo (`E17`, payload acotado, requiere `X-Session-Token`). | Req: `{ message, source?, stack? }` → `{ ok: boolean }` |
 | `GET /api/v1/models/catalog` | Catálogo completo por modo con estado de integridad (`installed` / `incomplete` / `not_installed`), desglose de modelos por tarea, tamaño por modo y requisitos de memoria. | `{ manifest_version, modes, models }` |
@@ -447,12 +458,36 @@ class HardwareProfile:
 | `POST /api/v1/jobs/{job_id}/cancel` | Termina el subproceso hijo y elimina `.tmp_<job_id>/` (0 residuos). | `200 OK` `{ status: "cancelled" }` |
 | `WS /ws/events?token=...` | Canal unidireccional de eventos en tiempo real al frontend. | Eventos: `download.progress`, `download.completed`, `download.cancelled`, `download.error`, `job.progress`, `job.completed`, `job.cancelled`, `job.error` |
 
-#### Internacionalización (`frontend/src/i18n/`)
+#### Internacionalización (`src/alchemix/core/config.py` + `frontend/src/i18n/`)
 
-* Archivos externos JSON planos/jerárquicos: **`cat.json`**, **`es.json`** (idioma por defecto al primer arranque) y **`en.json`**.
-* Orden obligatorio en todos los selectores de idioma (cabecera y Ajustes `06`): **`CAT | ES | EN`** (`Català`, `Español`, `English`).
-* Convención de claves por dominio: `common.*`, `onboarding.*`, `workspace.*`, `tasks.*`, `player.*`, `modes.*`, `errors.*`.
-* El cambio de idioma actualiza el DOM inmediatamente sin recargar la app y persiste vía `PATCH /api/v1/system/config`.
+* **Archivos externos JSON:** **`cat.json`**, **`es.json`** y **`en.json`** (idioma de *fallback* cuando el SO usa otro idioma o falla la detección).
+* **Orden obligatorio en todos los selectores de idioma** (cabecera y Ajustes `06`): **`CAT | ES | EN`** (`Català`, `Español`, `English`).
+* **Convención de claves por dominio:** `common.*`, `onboarding.*`, `workspace.*`, `tasks.*`, `player.*`, `modes.*`, `errors.*`.
+* **Constante por defecto / fallback:** `DEFAULT_LANGUAGE = "en"` tanto en backend (`src/alchemix/core/config.py`) como en frontend (`frontend/src/i18n/index.ts`). En `t()`, el respaldo ante una clave ausente en el diccionario activo consulta `DICTS.en` antes de devolver la clave literal.
+* **Normalización de variantes regionales (`normalize_language_code` en backend y `normalizeLanguage` en frontend):**
+  * Normaliza a minúsculas, recorta espacios, elimina sufijos de codificación o modificadores (`.UTF-8`, `@euro`, etc.) y evalúa el subtag de idioma (separando por `-`, `_`, `.`, `@`, `:`).
+  * Reglas de mapeo:
+    * `cat` o prefijo `ca` (`ca`, `ca-ES`, `ca_ES.UTF-8`, `ca_AD`, `cat`, `ca-valencia`, etc.) → `"cat"`.
+    * Prefijo `es` (`es`, `es-ES`, `es_MX`, `es_AR.UTF-8`, `es-419`, etc.) → `"es"`.
+    * Prefijo `en` (`en`, `en-US`, `en_GB.UTF-8`, `en-AU`, etc.) → `"en"`.
+    * Cualquier otro idioma (p. ej. `fr-FR`, `de_DE.UTF-8`, `ja-JP`), valor vacío, `None` o centinela POSIX (`C`, `POSIX`, `C.UTF-8`) → `"en"` (`DEFAULT_LANGUAGE`).
+* **Detección multiplataforma en backend (`detect_system_language() -> LanguageCode` en `src/alchemix/core/config.py`):**
+  * Se ejecuta en stdlib pura (sin dependencias externas) y captura cualquier excepción (`ctypes`, `subprocess`, `locale`) para no impedir nunca el arranque. Descarta valores vacíos y centinelas POSIX (`"C"`, `"POSIX"`, `"C.UTF-8"`, `"C.utf8"`).
+  * **Windows (`sys.platform == "win32"`):**
+    1. Consulta `ctypes.windll.kernel32.GetUserDefaultUILanguage()` (resolviendo el LANGID a tag BCP-47 vía `locale.windows_locale.get(langid)`).
+    2. Como segundo recurso, consulta `ctypes.windll.kernel32.GetUserDefaultLocaleName(...)` (buffer UTF-16 de 85 caracteres, p. ej. `ca-ES`, `es-ES`, `en-US`).
+    3. Como último recurso, consulta `locale.getlocale()[0]`.
+  * **macOS (`sys.platform == "darwin"`):**
+    1. Consulta las preferencias del sistema mediante `defaults read -g AppleLanguages` (ejecutado con `timeout=2` y parseando el primer tag válido de la lista plist, o `NSLocale` si estuviera disponible).
+    2. Como fallback, consulta las variables de entorno `LC_ALL`, `LC_MESSAGES`, `LANGUAGE`, `LANG` y `locale.getlocale()[0]`.
+  * **Linux / otros POSIX:**
+    1. Evalúa en orden de precedencia `LC_ALL`, `LC_MESSAGES`, `LANGUAGE` (lista separada por `:`, conforme a la semántica de gettext: si contiene entradas válidas se evalúan en orden priorizando la primera que normalice a `cat`/`es`/`en`), `LANG` y finalmente `locale.getlocale()[0]`.
+  * **Resultado:** En Windows y macOS (y en variables de valor único `LC_ALL`/`LC_MESSAGES`/`LANG`/`locale.getlocale()`), el primer identificador válido no centinela se normaliza a `cat` / `es` / `en`; si no corresponde a ninguno de los tres o no se obtiene ningún identificador válido, devuelve **`"en"`**.
+* **Prioridad de `config.json` y ausencia de efectos secundarios en lectura:**
+  * `AppConfig` usa `detect_system_language` como `default_factory` de `language`, y `AppConfig.from_dict()` solo invoca `detect_system_language()` cuando la clave `"language"` falta, es `None` o es cadena vacía.
+  * Si `config.json` ya define un `"language"` explícito válido (`"cat"`, `"es"`, `"en"`), **tiene prioridad absoluta** y nunca se sobrescribe con el idioma del SO.
+  * `ConfigManager.load()` permanece como operación de lectura pura (no crea ni modifica `config.json` en disco); el valor resuelto se expone en `GET /api/v1/system/config` y se persiste atómicamente en `config.json` cuando el usuario guarda configuración/preferencia o completa el onboarding.
+* **Cambio manual en vivo:** El cambio de idioma desde el selector `CAT | ES | EN` actualiza el DOM inmediatamente sin recargar la app y persiste vía `PATCH /api/v1/system/config` (validando estrictamente los códigos canónicos `cat` | `es` | `en`).
 
 ---
 
@@ -551,7 +586,7 @@ Evaluadas siempre contra el **backend efectivo** (`override > config > detected 
 ```json
 {
   "schema_version": "0.1.1",
-  "language": "es",
+  "language": "en",
   "onboarding_completed": true,
   "enable_diagnostic_logs": true,
   "active_backend": "cuda",
@@ -567,7 +602,7 @@ Evaluadas siempre contra el **backend efectivo** (`override > config > detected 
 ```
 
 > **Invariantes de `language`, `active_mode`, `installed_modes` y `ui_preferences`:**
-> * `language`: `"cat" | "es" | "en"`. El valor por defecto en el primer arranque es `"es"` (Español), y el orden visual de selección es siempre **`CAT | ES | EN`**.
+> * `language`: `"cat" | "es" | "en"`. En primer arranque (sin `config.json` o sin clave `"language"` / valor `null`), `AppConfig` resuelve el valor inicial mediante `detect_system_language()` (devuelve `"cat"`, `"es"` o `"en"` según el idioma del SO, con **fallback `"en"`** si el SO usa otro idioma o falla la detección). Un valor explícito guardado en `config.json` tiene siempre prioridad sobre la autodetección y no se sobrescribe. `ConfigManager.load()` no escribe en disco: el idioma se persiste al guardar preferencias o completar el onboarding. El orden visual de selección es siempre **`CAT | ES | EN`**.
 > * `installed_modes`: lista de modos instalados (`ModeId[]`); **puede ser `[]`** si el usuario elimina todos los modos instalados.
 > * `active_mode`: `"light" | "normal" | "studio" | null`. Es **`null`** exclusivamente cuando `installed_modes` está vacío (`[]`). Si se elimina el modo activo y quedan otros modos instalados, el backend reasigna automáticamente `active_mode` al primer modo disponible en `installed_modes`.
 > * `enable_diagnostic_logs`: `boolean` opcional y retrocompatible (por defecto `true` en `0.1.x`; un `false` explícito se respeta siempre). Activa o desactiva la escritura de logs de diagnóstico rotativos en `<data_dir>/logs/` (`E17`, `E19`, `§4.5`).
@@ -778,29 +813,67 @@ Evaluadas siempre contra el **backend efectivo** (`override > config > detected 
 
 > **Nota para Fase 1 (F1.1/F1.2):** Durante la implementación de Fase 1 (antes de liberar v0.1.0 en Fase 2), cada entrada de `models_manifest.json` fijará los `repo_id`, `filename`, `size_bytes` y `sha256` exactos verificados contra los repositorios públicos oficiales sin token.
 
-### 4.4. Contrato de Desinstalación Limpia Completa (`E16`, ADR-003 / ADR-007)
+### 4.4. Contrato de Desinstalación Limpia Multiplataforma Sin Rastros (`E16`, `E36`, ADR-003 / ADR-007)
 
-Garantiza que el usuario pueda eliminar **Alchemix** por completo sin dejar residuos gestionados fuera de `platformdirs`, sin alterar jamás el Python global ni el `PATH` del SO, y preservando íntegramente los audios exportados (`output_dir`).
+Garantiza que el usuario pueda eliminar **Alchemix** por completo sin dejar residuos gestionados ni alterar jamás el Python global, el `uv` global del usuario ni el `PATH` del SO, preservando íntegramente los audios exportados (`output_dir`).
 
-#### 1. Directorios Gestionados a Eliminar (100 % stdlib / `platformdirs`)
+#### 1. Rutas Explícitas Gestionadas a Eliminar (Sin Globbing Ciego)
 
-| Plataforma | `<data_dir>` (principal) | `<config_dir>` (`config.json` si es distinto) | Elementos eliminados |
+**Regla de seguridad absoluta:** queda **prohibido** realizar búsquedas o borrados por *globbing* ciego en `$HOME` o `/` por contener la cadena `"alchemix"`. Solo se eliminan las rutas explícitas listadas a continuación y la ruta validada del bundle/ejecutable (`.app` / `.AppImage`).
+
+| Plataforma | `<data_dir>` (principal) | `<config_dir>` (`config.json` si es distinto) | Elementos base dentro de `<data_dir>` / `<config_dir>` |
 | :--- | :--- | :--- | :--- |
-| **Windows** | `%LOCALAPPDATA%\Alchemix` | `%APPDATA%\Alchemix` | `.venv/`, `models/`, `logs/`, `config.json`, cachés temporales y archivos gestionados de la app |
-| **macOS** | `~/Library/Application Support/Alchemix` | *(mismo que `<data_dir>`)* | `.venv/`, `models/`, `logs/`, `config.json`, cachés temporales y archivos gestionados de la app |
-| **Linux** | `$XDG_DATA_HOME/alchemix` *(fallback `~/.local/share/alchemix`)* | `$XDG_CONFIG_HOME/alchemix` *(fallback `~/.config/alchemix`)* | `.venv/`, `models/`, `logs/`, `config.json`, cachés temporales y archivos gestionados de la app |
+| **Windows** | `%LOCALAPPDATA%\Alchemix` | `%APPDATA%\Alchemix` | `.venv/`, `models/`, `logs/`, `uv/` (`python/` + `cache/`), `app/`, `config.json` y restos gestionados |
+| **macOS** | `~/Library/Application Support/Alchemix` | *(mismo que `<data_dir>`)* | `.venv/`, `models/`, `logs/`, `uv/` (`python/` + `cache/`), `config.json` y restos gestionados |
+| **Linux** | `$XDG_DATA_HOME/alchemix` *(fallback `~/.local/share/alchemix`)* | `$XDG_CONFIG_HOME/alchemix` *(fallback `~/.config/alchemix`)* | `.venv/`, `models/`, `logs/`, `uv/` (`python/` + `cache/`), `config.json` y restos gestionados |
 
-* **`logs/`** queda cubierto en el inventario de eliminación para alinear con la épica de registros de diagnóstico (`E17`).
-* **Límite estricto:** La desinstalación **nunca** modifica el intérprete global de Python, el `PATH` del sistema ni archivos fuera de `<data_dir>` / `<config_dir>`. Cuando el usuario o una prueba pasa `--data-dir <path>` **sin** `--config-dir`, **no** se toca el `<config_dir>` real del sistema.
+**Rutas explícitas adicionales de SO** *(solo en ejecución real de desinstalación; **nunca** cuando se invoca `scripts/uninstall.py` con `--data-dir` aislado en pruebas salvo que se pase explícitamente `--include-os-traces`)*:
+
+* **macOS:**
+  * `~/Library/Caches/Alchemix`
+  * `~/Library/Caches/com.alchemix.desktop`
+  * `~/Library/Logs/Alchemix`
+  * `~/Library/Preferences/com.alchemix.desktop.plist`
+  * `~/Library/Saved Application State/com.alchemix.desktop.savedState`
+  * `~/Library/WebKit/com.alchemix.desktop`
+  * `~/Library/HTTPStorages/com.alchemix.desktop`
+  * Bundle `Alchemix.app` (validado vía `--app-path` o autodetección segura; ver guardas en §4.4.4).
+* **Linux:**
+  * `$XDG_CACHE_HOME/alchemix` *(fallback `~/.cache/alchemix`)*
+  * `$XDG_STATE_HOME/alchemix` *(fallback `~/.local/state/alchemix`)*
+  * Entradas de menú explícitas `~/.local/share/applications/alchemix*.desktop`
+  * Iconos explícitos con nombre `alchemix` dentro de `~/.local/share/icons/` (p. ej. `alchemix.png`, `alchemix.svg` en `hicolor/*/apps/` o subdirectorios de iconos)
+  * Archivo `.AppImage` (validado vía variable de entorno `APPIMAGE` o `--app-path`).
+
+* **`logs/`** y **`uv/`** (`uv/python/` y `uv/cache/`) quedan cubiertos en el inventario de eliminación para alinear con `E17` y `E36`.
+* **Límite estricto:** La desinstalación **nunca** modifica el intérprete global de Python, el `uv` global del usuario (`~/.local/share/uv`, `~/.cache/uv`, `%APPDATA%\uv`, `%LOCALAPPDATA%\uv`) ni el `PATH` del sistema. Cuando el usuario o una prueba pasa `--data-dir <path>` **sin** `--config-dir`, **no** se toca el `<config_dir>` real del sistema ni las rutas adicionales de SO (salvo `--include-os-traces`).
 
 #### 2. Protección Obligatoria de `output_dir` (Audios del Usuario)
 
-* **Prohibición absoluta:** `output_dir` (obtenido de `--output-dir`, de `config.json` si existe, o de la ruta por defecto `Music/Alchemix`) se resuelve con `Path.resolve()` y **jamás se elimina**.
-* **Caso borde (`output_dir` dentro de `<data_dir>`):** Si `output_dir == data_dir` o `output_dir.is_relative_to(data_dir)`:
-  * El desinstalador **rechaza eliminar `output_dir`** y emite un aviso explícito en salida.
-  * Recorre de forma selectiva los elementos gestionados dentro de `<data_dir>` y elimina únicamente aquellos que **no coincidan ni contengan** a `output_dir` (preservando la cadena mínima de directorios ancestros necesaria para mantener `output_dir` y el 100 % de sus archivos WAV intactos).
+* **Prohibición absoluta:** `output_dir` (obtenido de `--output-dir`, de `config.json` si existe, o de la ruta por defecto `Music/Alchemix`) se resuelve con `Path.resolve()` y **jamás se elimina** (en Windows, macOS ni Linux, incluso si su nombre contiene `"Alchemix"`).
+* **Caso borde (`output_dir` dentro de `<data_dir>` o `<config_dir>`):** Si `output_dir == target` o `output_dir.is_relative_to(target)`:
+  * El desinstalador (tanto `Uninstall.exe` en Windows como `scripts/uninstall.py` en macOS/Linux) **rechaza eliminar `output_dir`** y emite un aviso explícito.
+  * Recorre de forma selectiva los elementos gestionados dentro del directorio objetivo y elimina únicamente aquellos que **no coincidan ni contengan** a `output_dir` (preservando la cadena mínima de directorios ancestros necesaria para mantener `output_dir` y el 100 % de sus archivos WAV intactos).
 
-#### 3. Contrato CLI (`scripts/uninstall.py` — 100 % stdlib)
+#### 3. Contrato Windows: Instalador/Desinstalador NSIS (`scripts/packaging/windows/alchemix.nsi`)
+
+En Windows la desinstalación oficial se realiza exclusivamente desde el sistema operativo (**Configuración → Aplicaciones** o **Panel de Control → Programas y características** → `Uninstall.exe`).
+
+* **`Section "Alchemix"` (instalación y actualización encima):**
+  * Instala en `$LOCALAPPDATA\Alchemix\app`.
+  * **Sigue preservando** `models/`, `config.json`, `.venv/` y `uv/` cuando el usuario actualiza o reinstala encima de una versión previa.
+  * **Registro de Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Alchemix`):** además de `DisplayName`, `DisplayVersion`, `UninstallString`, `DisplayIcon`, `NoModify` y `NoRepair`, escribe obligatoriamente:
+    * `Publisher` (string, p. ej. `"Alchemix"`)
+    * `InstallLocation` (string, `"$INSTDIR"`)
+    * `EstimatedSize` (DWORD en KiB, tamaño estimado del paquete instalado)
+* **`Section "Uninstall"` (`Uninstall.exe`):**
+  * Comprueba si `Alchemix.exe` sigue en ejecución y avisa/impide continuar hasta cerrarlo para evitar bloqueos parciales en `.venv/` o `app/`.
+  * Lee `output_dir` desde `%APPDATA%\Alchemix\config.json` (con fallback a `%USERPROFILE%\Music\Alchemix`).
+  * Elimina **por completo** `%LOCALAPPDATA%\Alchemix` (`.venv/`, `models/`, `logs/`, `uv/`, `app/` y restos gestionados) y `%APPDATA%\Alchemix` (`config.json`), **protegiendo siempre `output_dir`**: si `output_dir` está anidado dentro de cualquiera de esos dos directorios, borra de forma selectiva únicamente las subcarpetas/archivos gestionados (`.venv`, `models`, `logs`, `uv`, `app`, `config.json`) sin tocar `output_dir`, y elimina los directorios padre únicamente si quedan vacíos.
+  * Elimina accesos directos (`$SMPROGRAMS\Alchemix\Alchemix.lnk`, `$SMPROGRAMS\Alchemix\Uninstall Alchemix.lnk`, carpeta `$SMPROGRAMS\Alchemix`, `$DESKTOP\Alchemix.lnk`).
+  * Elimina las claves de registro `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Alchemix` y `HKCU\Software\Alchemix`.
+
+#### 4. Contrato CLI macOS y Linux (`scripts/uninstall.py` — 100 % stdlib)
 
 `scripts/uninstall.py` debe implementarse **exclusivamente con la librería estándar de Python** (sin depender de `.venv` ni de paquetes externos) e **incluirse en el archive de release** generado por `scripts/build_local.py`.
 
@@ -808,32 +881,43 @@ Garantiza que el usuario pueda eliminar **Alchemix** por completo sin dejar resi
 | :--- | :--- |
 | `--dry-run` | Simulación sin borrado real: imprime el desglose de rutas/elementos que se eliminarían, el tamaño total a liberar y la ruta `output_dir` protegida. |
 | `--yes` | Omite la confirmación interactiva en consola (`[s/N]`). |
-| `--data-dir <path>` | Sobreescribe el directorio de datos gestionado objetivo (para pruebas aisladas o ubicaciones personalizadas). Si no se pasa `--config-dir`, no toca el `<config_dir>` global del sistema. |
+| `--data-dir <path>` | Sobreescribe el directorio de datos gestionado objetivo (para pruebas aisladas o ubicaciones personalizadas). Si no se pasa `--config-dir`, no toca el `<config_dir>` global del sistema ni las rutas adicionales de SO (salvo `--include-os-traces`). |
 | `--config-dir <path>` | Sobreescribe explícitamente el directorio de configuración (`config.json`) a eliminar junto con `<data_dir>` (protegiendo `output_dir`). |
 | `--output-dir <path>` | Sobreescribe la ruta de `output_dir` protegida. |
+| `--app-path <path>` | Ruta explícita del bundle `Alchemix.app` (macOS) o del ejecutable `.AppImage` (Linux) a eliminar tras validar las guardas de seguridad. En Linux, si no se pasa `--app-path`, también comprueba la variable `APPIMAGE` en ejecuciones reales del SO. |
+| `--include-os-traces` | Fuerza la inclusión de las rutas explícitas adicionales de SO (macOS `~/Library/...`; Linux `$XDG_CACHE_HOME`, `$XDG_STATE_HOME`, `.desktop`/iconos) incluso cuando se pasa `--data-dir` aislado (activo por defecto en ejecuciones reales sin `--data-dir` ni en llamadas lanzadas desde `POST /api/v1/system/uninstall`). |
 | `--wait-pid <pid>` | Espera a que finalice el proceso `<pid>` (sondeo stdlib multiplataforma) antes de comenzar la eliminación; obligatorio cuando se invoca desde la propia app en ejecución. |
-| `--remove-self` | Opcional: en Windows, programa la eliminación diferida del propio script/carpeta auxiliar si se encuentra fuera de un checkout git tras completar la limpieza. |
+| `--remove-self` | Opcional: programa la eliminación diferida del propio script temporal si se encuentra fuera de un checkout git tras completar la limpieza. |
 
-* **Desglose y cálculo de tamaño:** Antes de borrar (y en `--dry-run`), muestra el desglose por categoría (`models/`, `.venv/`, `logs/`, `app/config` y otros temporales) y el **total exacto/aproximado en MB/GB** a liberar.
-* **Robustez en Windows:** Política de reintentos con espera incremental para manejar bloqueos transitorios (`PermissionError` / `WinError 32`) y limpieza de atributos de solo lectura antes de reintentar el borrado. Enlaces simbólicos y *junctions* NTFS se detectan antes de resolver rutas (`is_symlink()` / `is_junction()`) y solo se desenlazan sin recursión.
-* **Guarda de repositorio de desarrollo:** Si el directorio objetivo (o cualquiera de sus padres) contiene `.git/`, el flujo automático y la invocación CLI rechazan la eliminación para evitar borrar código fuente del desarrollador.
+* **Validación obligatoria de `--app-path` / `APPIMAGE`:**
+  * Solo se acepta un objetivo si **no** reside dentro de un checkout `.git`, **no** es una ruta raíz o de sistema inesperada (`/`, `/Applications`, `/usr`, `/System`, `/bin`, `Path.home()`, etc.) y coincide con el formato esperado:
+    * **macOS:** directorio terminado en `.app` cuyo nombre corresponda a `Alchemix.app` (o `alchemix*.app`).
+    * **Linux:** fichero regular (no symlink) terminado en `.AppImage` cuyo nombre contenga `alchemix` (case-insensitive).
+  * Si la validación falla, se ignora/rechaza esa ruta con aviso explícito y código de seguridad según corresponda, sin borrar nada fuera de lugar.
+* **Desglose y cálculo de tamaño:** Antes de borrar (y en `--dry-run`), muestra el desglose por categoría (`.venv`, `models`, `uv`, `logs`, `config.json`, `app/other`) y el **total exacto/aproximado en MB/GB** a liberar.
+* **Robustez ante bloqueos y enlaces:** Política de reintentos con espera incremental para manejar bloqueos transitorios (`PermissionError` / `WinError 32`) y limpieza de atributos de solo lectura antes de reintentar el borrado. Enlaces simbólicos y *junctions* NTFS se detectan antes de resolver rutas (`is_symlink()` / `is_junction()`) y solo se desenlazan sin recursión.
+* **Guarda de repositorio de desarrollo:** Si cualquier directorio objetivo (o cualquiera de sus padres) contiene `.git/`, el flujo automático y la invocación CLI rechazan la eliminación (`EXIT_SAFETY_REFUSED = 2`) para evitar borrar código fuente del desarrollador.
 
-#### 4. Contrato UI (`SettingsModal`, Vista `06` — `E16.3`) y Endpoint Backend
+#### 5. Contrato UI (`SettingsModal`, Vista `06` — `E16.3`, `E36.3`) y Endpoints Backend
 
-* **Control en UI (`SettingsModal`):**
+* **Detección fiable de plataforma:** el frontend consulta `GET /api/v1/system/platform` (`{ "os_name": "windows" | "macos" | "linux", "uninstall_via_os": boolean }`) para decidir la UI de desinstalación sin depender únicamente de `navigator.userAgent`.
+* **Control en UI en Windows (`uninstall_via_os: true`):**
+  * Sustituye el botón de desinstalación directa por un aviso localizado (**`CAT | ES | EN`**) indicando que la desinstalación en Windows se realiza desde **Configuración → Aplicaciones** (y que conserva `output_dir`) junto a un botón que invoca `POST /api/v1/system/open-apps-settings` (`ms-settings:appsfeatures` vía `os.startfile`, con fallback seguro a `control appwiz.cpl`).
+* **Control en UI en macOS y Linux (`uninstall_via_os: false`):**
   * Acción sutil de peligro con etiqueta localizada (**`CAT | ES | EN`**): *«Desinstal·lar Alchemix…»* / *«Desinstalar Alchemix…»* / *«Uninstall Alchemix…»*.
   * Al pulsarla, invoca `coordinator.stopAll()` y abre un diálogo modal de confirmación explícita (estética BG2) que enumera:
-    * **Se eliminará:** aplicación, modelos descargados (`models/`), motores de inferencia (`.venv/`), registros de diagnóstico (`logs/`) y configuración (`config.json`).
+    * **Se eliminará:** aplicación (`Alchemix.app` o `.AppImage`), modelos descargados (`models/`), motores de inferencia (`.venv/`), entorno `uv` aislado (`uv/`), registros de diagnóstico (`logs/`), configuración (`config.json`) y cachés/preferencias/integraciones de escritorio.
     * **Se conservará:** archivos de audio exportados en `output_dir` (mostrando la ruta real configurada).
     * Botones: *Cancelar* y *Confirmar desinstalación*.
 * **Endpoint `POST /api/v1/system/uninstall` (requiere `X-Session-Token`):**
   * Respuesta JSON: `{ "ok": boolean, "supported": boolean, "reason"?: string }`.
-  * **Guardas de ejecución:** Si `state.window is None` (`reason: "headless"`), el directorio de la app/objetivo es un checkout de desarrollo (`reason: "dev_checkout"`), falta `scripts/uninstall.py`, o no existe un intérprete Python externo fuera de `<data_dir>/.venv` (filtrando además stubs `Microsoft\WindowsApps` en Windows; `reason: "no_external_python"`), devuelve `{ "ok": false, "supported": false, "reason": ... }` sin ejecutar ningún borrado ni destruir la ventana.
-  * **Flujo en instalación gestionada:**
+  * **En Windows:** devuelve `{ "ok": false, "supported": false, "reason": "managed_by_os" }` sin lanzar `uninstall.py` ni cerrar la ventana (la desinstalación oficial se ejecuta desde el SO vía `Uninstall.exe`).
+  * **Guardas de ejecución (macOS/Linux):** Si `state.window is None` (`reason: "headless"`), el directorio de la app/objetivo es un checkout de desarrollo (`reason: "dev_checkout"`), falta `scripts/uninstall.py`, o no existe un intérprete Python externo fuera de `<data_dir>/.venv` (`reason: "no_external_python"`), devuelve `{ "ok": false, "supported": false, "reason": ... }` sin ejecutar ningún borrado ni destruir la ventana.
+  * **Flujo en instalación gestionada (macOS/Linux):**
     1. Ejecuta `state.cancel_all_operations()` para detener descargas e inferencias activas.
-    2. Resuelve `<data_dir>`, `<config_dir>` (`state.config_manager.config_path.parent`) y `<output_dir>` (con fallback seguro si `config.json` está corrupto).
-    3. En Windows (y como medida segura general), **copia `scripts/uninstall.py` a un archivo temporal único** (`tempfile.mkstemp()`) antes de lanzarlo, evitando que el intérprete mantenga bloqueado el script dentro de `<data_dir>`.
-    4. Lanza el proceso desacoplado usando el intérprete externo seleccionado ejecutando `uninstall.py --wait-pid <os.getpid()> --yes --data-dir <data_dir> --config-dir <config_dir> [--output-dir <output_dir>] [--remove-self]` (`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` en Windows; `start_new_session=True` en macOS/Linux).
+    2. Resuelve `<data_dir>`, `<config_dir>` (`state.config_manager.config_path.parent`), `<output_dir>` (con fallback seguro si `config.json` está corrupto) y `<app_path>` cuando proceda (bundle `.app` contenedor en macOS o variable de entorno `APPIMAGE` en Linux).
+    3. **Copia `scripts/uninstall.py` a un archivo temporal único** (`tempfile.mkstemp()`) antes de lanzarlo, evitando que el intérprete mantenga bloqueado el script dentro de la instalación.
+    4. Lanza el proceso desacoplado (`start_new_session=True`) usando el intérprete externo seleccionado ejecutando `uninstall.py --wait-pid <os.getpid()> --yes --remove-self --include-os-traces --data-dir <data_dir> --config-dir <config_dir> [--output-dir <output_dir>] [--app-path <app_path>]`.
     5. Programa `window.destroy()` diferido (~80 ms, mismo patrón de cierre limpio que `POST /api/v1/system/window/close`) y devuelve `{ "ok": true, "supported": true }`.
 
 ### 4.5. Contrato de Logs de Diagnóstico Rotativos (`E17`)
@@ -981,7 +1065,7 @@ uv run --only-group packaging python scripts/build_local.py --format native --uv
 * Tanto el modo desarrollo como `scripts/build_local.py --install-local` **preservan intactos**:
   1. Todos los **modelos descargados** en el directorio gestionado de `platformdirs` (`models/`).
   2. El archivo de preferencias del usuario (`config.json`).
-  3. El entorno aislado **`.venv` y la caché global de `uv`** con el motor de inferencia (`PyTorch`: `cuda` / `rocm` / `xpu` / `macos` MPS / `cpu`).
+  3. El entorno aislado **`.venv` y el entorno/caché aislados de `uv` (`<data_dir>/uv/`)** con el motor de inferencia (`PyTorch`: `cuda` / `rocm` / `xpu` / `macos` MPS / `cpu`).
 * Cuando **`uv.lock` no ha cambiado**, el bootstrapper detecta que el hash `.venv/.alchemix_lock_hash` coincide y **omite por completo `uv sync`**: reconstruir y redesplegar una modificación de código Python o frontend tarda solo unos segundos y **nunca vuelve a descargar modelos ni motores**.
 
 ---

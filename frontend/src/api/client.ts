@@ -73,6 +73,11 @@ export interface HardwareProfile {
   mode_restrictions: Partial<Record<ModeId, string>>;
 }
 
+export interface PlatformInfo {
+  os_name: "windows" | "macos" | "linux";
+  uninstall_via_os: boolean;
+}
+
 export interface UiPreferences {
   volume: number;
   window_width: number;
@@ -269,6 +274,17 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   getHardware(): Promise<HardwareProfile> {
     return request<HardwareProfile>("/api/v1/system/hardware");
+  },
+
+  getPlatform(): Promise<PlatformInfo> {
+    return request<PlatformInfo>("/api/v1/system/platform");
+  },
+
+  openAppsSettings(): Promise<{ ok: boolean; supported: boolean; reason?: string }> {
+    return request<{ ok: boolean; supported: boolean; reason?: string }>(
+      "/api/v1/system/open-apps-settings",
+      { method: "POST" },
+    );
   },
 
   getConfig(): Promise<AppConfig> {

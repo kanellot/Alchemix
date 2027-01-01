@@ -8,7 +8,7 @@
 
 | Serie App | Spec Funcional (`SPEC-FUNC`) | Spec Técnica (`SPEC-TECH`) | Arquitectura (`SPEC-ARCH`) | Decisiones (`SPEC-ADR`) | Fases (`SPEC-PHASES`) | Estado | Git Tag | Fecha |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- | :---: |
-| `0.1.x` | [`0.1.2`](./especificacion_funcional.md) (`approved`) | [`0.1.7`](./especificacion_tecnica.md) (`approved`) | [`0.1.2`](./arquitectura_software.md) (`approved`) | [`0.1.2`](./ADRs.md) (`approved`) | [`0.1.2`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1; sincronización alfa (`F03.1`) | `spec_v0.1.1` | 2026-12-27 |
+| `0.1.x` | [`0.1.4`](./especificacion_funcional.md) (`approved`) | [`0.1.9`](./especificacion_tecnica.md) (`approved`) | [`0.1.2`](./arquitectura_software.md) (`approved`) | [`0.1.3`](./ADRs.md) (`approved`) | [`0.1.2`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1; sincronización alfa (`F03.1`); idioma SO (`E34.1`); desinstalación sin rastros (`E36.1`) | `spec_v0.1.1` | 2026-12-29 |
 
 ---
 
@@ -16,7 +16,7 @@
 
 | Doc ID | Audiencia | Archivo | Versión | Serie App | Estado | Última actualización |
 | :--- | :--- | :--- | :---: | :---: | :--- | :---: |
-| `DOC-USER-INDEX` | Usuarios | [docs/usuarios/README.md](../docs/usuarios/README.md) | `0.1.3` | `0.1.x` | `draft` | 2026-12-27 |
+| `DOC-USER-INDEX` | Usuarios | [docs/usuarios/README.md](../docs/usuarios/README.md) | `0.1.4` | `0.1.x` | `draft` | 2026-12-29 |
 | `DOC-DEV-INDEX` | Desarrolladores | [docs/developers/README.md](../docs/developers/README.md) | `0.1.2` | `0.1.x` | `draft` | 2026-12-27 |
 | `DOC-DEV-UI` | Desarrolladores | [docs/developers/ui_design_reference.md](../docs/developers/ui_design_reference.md) | `0.1.6` | `0.1.x` | `approved` | 2026-12-27 |
 
@@ -54,3 +54,5 @@
 * **2026-12-23:** Actualizados `SPEC-TECH` (`0.1.5`) y `DOC-DEV-UI` (`0.1.5`) (`approved` preservado, PATCH — `E19.1`): `enable_diagnostic_logs` pasa a `true` por defecto en la serie `0.1.x` (ausente/`null` → `true`; `false` explícito se respeta siempre con 0 archivos y 0 I/O).
 * **2026-12-23:** Actualizado `SPEC-TECH` (`0.1.6`, `approved` preservado, PATCH — `E17.5`): `§4.5` amplía la cobertura obligatoria de logs a detección de hardware (`detect_hardware.py`), bootstrap del motor (`bootstrap.py`), descarga/verificación/reparación/borrado de modelos (`installer/*`, `routes_models.py`) e higiene de arranque, además de la preservación del handler activo bajo `uvicorn` (`B01`).
 * **2026-12-27:** Sincronización de cierre alfa (`F03.1`, PATCH, `status` preservado): `DRAFT-F3` (`0.1.1`, marcado como histórico/superado), `SPEC-PHASES` (`0.1.2`), `SPEC-ADR` (`0.1.2`), `SPEC-ARCH` (`0.1.2`), `SPEC-TECH` (`0.1.7`), `DOC-DEV-INDEX` (`0.1.2`), `DOC-USER-INDEX` (`0.1.3`) y `DOC-DEV-UI` (`0.1.6`); enlaces absolutos locales `file:///` convertidos a relativos y referencias públicas a IDs internos eliminadas.
+* **2026-12-29:** Actualizados `SPEC-FUNC` (`0.1.3`) y `SPEC-TECH` (`0.1.8`) (`approved` preservado, PATCH — `E34.1`): autodetección de idioma del SO en primer arranque (`es*`, `ca*`/`cat*`, `en*`, fallback **`"en"`**), normalización de variantes regionales en backend/frontend y prioridad absoluta de `config.json` existente.
+* **2026-12-29:** Actualizados `SPEC-FUNC` (`0.1.4`), `SPEC-TECH` (`0.1.9`), `SPEC-ADR` (`0.1.3`) y `DOC-USER-INDEX` (`0.1.4`) (estados preservados, PATCH — `E36.1`): aislamiento de `uv` en `<data_dir>/uv/`, desinstalación completa desde el SO en Windows (`alchemix.nsi`, protegiendo `output_dir` y preservando datos en actualizaciones), limpieza sin rastros en macOS/Linux (`scripts/uninstall.py` + rutas explícitas + `.app`/`.AppImage`), `GET /api/v1/system/platform`, `POST /api/v1/system/open-apps-settings` y guía completa por SO en `docs/usuarios/README.md`.

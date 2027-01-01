@@ -140,6 +140,62 @@ def _select_uninstall_python(data_dir: Path) -> str | None:
     return None
 
 
+def _detect_platform_info() -> dict[str, Any]:
+    if sys.platform == "win32":
+        return {"os_name": "windows", "uninstall_via_os": True}
+    if sys.platform == "darwin":
+        return {"os_name": "macos", "uninstall_via_os": False}
+    return {"os_name": "linux", "uninstall_via_os": False}
+
+
+def _open_windows_apps_settings() -> bool:
+    startfile = getattr(os, "startfile", None)
+    if startfile is not None:
+        try:
+            startfile("ms-settings:appsfeatures")
+            return True
+        except OSError:
+            pass
+    try:
+        subprocess.Popen(
+            ["control", "appwiz.cpl"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return True
+    except OSError:
+        return False
+
+
+def _detect_app_path_for_uninstall() -> str | None:
+    """Detect the Alchemix.app bundle (macOS) or .AppImage path (Linux) if running packaged."""
+    if sys.platform == "darwin":
+        roots = (
+            Path(sys.executable).resolve(strict=False),
+            _resolve_repo_root().resolve(strict=False),
+        )
+        for root in roots:
+            for candidate in (root, *root.parents):
+                lower = candidate.name.lower()
+                if lower.endswith(".app") and lower.startswith("alchemix") and candidate.is_dir():
+                    return str(candidate)
+        return None
+    if sys.platform != "win32":
+        appimage = os.environ.get("APPIMAGE", "").strip()
+        if appimage:
+            path = Path(appimage)
+            lower = path.name.lower()
+            if (
+                lower.endswith(".appimage")
+                and "alchemix" in lower
+                and path.is_file()
+                and not path.is_symlink()
+            ):
+                return str(path)
+    return None
+
+
 def _open_folder_in_os(path: Path) -> None:
     target = Path(path)
     target.mkdir(parents=True, exist_ok=True)
@@ -181,6 +237,17 @@ def build_system_router(state: AppState) -> APIRouter:
         if base_dict.get("recommended_mode") not in allowed_modes and allowed_modes:
             base_dict["recommended_mode"] = allowed_modes[-1]
         return base_dict
+
+    @router.get("/platform")
+    async def get_platform() -> dict[str, Any]:
+        return _detect_platform_info()
+
+    @router.post("/open-apps-settings")
+    async def open_apps_settings() -> dict[str, Any]:
+        if sys.platform != "win32":
+            return {"ok": False, "supported": False, "reason": "unsupported_os"}
+        ok = await asyncio.to_thread(_open_windows_apps_settings)
+        return {"ok": ok, "supported": True}
 
     @router.get("/config")
     async def get_config() -> dict[str, Any]:
@@ -439,6 +506,9 @@ def build_system_router(state: AppState) -> APIRouter:
 
     @router.post("/uninstall")
     async def uninstall_app() -> dict[str, Any]:
+        if sys.platform == "win32":
+            return {"ok": False, "supported": False, "reason": "managed_by_os"}
+
         window = state.window
         if window is None:
             return {"ok": False, "supported": False, "reason": "headless"}
@@ -481,6 +551,7 @@ def build_system_router(state: AppState) -> APIRouter:
             str(os.getpid()),
             "--yes",
             "--remove-self",
+            "--include-os-traces",
             "--data-dir",
             str(data_dir),
             "--config-dir",
@@ -488,6 +559,9 @@ def build_system_router(state: AppState) -> APIRouter:
         ]
         if output_dir is not None:
             cmd.extend(["--output-dir", output_dir])
+        app_path = _detect_app_path_for_uninstall()
+        if app_path is not None:
+            cmd.extend(["--app-path", app_path])
 
         popen_kwargs: dict[str, Any] = {
             "stdin": subprocess.DEVNULL,

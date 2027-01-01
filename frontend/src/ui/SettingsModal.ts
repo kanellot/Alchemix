@@ -19,6 +19,8 @@ export interface SettingsModalProps {
   onOpenLogsFolder?: () => void;
   onSave: (patch: { output_dir: string; language: LanguageCode; enable_diagnostic_logs: boolean }) => Promise<void>;
   onClose: () => void;
+  uninstallViaOs?: boolean;
+  onOpenAppsSettings?: () => Promise<{ ok: boolean; supported: boolean; reason?: string }>;
   onRequestUninstall?: () => void;
   onDomUpdated?: () => void;
 }
@@ -53,6 +55,28 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
       </button>
     `;
   }).join("");
+
+  const uninstallSectionHtml = props.uninstallViaOs
+    ? `
+      <div class="bg2-uninstall-row">
+        <div class="bg2-uninstall-os">
+          <div class="bg2-field-help" style="margin:0;font-size:14.5px;">${escapeHtml(t("settings.uninstall.osManagedNotice"))}</div>
+          <div>
+            <button class="bg2-btn bg2-btn-sm" type="button" data-open-apps-settings>
+              <span>${escapeHtml(t("settings.uninstall.openAppsSettings"))}</span>
+            </button>
+          </div>
+          <div class="bg2-uninstall-notice" data-open-apps-notice role="status" hidden></div>
+        </div>
+      </div>
+    `
+    : `
+      <div class="bg2-uninstall-row">
+        <button class="bg2-btn bg2-btn-danger" type="button" data-request-uninstall>
+          <span>${escapeHtml(t("settings.uninstall.button"))}</span>
+        </button>
+      </div>
+    `;
 
   backdrop.innerHTML = `
     <section class="bg2-modal-slab" role="dialog" aria-modal="true" aria-labelledby="bg2-settings-title" style="width:680px;max-width:95vw;">
@@ -116,11 +140,7 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
         </div>
       </div>
 
-      <div class="bg2-uninstall-row">
-        <button class="bg2-btn bg2-btn-danger" type="button" data-request-uninstall>
-          <span>${escapeHtml(t("settings.uninstall.button"))}</span>
-        </button>
-      </div>
+      ${uninstallSectionHtml}
 
       <div class="bg2-modal-footer space-between" style="margin-top:16px;">
         <span style="font-size:15px;color:var(--bg2-text-carved-mid);text-shadow:1.5px 2px 2px #000;">
@@ -203,6 +223,29 @@ export function renderSettingsModal(props: SettingsModalProps): HTMLElement {
   backdrop.querySelector<HTMLButtonElement>("[data-request-uninstall]")?.addEventListener("click", () => {
     props.coordinator.stopAll();
     props.onRequestUninstall?.();
+  });
+
+  const openAppsBtn = backdrop.querySelector<HTMLButtonElement>("[data-open-apps-settings]");
+  const openAppsNotice = backdrop.querySelector<HTMLElement>("[data-open-apps-notice]");
+  openAppsBtn?.addEventListener("click", async () => {
+    props.coordinator.stopAll();
+    if (openAppsNotice) {
+      openAppsNotice.hidden = true;
+      openAppsNotice.textContent = "";
+    }
+    if (!props.onOpenAppsSettings) return;
+    try {
+      const result = await props.onOpenAppsSettings();
+      if (!result.ok && openAppsNotice) {
+        openAppsNotice.textContent = t("settings.uninstall.openAppsSettingsError");
+        openAppsNotice.hidden = false;
+      }
+    } catch {
+      if (openAppsNotice) {
+        openAppsNotice.textContent = t("settings.uninstall.openAppsSettingsError");
+        openAppsNotice.hidden = false;
+      }
+    }
   });
 
   return backdrop;

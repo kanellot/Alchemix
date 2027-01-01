@@ -1606,6 +1606,13 @@ input:focus-visible,
   border-top: 1px solid rgba(255, 224, 178, 0.14);
 }
 
+.bg2-uninstall-os {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
 .bg2-uninstall-summary {
   display: flex;
   flex-direction: column;

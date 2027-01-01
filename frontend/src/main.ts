@@ -18,6 +18,7 @@ import {
   type HardwareProfile,
   type ModeId,
   type ModeSummary,
+  type PlatformInfo,
   type TaskType,
   api,
   buildAuthHeaders,
@@ -71,6 +72,7 @@ interface AppState {
   route: Route;
   config: AppConfig | null;
   hardware: HardwareProfile | null;
+  platform: PlatformInfo | null;
   modes: ModeSummary[];
   onboardingMode: ModeId;
   onboardingPlan: DownloadPlan | null;
@@ -90,6 +92,7 @@ const state: AppState = {
   route: "workspace",
   config: null,
   hardware: null,
+  platform: null,
   modes: [],
   onboardingMode: "normal",
   onboardingPlan: null,
@@ -888,11 +891,15 @@ function renderModalLayer(): void {
   }
 
   if (m.kind === "settings" && state.config) {
+    const uninstallViaOs =
+      state.platform?.uninstall_via_os ?? state.hardware?.os_name === "windows";
     modalContainer.appendChild(
       renderSettingsModal({
         coordinator,
         config: state.config,
         version: APP_VERSION,
+        uninstallViaOs,
+        onOpenAppsSettings: async () => api.openAppsSettings(),
         onSelectFolder: async () => {
           const resp = await api.selectFolder();
           return resp.path;
@@ -911,7 +918,9 @@ function renderModalLayer(): void {
           }
         },
         onClose: closeModal,
-        onRequestUninstall: () => setModal({ kind: "uninstall-confirm" }),
+        onRequestUninstall: uninstallViaOs
+          ? undefined
+          : () => setModal({ kind: "uninstall-confirm" }),
       }),
     );
     syncModalGraphics();
@@ -1124,14 +1133,16 @@ async function bootstrap(): Promise<void> {
   eventsClient.connect();
 
   try {
-    const [config, hardware, catalog, windowState] = await Promise.all([
+    const [config, hardware, catalog, windowState, platform] = await Promise.all([
       api.getConfig(),
       api.getHardware(),
       api.getCatalog(),
       api.getWindowState().catch(() => ({ is_maximized: false, native_drag: false })),
+      api.getPlatform().catch(() => null),
     ]);
     state.config = config;
     state.hardware = hardware;
+    state.platform = platform;
     state.modes = catalog.modes;
     state.isWindowMaximized = windowState.is_maximized;
     state.nativeDrag = Boolean(windowState.native_drag);

@@ -35,7 +35,7 @@ DEFAULT_RETRY_ATTEMPTS = 6
 DEFAULT_RETRY_BASE_DELAY_S = 0.15
 DEFAULT_RETRY_MAX_DELAY_S = 1.5
 
-_CATEGORY_ORDER: tuple[str, ...] = (".venv", "models", "logs", "config.json", "app/other")
+_CATEGORY_ORDER: tuple[str, ...] = (".venv", "models", "uv", "logs", "config.json", "app/other")
 
 
 @dataclass
@@ -178,6 +178,8 @@ def _classify_top_level(name: str) -> str:
         return ".venv"
     if lowered == "models":
         return "models"
+    if lowered == "uv":
+        return "uv"
     if lowered == "logs":
         return "logs"
     if lowered == "config.json":
@@ -517,7 +519,7 @@ def wait_for_pid(pid: int, timeout_s: float = DEFAULT_WAIT_TIMEOUT_S) -> bool:
         try:
             wait_ms = max(0, int(timeout_s * 1000))
             status = kernel32.WaitForSingleObject(handle, wait_ms)
-            return status == wait_object_0
+            return bool(status == wait_object_0)
         finally:
             kernel32.CloseHandle(handle)
 
@@ -638,10 +640,163 @@ def _confirm_prompt() -> bool:
     return answer in {"s", "si", "sí", "y", "yes"}
 
 
+def _discover_linux_desktop_entries(home_dir: Path) -> list[Path]:
+    """Return explicit alchemix*.desktop files under ~/.local/share/applications."""
+    apps_dir = home_dir / ".local" / "share" / "applications"
+    if not apps_dir.is_dir() or _is_symlink_or_junction(apps_dir):
+        return []
+    matches: list[Path] = []
+    try:
+        children = sorted(apps_dir.iterdir(), key=lambda p: p.name.lower())
+    except OSError:
+        return []
+    for child in children:
+        lower_name = child.name.lower()
+        if not (lower_name.startswith("alchemix") and lower_name.endswith(".desktop")):
+            continue
+        if child.is_file() or _is_symlink_or_junction(child):
+            matches.append(child)
+    return matches
+
+
+def _discover_linux_icons(home_dir: Path, *, max_depth: int = 4) -> list[Path]:
+    """Return explicit alchemix.* icon files under ~/.local/share/icons."""
+    icons_dir = home_dir / ".local" / "share" / "icons"
+    if not icons_dir.is_dir() or _is_symlink_or_junction(icons_dir):
+        return []
+    matches: list[Path] = []
+    base_parts = len(icons_dir.parts)
+    try:
+        for root_str, dirnames, filenames in os.walk(icons_dir, followlinks=False):
+            root_path = Path(root_str)
+            depth = len(root_path.parts) - base_parts
+            if depth >= max_depth:
+                dirnames[:] = []
+            for filename in sorted(filenames):
+                file_path = root_path / filename
+                if (
+                    file_path.suffix
+                    and file_path.stem.lower() == APP_NAME_LINUX
+                    and (file_path.is_file() or _is_symlink_or_junction(file_path))
+                ):
+                    matches.append(file_path)
+    except OSError:
+        return []
+    return sorted(matches, key=lambda p: str(p).lower())
+
+
+def discover_os_trace_paths(
+    platform_name: str | None = None,
+    *,
+    home: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> list[Path]:
+    """Return explicit OS-specific trace paths for macOS/Linux without blind globbing."""
+    plat = platform_name if platform_name is not None else sys.platform
+    if plat == "win32":
+        return []
+
+    home_dir = home if home is not None else Path.home()
+    environ = env if env is not None else os.environ
+
+    if plat == "darwin":
+        lib = home_dir / "Library"
+        return [
+            lib / "Caches" / APP_NAME_WIN_MAC,
+            lib / "Caches" / "com.alchemix.desktop",
+            lib / "Logs" / APP_NAME_WIN_MAC,
+            lib / "Preferences" / "com.alchemix.desktop.plist",
+            lib / "Saved Application State" / "com.alchemix.desktop.savedState",
+            lib / "WebKit" / "com.alchemix.desktop",
+            lib / "HTTPStorages" / "com.alchemix.desktop",
+        ]
+
+    xdg_cache = environ.get("XDG_CACHE_HOME")
+    cache_base = Path(xdg_cache) if xdg_cache else home_dir / ".cache"
+    xdg_state = environ.get("XDG_STATE_HOME")
+    state_base = Path(xdg_state) if xdg_state else home_dir / ".local" / "state"
+
+    paths: list[Path] = [
+        cache_base / APP_NAME_LINUX,
+        state_base / APP_NAME_LINUX,
+    ]
+    paths.extend(_discover_linux_desktop_entries(home_dir))
+    paths.extend(_discover_linux_icons(home_dir))
+    return paths
+
+
+def validate_app_path(
+    app_path: Path,
+    *,
+    platform_name: str | None = None,
+    home: Path | None = None,
+) -> tuple[bool, str]:
+    """Strictly validate an --app-path / APPIMAGE target before deletion."""
+    plat = platform_name if platform_name is not None else sys.platform
+    if plat == "win32":
+        return (False, "app_path removal is managed by the Windows NSIS uninstaller")
+
+    unresolved = _normalize_unresolved(app_path)
+    if _is_symlink_or_junction(unresolved):
+        return (False, "app_path must not be a symlink or junction")
+
+    resolved = _resolve_path(unresolved)
+    home_dir = _resolve_path(home if home is not None else Path.home())
+
+    forbidden_exact = {
+        _resolve_path(Path("/")),
+        home_dir,
+        _resolve_path(Path("/Applications")),
+        _resolve_path(Path("/System")),
+        _resolve_path(Path("/usr")),
+        _resolve_path(Path("/bin")),
+        _resolve_path(Path("/sbin")),
+        _resolve_path(Path("/lib")),
+        _resolve_path(Path("/lib64")),
+        _resolve_path(Path("/etc")),
+        _resolve_path(Path("/var")),
+        _resolve_path(Path("/opt")),
+        _resolve_path(Path("/home")),
+        _resolve_path(Path("/Users")),
+    }
+    if resolved in forbidden_exact:
+        return (False, f"refusing system or root path: {resolved}")
+
+    forbidden_ancestors = (
+        Path("/System"),
+        Path("/usr"),
+        Path("/bin"),
+        Path("/sbin"),
+        Path("/lib"),
+        Path("/lib64"),
+        Path("/etc"),
+    )
+    for anc in forbidden_ancestors:
+        if _is_strict_ancestor(anc, resolved):
+            return (False, f"refusing path inside system directory: {resolved}")
+
+    if has_git_checkout([unresolved]) is not None:
+        return (False, "app_path resides inside a .git checkout")
+
+    lower_name = resolved.name.lower()
+    if plat == "darwin":
+        if not (lower_name.endswith(".app") and lower_name.startswith("alchemix")):
+            return (False, f"macOS app_path must be an Alchemix*.app bundle: {resolved.name}")
+        if resolved.exists() and not resolved.is_dir():
+            return (False, f"macOS app_path must be a directory: {resolved}")
+        return (True, "ok")
+
+    if not (lower_name.endswith(".appimage") and "alchemix" in lower_name):
+        return (False, f"Linux app_path must be an *alchemix*.AppImage file: {resolved.name}")
+    if resolved.exists() and not resolved.is_file():
+        return (False, f"Linux app_path must be a regular file: {resolved}")
+    return (True, "ok")
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Cleanly uninstall Alchemix (app, models/, .venv/, logs/, config.json) "
-        "without touching exported audio files in output_dir."
+        description="Cleanly uninstall Alchemix (app, models/, .venv/, uv/, logs/, config.json, "
+        "and OS traces on macOS/Linux) without touching exported audio files in output_dir."
     )
     parser.add_argument(
         "--dry-run",
@@ -672,6 +827,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Override protected user audio output directory.",
     )
     parser.add_argument(
+        "--app-path",
+        type=Path,
+        default=None,
+        help="Explicit Alchemix.app (macOS) or *.AppImage (Linux) path to remove after validation.",
+    )
+    parser.add_argument(
+        "--include-os-traces",
+        action="store_true",
+        help=(
+            "Also remove explicit OS-specific caches/logs/preferences/desktop traces "
+            "on macOS/Linux."
+        ),
+    )
+    parser.add_argument(
         "--wait-pid",
         type=int,
         default=None,
@@ -690,6 +859,7 @@ def main(argv: list[str] | None = None) -> int:
 
     explicit_data_dir = args.data_dir is not None
     explicit_config_dir = args.config_dir is not None
+    include_os_traces = bool(args.include_os_traces) or not explicit_data_dir
 
     # Keep target paths unresolved here so _remove_directory_preserving can detect
     # top-level symlinks/junctions before resolving.
@@ -711,6 +881,37 @@ def main(argv: list[str] | None = None) -> int:
     target_dirs: list[Path] = [data_dir]
     if config_dir is not None and _resolve_path(config_dir) != _resolve_path(data_dir):
         target_dirs.append(config_dir)
+
+    if include_os_traces:
+        target_dirs.extend(_normalize_unresolved(p) for p in discover_os_trace_paths())
+
+    # Validate explicit --app-path or Linux APPIMAGE env (only when OS traces enabled
+    # or --app-path was passed explicitly).
+    candidate_app_path: Path | None = None
+    explicit_app_path = args.app_path is not None
+    if explicit_app_path:
+        candidate_app_path = _normalize_unresolved(args.app_path)
+    elif include_os_traces and sys.platform not in {"win32", "darwin"}:
+        env_appimage = os.environ.get("APPIMAGE", "").strip()
+        if env_appimage:
+            candidate_app_path = _normalize_unresolved(Path(env_appimage))
+
+    if candidate_app_path is not None:
+        is_valid, reason = validate_app_path(candidate_app_path)
+        if is_valid:
+            target_dirs.append(candidate_app_path)
+        elif explicit_app_path and has_git_checkout([candidate_app_path]) is not None:
+            print(
+                f"REFUSED: '{candidate_app_path}' resides inside a .git checkout. "
+                "Alchemix uninstaller will never delete files inside a Git repository.",
+                file=sys.stderr,
+            )
+            return EXIT_SAFETY_REFUSED
+        else:
+            print(
+                f"WARNING: Ignoring unsafe app path '{candidate_app_path}' ({reason}).",
+                file=sys.stderr,
+            )
 
     # Dev-checkout safety guard (§4.4): refuse to wipe a Git repository.
     git_target = has_git_checkout(target_dirs)

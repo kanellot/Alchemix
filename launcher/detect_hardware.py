@@ -9,10 +9,11 @@ import os
 import platform
 import re
 import subprocess
+import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 logger = logging.getLogger("alchemix.launcher.detect_hardware")
 
@@ -501,6 +502,17 @@ def evaluate_hardware_profile(
     return profile
 
 
+class _WindowsSubprocessKwargs(TypedDict, total=False):
+    creationflags: int
+
+
+def _windows_subprocess_kwargs() -> _WindowsSubprocessKwargs:
+    """Hide console windows for child processes on Windows."""
+    if sys.platform == "win32":
+        return {"creationflags": int(getattr(subprocess, "CREATE_NO_WINDOW", 0))}
+    return {}
+
+
 def _run_cmd(args: Sequence[str], timeout: float = 5.0) -> str | None:
     try:
         completed = subprocess.run(
@@ -509,6 +521,7 @@ def _run_cmd(args: Sequence[str], timeout: float = 5.0) -> str | None:
             text=True,
             timeout=timeout,
             check=False,
+            **_windows_subprocess_kwargs(),
         )
     except subprocess.TimeoutExpired:
         logger.warning("Hardware probe command timed out after %.1fs: %s", timeout, list(args))
