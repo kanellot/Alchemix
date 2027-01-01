@@ -1,16 +1,16 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.9"
+version: "0.1.10"
 spec_series: "0.1"
 implements_functional: "0.1.4"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-29"
+last_updated: "2027-01-01"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.9)
+# Especificación Técnica — Alchemix (v0.1.10)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de gráficos UI (`vector_svg_and_webgl`), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.4`), [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.2`), [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`) y los 11 registros de [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.3`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de gráficos UI (`vector_svg_and_webgl`), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.4`), [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.3`), [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`) y los 11 registros de [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.4`).
 
 ---
 
@@ -20,12 +20,12 @@ last_updated: "2026-12-29"
 
 **Alchemix** sigue una arquitectura de **aplicación de escritorio híbrida 100 % local** compuesta por cuatro planos desacoplados (más el pipeline *build-time* de gráficos UI):
 
-1. **Plano de Arranque y Provisionamiento (`launcher/`):** *Thin Bootstrapper* ligero (`< 80 MB`) sin dependencias pesadas que detecta el hardware del equipo, provisiona Python (`python-build-standalone`) y el entorno aislado `.venv` con `uv sync --extra <backend>` (ADR-003).
+1. **Plano de Arranque y Provisionamiento (`launcher/`):** *Thin Bootstrapper* ligero (`< 80 MB`) sin dependencias pesadas que reutiliza la base 100 % stdlib `src/alchemix/platform/` (en dirección estricta `launcher → alchemix.platform`), aplica arranque optimista (*fast-path*) por hash de `uv.lock` y, cuando sincroniza o recupera el entorno, provisiona Python (`python-build-standalone`) y `.venv` con `uv sync --extra <backend>` (ADR-003).
 2. **Plano de Presentación (`frontend/` + `pywebview`):** Ventana nativa del SO (`pywebview`, ADR-001) que renderiza un bundle estático ligero (Vite + TypeScript + `wavesurfer.js` core + Web Audio API + `i18n/{cat,es,en}.json` + SVG vectorial nativo y piedra WebGL 3-Pass *event-driven* con 0 % GPU en reposo e iconos SVG en `frontend/public/assets/ui/`, ADR-002, ADR-009, ADR-011) servido localmente por FastAPI.
 3. **Plano de Control y Servicios (`src/alchemix/`):** Servidor local **FastAPI** enlazado exclusivamente a `127.0.0.1` en puerto efímero con autenticación por token de sesión por arranque. Orquesta configuración (`config.json`), catálogo (`models_manifest.json`), descargas transaccionales, decodificación/picos de audio (`soundfile`) y ciclo de vida de trabajos.
 4. **Plano de Cómputo Aislado (Subproceso de Inferencia — Política Zero-Idle):** Cada tarea de separación de audio (**Acapella**, **Instrumental**, **Stems**) se ejecuta en un **subproceso hijo aislado** (`spawn`) que carga el modelo (`.ckpt` / `.th`) bajo demanda desde caché local, invoca el `InferenceRouter` sobre el único backend activo de v0.1 (`PyTorchBackend` vía `audio-separator`: `cuda`, `rocm`, `xpu`, `macos` MPS o `cpu`, ADR-004), escribe en `.tmp_<job_id>/` y garantiza cancelación instantánea con 0 residuos (ADR-008) y liberación del 100 % de VRAM/RAM al terminar (ADR-010).
 
-> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.2`).
+> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.3`).
 
 ```mermaid
 flowchart TD
@@ -99,36 +99,39 @@ Alchemix/
 │                                      # ErrorModal.ts, DownloadProgressModal.ts, WindowResizeHandles.ts
 ├── launcher/
 │   ├── __init__.py
-│   ├── detect_hardware.py             # Sondeo OS/GPU/VRAM/RAM/drivers (100 % stdlib + ctypes, sin PyTorch)
-│   ├── bootstrap.py                   # Provisiona Python + .venv vía uv sync --extra <backend> + smoke test
-│   └── entrypoint.py                  # Lanzador congelado del Thin Bootstrapper (sincroniza payload + uv)
+│   ├── bootstrap.py                   # Bootstrapper optimista (hash uv.lock) + uv sync + smoke test post-sync (importa alchemix.platform)
+│   └── entrypoint.py                  # Lanzador congelado Thin Bootstrapper (log único, fast-path y recuperación reactiva máx. 1 reintento)
 ├── manifests/
 │   └── models_manifest.json           # Catálogo versionado de modelos v0.1 (URLs, SHA-256, licencias, VRAM)
 ├── scripts/
 │   ├── bake_ui_assets.py              # Pipeline local dev (100 % stdlib, sin Playwright/Chromium/Pillow): exporta 11 iconos SVG + bake_manifest.json (excluido del release)
-│   ├── build_local.py                 # Script único multiplataforma de build/despliegue local y CI (valida hash UI y excluye ui_graphics/, bake_ui_assets.py, dev_engines.py y packaging/)
+│   ├── build_local.py                 # Script único multiplataforma de build/despliegue local y CI (valida hash UI y --check-stdlib-boundary, --paths src, excluye ui_graphics/, bake_ui_assets.py, dev_engines.py y packaging/)
 │   ├── dev_engines.py                 # Helper manual multi-venv en Windows (stdlib, excluido de CI/release)
 │   ├── packaging/                     # Plantillas PyInstaller, NSIS (.exe), AppRun/desktop (.AppImage)
 │   └── uninstall.py                   # Desinstalación limpia completa 100 % stdlib (incluido en el archive de release por build_local.py)
 ├── spec/
 │   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.4
-│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.9 (este documento)
-│   ├── arquitectura_software.md       # SPEC-ARCH v0.1.2 (arquitectura visual, Zero-Idle y stack completo)
-│   ├── ADRs.md                        # SPEC-ADR v0.1.3 (ADR-001 a ADR-011)
+│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.10 (este documento)
+│   ├── arquitectura_software.md       # SPEC-ARCH v0.1.3 (arquitectura visual, Zero-Idle y stack completo)
+│   ├── ADRs.md                        # SPEC-ADR v0.1.4 (ADR-001 a ADR-011)
 │   ├── FASES_DEL_PROYECTO.md          # SPEC-PHASES v0.1.2 (Fase 0 doc, Fase 1 impl v0.1, Fase 2 QA Win, Fase 3 alpha)
 │   └── VERSIONS.md                    # Registro central de versiones
 ├── src/
 │   └── alchemix/
-│       ├── __init__.py                # __version__ = "0.1.0"
+│       ├── __init__.py                # __version__ = "0.1.0" (barrera 100 % stdlib validada en build/release/test AST)
 │       ├── app.py                     # Lanzador de FastAPI + ventana nativa pywebview (prod y dev)
 │       ├── app_icon.py                # Resolución/aplicación de icono nativo (Win HICON/AppUserModelID, macOS Dock)
 │       ├── window_bounds.py           # Límites frameless exactos, arrastre/resize Win32 y reconciliación sleep/wake
 │       ├── assets/                    # Iconos oficiales del caldero dorado (alchemix.{ico,icns,png})
+│       ├── platform/                  # Subpaquete compartido 100 % stdlib (sin terceros ni imports del resto de alchemix)
+│       │   ├── __init__.py            # Docstring normativo de barrera stdlib (importado por launcher/ y core/)
+│       │   ├── hardware.py            # Sondeo OS/GPU/VRAM/RAM/drivers + serialización JSON HardwareProfile (stdlib + ctypes)
+│       │   └── logging_base.py        # Redacción de secretos, rotación MAX_LOG_FILES y handlers stdlib de archivo de log
 │       ├── core/
 │       │   ├── config.py              # ConfigManager (platformdirs + escritura atómica config.json)
 │       │   ├── cpu_tuning.py          # Detección de topología P/E-core, EcoQoS off y política dinámica de hilos
-│       │   ├── logging_utils.py       # Logs de diagnóstico rotativos (máx. 5 sesiones, redacción de tokens, E17)
-│       │   ├── runtime_backend.py     # Resolución del backend efectivo (override > config > detected > fallback)
+│       │   ├── logging_utils.py       # DiagnosticLogManager (sobre platform.logging_base; reutiliza ALCHEMIX_LOG_PATH en append)
+│       │   ├── runtime_backend.py     # Backend efectivo (override > config > detected > fallback; lee ALCHEMIX_HARDWARE_PROFILE)
 │       │   ├── jobs.py                # JobManager (subproceso spawn, .tmp_<job_id>/, cancelación, numeración)
 │       │   └── errors.py              # Jerarquía tipada de errores, warnings WARN_* y claves i18n
 │       ├── audio_io/
@@ -161,6 +164,11 @@ Alchemix/
 ├── pyproject.toml                     # Dependencias base, extras mutuamente excluyentes e índices explícitos uv
 └── uv.lock                            # Lockfile reproducible multiplataforma
 ```
+
+> **Invariante de dependencias y barrera 100 % stdlib (`launcher → alchemix.platform`):**
+> * `src/alchemix/platform/` (`__init__.py`, `hardware.py`, `logging_base.py`) es un subpaquete estrictamente **100 % librería estándar de Python** (sin imports de terceros ni del resto de `alchemix`), compartido entre `launcher/` y `src/alchemix/core/`.
+> * La dirección de dependencia es unidireccional: **`launcher/` importa de `alchemix.platform`**, y **`src/alchemix/` nunca importa de `launcher/`** (la aplicación es 100 % autocontenida en desarrollo o como *wheel*).
+> * La barrera stdlib de `src/alchemix/platform/` y `src/alchemix/__init__.py` se protege de forma triple para no romper nunca el límite de **`< 80 MB`** del *Thin Bootstrapper*: (1) validación en build mediante `scripts/build_local.py --check-stdlib-boundary`, (2) puerta explícita en `.github/workflows/release.yml` antes de empaquetar, y (3) test guardián AST en `tests/`.
 
 ### 1.3. Contrato de Dependencias Multi-Backend (`pyproject.toml`)
 
@@ -287,9 +295,9 @@ En **v0.1**, todos los equipos enrutan al único motor **`PyTorchBackend`** (`au
 
 **Responsabilidad:** Detectar el hardware sin PyTorch, provisionar el entorno aislado con `uv`, gestionar descargas resilientes/transaccionales y administrar el almacenamiento **atómico y aislado por modo**.
 
-#### Detección de Hardware Sin Dependencias Pesadas (`launcher/detect_hardware.py`)
+#### Detección de Hardware Sin Dependencias Pesadas (`src/alchemix/platform/hardware.py`)
 
-Devuelve un objeto `HardwareProfile` serializable a JSON usando únicamente la librería estándar de Python (`platform`, `subprocess`, `ctypes`, `os`, `pathlib`):
+Reside en el subpaquete aislado **`src/alchemix/platform/`** (100 % stdlib, sin imports de terceros ni del resto de `alchemix`), compartido por `launcher/` y `src/alchemix/core/` (dirección estricta `launcher → alchemix.platform`; `src/alchemix/` nunca importa de `launcher/`). Devuelve un objeto `HardwareProfile` serializable/deserializable en JSON usando únicamente la librería estándar de Python (`platform`, `subprocess`, `ctypes`, `os`, `pathlib`, `json`):
 
 ```python
 @dataclass(frozen=True)
@@ -325,9 +333,9 @@ class HardwareProfile:
   * **Linux:** Comprueba `/dev/nvidia0` + `nvidia-smi` (`cuda` si `>= sm_75`, si no `cpu` solo `light`); `/dev/kfd` + `lspci -nn` (`1002:`) verificando acceso real `os.access("/dev/kfd", os.R_OK | os.W_OK)` (`rocm` `rocm6.2`). Si falta permiso, añade advertencia `WARN_LINUX_KFD_PERMISSIONS` con comando accionable `sudo usermod -aG render,video $USER` y degrada automáticamente a **`cpu` (solo `light`)**. Para Intel Arc / Core Ultra (`8086:`) usa `xpu`.
   * **macOS:** Comprueba `platform.machine()`, `sysctl -n hw.memsize` y `sw_vers -productVersion`. Si `arm64` y macOS `>= 14.0` → **`macos` (`PyTorch MPS`, MLX futuro)**; si `x86_64` o macOS `< 14.0` → **`cpu` (solo `light`)**.
 
-#### Bootstrapper `uv` (`launcher/bootstrap.py`)
+#### Bootstrapper Optimista y Recuperación Reactiva (`launcher/bootstrap.py`, `launcher/entrypoint.py`)
 
-1. Ubica el directorio de datos gestionado (`get_managed_data_dir()`, equivalente a `platformdirs.user_data_dir("Alchemix", appauthor=False)`).
+1. Ubica el directorio de datos gestionado (`get_managed_data_dir()`, equivalente a `platformdirs.user_data_dir("Alchemix", appauthor=False)`) y, si `enable_diagnostic_logs != false` en `config.json`, abre el único archivo de log de la sesión usando `alchemix.platform.logging_base` (ver `§4.5`).
 2. **Aislamiento de `uv` dentro de `<data_dir>/uv/` (`E36`, `ADR-003`):**
    * Al preparar el entorno de ejecución (`sync_env`) para `uv python install` y `uv sync`, fija explícitamente:
      * `UV_PROJECT_ENVIRONMENT=<data_dir>/.venv`
@@ -335,10 +343,15 @@ class HardwareProfile:
      * `UV_CACHE_DIR=<data_dir>/uv/cache`
    * De este modo, el intérprete Python descargado por `python-build-standalone` y la caché de *wheels* residen íntegramente dentro de `<data_dir>/uv/` y se eliminan por completo al desinstalar Alchemix, **sin modificar ni borrar jamás un `uv` global del usuario** (`~/.local/share/uv`, `~/.cache/uv`, `%APPDATA%\uv`, `%LOCALAPPDATA%\uv`).
    * **Retrocompatibilidad:** en instalaciones previas donde `.venv` ya exista y `.venv/.alchemix_lock_hash` coincida con `uv.lock`, no se fuerza reinstalación ni se rompe el arranque. El aislamiento entra en efecto al crear o resincronizar el entorno.
-3. Verifica si ya existe `.venv` y compara el hash SHA-256 de `uv.lock` empaquetado contra `.venv/.alchemix_lock_hash`:
-   * **Si coincide:** omite la sincronización de motores y arranca inmediatamente (crucial para actualizaciones rápidas y redespliegues locales).
-   * **Si no existe o cambió `uv.lock`:** ejecuta `uv python install 3.12` (si hace falta, dentro de `UV_PYTHON_INSTALL_DIR`) y `uv sync --frozen --no-default-groups --extra <backend>` en el `.venv` aislado.
-4. Ejecuta un *smoke test* mínimo de tensor en el backend elegido; si falla por driver/entorno, registra aviso y degrada de forma segura a **`cpu` (solo `light`)**.
+3. **Estrategia optimista (*fast-path*) por hash de `uv.lock`:**
+   * Comprueba la existencia de `.venv` y la coincidencia exacta del hash SHA-256 del `uv.lock` empaquetado contra `.venv/.alchemix_lock_hash`:
+     * **Si coincide (`needs_sync == False`):** omite `detect_hardware()` y omite el *smoke test* previo, cierra el `FileHandler` del log de sesión (para evitar bloqueos en Windows) y lanza directamente `python -m alchemix.app` propagando `ALCHEMIX_LOG_PATH`.
+     * **Si NO coincide (`needs_sync == True`):** ejecuta `detect_hardware()` desde `alchemix.platform.hardware`, ejecuta `uv python install 3.12` (si hace falta, dentro de `UV_PYTHON_INSTALL_DIR`) y `uv sync --frozen --no-default-groups --extra <backend>` en el `.venv` aislado, ejecuta el *smoke test* mínimo de tensor post-sync (con degradación segura a **`cpu` solo `light`** si el acelerador no responde) y pasa **`ALCHEMIX_HARDWARE_PROFILE`** (JSON serializado) y **`ALCHEMIX_LOG_PATH`** al Proceso 1 para evitar trabajo duplicado.
+4. **Recuperación reactiva (máx. 1 reintento):**
+   * Si `alchemix.app` falla al arrancar (`returncode != 0` en arranque temprano / fallo de entorno), el launcher reabre el mismo archivo de log en modo *append* (si está habilitado), regenera `.venv` **una única vez** (ejecutando `detect_hardware()` + `uv sync` + *smoke test* post-sync), cierra de nuevo el `FileHandler` y relanza `alchemix.app` con `ALCHEMIX_HARDWARE_PROFILE` y `ALCHEMIX_LOG_PATH`.
+   * Si el segundo intento falla, **no vuelve a reintentar**: registra el fallo y expone/eleva el error fatal al usuario.
+5. **Ejecución standalone (sin launcher, p. ej. desarrollo / PyCharm):**
+   * El Proceso 1 lee `ALCHEMIX_HARDWARE_PROFILE` desde el entorno si está presente y es válido; en caso contrario, ejecuta `alchemix.platform.hardware.detect_hardware()` una sola vez.
 
 #### Descargador Resiliente y Gestor de Modos (`src/alchemix/installer/`)
 
@@ -924,12 +937,16 @@ En Windows la desinstalación oficial se realiza exclusivamente desde el sistema
 
 Permite capturar registros detallados en texto plano durante el *beta testing* multiplataforma (especialmente macOS y Linux) sin afectar al rendimiento ni generar archivos en disco cuando la opción está desactivada.
 
-#### 1. Activación y Ciclo de Vida (`config.json`)
+#### 1. Activación, Log Único de Sesión y Ciclo de Vida (`config.json`, `ALCHEMIX_LOG_PATH`)
 
+* **Archivo único de log por ejecución completa (`Proceso 0 → Proceso 1 → Proceso 2`):**
+  * Cuando arranca el **Proceso 0** (`launcher/entrypoint.py`) con `enable_diagnostic_logs != false` en `config.json`, crea el único archivo `alchemix_*.log` de la sesión mediante `alchemix.platform.logging_base` (aplicando la rotación `MAX_LOG_FILES = 5`), **cierra su `FileHandler` antes de invocar al Proceso 1** para evitar bloqueos de fichero en Windows y propaga su ruta en la variable de entorno **`ALCHEMIX_LOG_PATH`**. *(Solo si necesita registrar un error o una recuperación reactiva tras finalizar Proceso 1, reabre el mismo archivo en modo `append`.)*
+  * **`DiagnosticLogManager` en el Proceso 1** (`src/alchemix/core/logging_utils.py`) detecta `ALCHEMIX_LOG_PATH` y **reutiliza ese archivo en modo `append`** (sin crear un segundo archivo ni ejecutar una segunda poda de rotación), propagando el mismo `log_path` al **Proceso 2** (subprocesos de inferencia).
+  * En ejecución *standalone* (sin launcher, p. ej. desarrollo/PyCharm), el Proceso 1 crea ese único archivo de sesión y aplica la rotación `MAX_LOG_FILES = 5` una sola vez.
 * **Clave persistente (opcional y retrocompatible):** `enable_diagnostic_logs: bool = True`. Si la clave falta en `config.json` o vale `null`, resuelve a `true` por defecto en la serie `0.1.x` (`E19`).
-* **Comportamiento cuando está en `false` explícito:** Un `"enable_diagnostic_logs": false` explícito se respeta siempre, con **0 archivos creados y 0 operaciones I/O** de escritura en `<data_dir>/logs/`.
+* **Comportamiento cuando está en `false` explícito:** Un `"enable_diagnostic_logs": false` explícito se respeta siempre, con **0 archivos creados y 0 operaciones I/O** de escritura en `<data_dir>/logs/` en todos los procesos (`Proceso 0`, `Proceso 1` y `Proceso 2`).
 * **Activación en caliente desde `SettingsModal` (`06`):** El cambio se aplica inmediatamente sin errores ni necesidad de reiniciar:
-  * Al pasar de `false` → `true` (o al arrancar con `enable_diagnostic_logs = true`), se crea un nuevo archivo de sesión (aplicando rotación).
+  * Al pasar de `false` → `true` (o al arrancar *standalone* con `enable_diagnostic_logs = true`), se crea un nuevo archivo de sesión (aplicando rotación).
   * Al pasar de `true` → `false`, se detiene la escritura y se cierra limpiamente el descriptor de sesión.
 * **Preservación del handler activo bajo `uvicorn` (`B01`):** El arranque del servidor HTTP embebido (`uvicorn`) no debe cerrar ni reiniciar el `FileHandler` de diagnóstico ya configurado en el logger `"alchemix"` (p. ej. usando `log_config=None` en `uvicorn.Config` y/o stream resiliente en el gestor de logs) para garantizar que `[EVENT:api]`, `[EVENT:client_error]` y los registros `alchemix.*` del proceso padre se escriban siempre en el archivo de sesión.
 
@@ -950,8 +967,8 @@ Permite capturar registros detallados en texto plano durante el *beta testing* m
 1. **Cabecera de sesión:** versión de la app, SO y arquitectura, perfil de hardware completo (CPU, RAM, GPUs detectadas, drivers), `recommended_backend`, `active_backend`, disponibilidad efectiva de **`PyTorch`** (`cuda`, `rocm`, `xpu`, `mps`, `cpu`), `active_mode` e `installed_modes`.
 2. **Llamadas API (middleware FastAPI):** timestamp ISO, método HTTP, ruta, código de estado HTTP, duración (`ms`) y `error_code` cuando exista.
    * **Redacción obligatoria de secretos:** enmascarar **siempre** el encabezado **`X-Session-Token`** y cualquier query param **`?token=...`** (sustituidos por `[REDACTED]`). Ningún token de sesión ni credencial puede aparecer en el log.
-3. **Detección de hardware (`launcher/detect_hardware.py`, 100 % stdlib `logging`):** resultado, fallos y *timeouts* de cada sonda del sistema (`nvidia-smi`, `Win32_VideoController`, `lspci`, `sw_vers`, RAM/SO), errores de JSON inválido, adaptadores ignorados (p. ej. *Microsoft Basic Render Driver*), GPU seleccionada y `recommended_backend`, advertencias accionables (`warnings`) y restricciones de modos.
-4. **Descarga y bootstrap del motor de inferencia (`launcher/bootstrap.py`, 100 % stdlib `logging`):** verificación del hash de `uv.lock` (`lock_hash` vs. hash almacenado y `needs_sync`), ejecución de `uv python install` y `uv sync --frozen --extra <backend>` con códigos de salida y `stdout`/`stderr` redactados, resultado y `stderr` del *smoke test* por backend, degradación/fallback (`cuda -> cpu`, `rocm -> cpu`, etc.) y `BootstrapResult` final. Cuando el bootstrap corre antes de `app.py`, admite adjuntar el log de sesión pre-app en `<data_dir>/logs/` respetando `enable_diagnostic_logs` y la rotación `MAX_LOG_FILES = 5`.
+3. **Detección de hardware (`src/alchemix/platform/hardware.py`, 100 % stdlib):** resultado, fallos y *timeouts* de cada sonda del sistema (`nvidia-smi`, `Win32_VideoController`, `lspci`, `sw_vers`, RAM/SO), errores de JSON inválido, adaptadores ignorados (p. ej. *Microsoft Basic Render Driver*), GPU seleccionada y `recommended_backend`, advertencias accionables (`warnings`) y restricciones de modos.
+4. **Descarga, bootstrap optimista y recuperación reactiva (`launcher/bootstrap.py`, `launcher/entrypoint.py`, sobre `alchemix.platform.logging_base`):** verificación del hash de `uv.lock` (`lock_hash` vs. hash almacenado y `needs_sync`), decisión de *fast-path* (omisión de `detect_hardware()` y *smoke test* previo cuando el hash coincide), ejecución de `uv python install` y `uv sync --frozen --extra <backend>` con códigos de salida y `stdout`/`stderr` redactados, resultado y `stderr` del *smoke test* post-sync por backend, degradación/fallback (`cuda -> cpu`, `rocm -> cpu`, etc.), traza de recuperación reactiva (máx. 1 reintento en el mismo `ALCHEMIX_LOG_PATH` en modo `append`) y `BootstrapResult` final.
 5. **Descarga, verificación, reparación y borrado de modelos (`installer/downloader.py`, `installer/manager.py`, `api/routes_models.py`) e higiene de arranque (`app.py`):** plan previo de operación (`mode`, assets faltantes/omitidos, bytes totales, requeridos y libres en disco), inicio/fin/cancelación/duración/velocidad de descarga, cada intento y salto entre *mirrors* (URL redactada sin credenciales ni tokens, código HTTP o fallo de red), resultado de la verificación SHA-256 (mismatch esperado vs. real), operaciones de reparación/borrado de modo, limpieza de carpetas y parciales huérfanos (`*.tmp_*` / `*.part`) en `run_startup_hygiene` y ***traceback* completo** ante excepciones inesperadas (incluido el trabajador en segundo plano).
 6. **Inferencia (incluyendo subproceso aislado de `jobs.py`):** modo activo, tarea (`acapella` / `instrumental` / `stems`), motor y dispositivo real utilizado (p. ej. en `pytorch_backend.py`), mensajes de `audio-separator`, duraciones de carga e inferencia y ***traceback* completo** ante cualquier fallo.
 7. **Errores críticos de frontend (acotados):** fallos JS/WebGL recibidos vía `POST /api/v1/system/logs/client-error` (`message`, `source?`, `stack?`) truncados a un tamaño máximo seguro.
@@ -981,7 +998,7 @@ Todas las respuestas de error HTTP devuelven el contrato JSON uniforme `{ "error
 | **Hash SHA-256 inválido** | `ERR_CHECKSUM_MISMATCH` | `502` | Discrepancia al verificar el archivo `.part` descargado. | Borra `.part` inmediatamente, intenta siguiente `source`; si persiste, informa error de integridad. |
 | **Espacio insuficiente (descarga o inferencia)** | `ERR_INSUFFICIENT_DISK_SPACE` | `507` | `shutil.disk_usage()` `< 1.5x` en descargas o `< 2.0x` en inferencia. | Bloquea la operación antes de escribir en disco; muestra espacio requerido vs. disponible. |
 | **Archivo de audio corrupto o no soportado** | `ERR_AUDIO_UNSUPPORTED_OR_CORRUPT` | `422` | Excepción `soundfile.LibsndfileError` o duración `<= 0` s. | Muestra mensaje claro indicando formatos válidos (`WAV`, `FLAC`, `MP3`) sin alterar el estado previo. |
-| **Driver NVIDIA antiguo o GPU `< sm_75`** | `WARN_NVIDIA_DRIVER_OUTDATED` | `200` *(warning)* | `detect_hardware.py` detecta driver incompatible con `cu130` o GPU `< sm_75`. | Muestra aviso accionable para actualizar drivers NVIDIA y degrada a **`cpu` (solo `light`)**. |
+| **Driver NVIDIA antiguo o GPU `< sm_75`** | `WARN_NVIDIA_DRIVER_OUTDATED` | `200` *(warning)* | `alchemix/platform/hardware.py` detecta driver incompatible con `cu130` o GPU `< sm_75`. | Muestra aviso accionable para actualizar drivers NVIDIA y degrada a **`cpu` (solo `light`)**. |
 | **Linux AMD sin permisos `/dev/kfd`** | `WARN_LINUX_KFD_PERMISSIONS` | `200` *(warning)* | `os.access("/dev/kfd", R_OK\|W_OK) == False`. | Degrada a `cpu` (habilita solo `light`) y muestra comando `sudo usermod -aG render,video $USER`. |
 | **Modo no soportado por el backend efectivo** | `ERR_MODE_UNSUPPORTED_BY_BACKEND` | `409` | `POST /api/v1/models/plan` o `POST /api/v1/models/download` con un modo fuera de `allowed_modes` (p. ej. `normal`/`studio` en `cpu`). | Rechaza la planificación/descarga y devuelve el motivo exacto de restricción (`mode_restrictions`). |
 | **Sin ningún modo instalado al extraer** | `ERR_NO_MODE_INSTALLED` | `409` | `POST /api/v1/jobs` con `active_mode == null` o `installed_modes == []`. | La UI redirige/abre directamente la pantalla de Gestión/Descarga de Modos indicando que se requiere al menos un modo instalado. |
@@ -1080,7 +1097,7 @@ uv run --only-group packaging python scripts/build_local.py --format native --uv
    * `uv lock --check` (verifica que el lockfile multi-backend no tiene conflictos).
    * `check_versions.py` **con guarda condicional** (se ejecuta solo cuando existe `.agents/hooks/check_versions.py` en entorno local/privado, evitando fallos en el repositorio público sin `.agents/`).
    * `python scripts/bake_ui_assets.py --check` (validación rápida en Python `< 0.1 s` del hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, **sin ejecutar WebGL ni requerir GPU o navegador headless**).
-   * `uv run pytest tests/ -v` (suite completa de tests unitarios e integración sin GPU: `detect_hardware.py`, `InferenceRouter`, `models_manifest.json`, cancelación transaccional `.tmp_*`/`*.part`, `AudioService`, `window_bounds.py`, `cpu_tuning.py`, logs y API FastAPI).
+   * `uv run pytest tests/ -v` (suite completa de tests unitarios e integración sin GPU: guardián AST 100 % stdlib de `src/alchemix/platform/` y `src/alchemix/__init__.py`, `alchemix/platform/hardware.py`, `alchemix/platform/logging_base.py`, `InferenceRouter`, `models_manifest.json`, cancelación transaccional `.tmp_*`/`*.part`, `AudioService`, `window_bounds.py`, `cpu_tuning.py`, logs y API FastAPI).
    * `npm --prefix frontend ci && npm --prefix frontend run build` (verifica compilación TypeScript y bundle Vite).
 
 2. **`release.yml` (al publicar un tag `v*.*.*`):**
@@ -1089,7 +1106,7 @@ uv run --only-group packaging python scripts/build_local.py --format native --uv
      * `windows-latest` → `Alchemix-x64-windows.exe` (instalador **NSIS**, `uv.exe` empaquetado).
      * `ubuntu-latest` → `Alchemix-x86_64-linux.AppImage` (`PyInstaller --onedir` + `appimagetool`, `uv` empaquetado).
      * `macos-15` (`arm64`) → `Alchemix-arm64-macos.dmg` (`Alchemix.app` vía `PyInstaller --onedir --windowed` + `hdiutil`, `uv` empaquetado).
-   * **Paridad Local ↔ CI y exclusión de fuentes UI (ADR-009, ADR-011):** Cada job de la matriz invoca **`uv run --no-default-groups --only-group packaging python scripts/build_local.py --format native --uv-binary <ruta-a-uv> --output-dir dist`**, que valida el hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, empaqueta `frontend/dist/` (iconos SVG + fuentes OFL) e iconos del caldero (`src/alchemix/assets/`) y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del artefacto final.
+   * **Validación de barrera stdlib y paridad Local ↔ CI (ADR-003, ADR-009, ADR-011):** Antes de empaquetar, cada job de la matriz ejecuta **`scripts/build_local.py --check-stdlib-boundary`** para garantizar que `src/alchemix/platform/` y `src/alchemix/__init__.py` no contienen imports fuera de la librería estándar, y a continuación invoca **`uv run --no-default-groups --only-group packaging python scripts/build_local.py --format native --uv-binary <ruta-a-uv> --output-dir dist`** (con `--paths src` en PyInstaller), que revalida dicha barrera y el hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, empaqueta `frontend/dist/` (iconos SVG + fuentes OFL) e iconos del caldero (`src/alchemix/assets/`) y **excluye explícitamente `ui_graphics/` y `scripts/bake_ui_assets.py`** del artefacto final.
    * **Puerta de tamaño:** Verifica que cada artefacto del *Thin Bootstrapper* sea estrictamente **`< 80 MiB`** (muy por debajo del límite de 2 GiB de GitHub Releases).
    * **Integridad y publicación:** Genera **`SHA256SUMS.txt`** combinado de los 3 artefactos y publica automáticamente el release en GitHub Releases.
 

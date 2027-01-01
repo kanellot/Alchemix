@@ -8,7 +8,7 @@
 
 | Serie App | Spec Funcional (`SPEC-FUNC`) | Spec Técnica (`SPEC-TECH`) | Arquitectura (`SPEC-ARCH`) | Decisiones (`SPEC-ADR`) | Fases (`SPEC-PHASES`) | Estado | Git Tag | Fecha |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- | :---: |
-| `0.1.x` | [`0.1.4`](./especificacion_funcional.md) (`approved`) | [`0.1.9`](./especificacion_tecnica.md) (`approved`) | [`0.1.2`](./arquitectura_software.md) (`approved`) | [`0.1.3`](./ADRs.md) (`approved`) | [`0.1.2`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1; sincronización alfa (`F03.1`); idioma SO (`E34.1`); desinstalación sin rastros (`E36.1`) | `spec_v0.1.1` | 2026-12-29 |
+| `0.1.x` | [`0.1.4`](./especificacion_funcional.md) (`approved`) | [`0.1.10`](./especificacion_tecnica.md) (`approved`) | [`0.1.3`](./arquitectura_software.md) (`approved`) | [`0.1.4`](./ADRs.md) (`approved`) | [`0.1.2`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1; sincronización alfa; idioma SO; desinstalación sin rastros; módulo stdlib `platform`, launcher *fast-path* y log único | `spec_v0.1.1` | 2027-01-01 |
 
 ---
 
@@ -37,7 +37,7 @@
 
 | Doc ID | Archivo | Versión | Estado | Última actualización |
 | :--- | :--- | :---: | :--- | :---: |
-| `SPEC-ORCH` | [especificacion_de_la_orquestacion.md](../.agents/especificacion_de_la_orquestacion.md) | `0.1.4` | `active` | 2026-12-22 |
+| `SPEC-ORCH` | [especificacion_de_la_orquestacion.md](../.agents/especificacion_de_la_orquestacion.md) | `0.1.5` | `active` | 2027-01-01 |
 | `DRAFT-F3` | [borrador_fase3.md](./borrador_fase3.md) | `0.1.1` | `draft` | 2026-12-27 |
 
 ---
@@ -56,3 +56,5 @@
 * **2026-12-27:** Sincronización de cierre alfa (`F03.1`, PATCH, `status` preservado): `DRAFT-F3` (`0.1.1`, marcado como histórico/superado), `SPEC-PHASES` (`0.1.2`), `SPEC-ADR` (`0.1.2`), `SPEC-ARCH` (`0.1.2`), `SPEC-TECH` (`0.1.7`), `DOC-DEV-INDEX` (`0.1.2`), `DOC-USER-INDEX` (`0.1.3`) y `DOC-DEV-UI` (`0.1.6`); enlaces absolutos locales `file:///` convertidos a relativos y referencias públicas a IDs internos eliminadas.
 * **2026-12-29:** Actualizados `SPEC-FUNC` (`0.1.3`) y `SPEC-TECH` (`0.1.8`) (`approved` preservado, PATCH — `E34.1`): autodetección de idioma del SO en primer arranque (`es*`, `ca*`/`cat*`, `en*`, fallback **`"en"`**), normalización de variantes regionales en backend/frontend y prioridad absoluta de `config.json` existente.
 * **2026-12-29:** Actualizados `SPEC-FUNC` (`0.1.4`), `SPEC-TECH` (`0.1.9`), `SPEC-ADR` (`0.1.3`) y `DOC-USER-INDEX` (`0.1.4`) (estados preservados, PATCH — `E36.1`): aislamiento de `uv` en `<data_dir>/uv/`, desinstalación completa desde el SO en Windows (`alchemix.nsi`, protegiendo `output_dir` y preservando datos en actualizaciones), limpieza sin rastros en macOS/Linux (`scripts/uninstall.py` + rutas explícitas + `.app`/`.AppImage`), `GET /api/v1/system/platform`, `POST /api/v1/system/open-apps-settings` y guía completa por SO en `docs/usuarios/README.md`.
+* **2027-01-01:** Actualizado `SPEC-ORCH` a **`0.1.5`** (`active`): incorporadas `.agents/rules/engineering_standards.md` y `.agents/rules/testing_standards.md`, nuevo relevo secuencial `Worker → Testing Agent → Audit Agent` (para auditar código y tests en una pasada), *circuit-breaker* de 2 rondas + escalado pedagógico ante fricción arquitectónica (`DEC-029`), soporte Vitest en `Testing Agent` y adopción de Conventional Commits + ramas temáticas sobre rama de integración (`DEC-027`).
+* **2027-01-01:** Actualizados `SPEC-TECH` (`0.1.10`), `SPEC-ARCH` (`0.1.3`) y `SPEC-ADR` (`0.1.4`) (PATCH, `approved` preservado): nuevo submódulo 100 % stdlib `src/alchemix/platform/` (barrera protegida en tests, `build_local.py` y `release.yml`), eliminación de `launcher/detect_hardware.py`, *fast-path* optimista por hash de `uv.lock` con recuperación reactiva de 1 reintento y archivo único de log por sesión (`ALCHEMIX_LOG_PATH`).
