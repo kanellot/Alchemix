@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TypedDict
 
-from launcher.detect_hardware import BackendId, HardwareProfile, detect_hardware
+from alchemix.platform.hardware import BackendId, HardwareProfile, detect_hardware
 
 logger = logging.getLogger("alchemix.launcher.bootstrap")
 
