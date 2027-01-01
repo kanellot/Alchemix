@@ -247,187 +247,186 @@ class BootstrapStatusWindow:
 
     def _run_window(self) -> None:
         """Run the Win32 window message loop; never raises into the bootstrapper."""
-        if sys.platform != "win32":
-            return
-        if self._stop_event.wait(self._delay_seconds):
-            return
+        if sys.platform == "win32":
+            if self._stop_event.wait(self._delay_seconds):
+                return
 
-        api: _Win32Api | None = None
-        hinstance: Any = None
-        class_name: str | None = None
-        class_registered = False
-        hwnd: Any = None
+            api: _Win32Api | None = None
+            hinstance: Any = None
+            class_name: str | None = None
+            class_registered = False
+            hwnd: Any = None
 
-        try:
-            api = _Win32Api()
-            user32 = api.user32
-            gdi32 = api.gdi32
-            hinstance = api.kernel32.GetModuleHandleW(None)
-            bg_brush = user32.GetSysColorBrush(COLOR_WINDOW)
-            bg_color = user32.GetSysColor(COLOR_WINDOW)
-            fg_color = user32.GetSysColor(COLOR_WINDOWTEXT)
-            gui_font = gdi32.GetStockObject(DEFAULT_GUI_FONT)
-            status_hwnd_box: list[Any] = [None]
+            try:
+                api = _Win32Api()
+                user32 = api.user32
+                gdi32 = api.gdi32
+                hinstance = api.kernel32.GetModuleHandleW(None)
+                bg_brush = user32.GetSysColorBrush(COLOR_WINDOW)
+                bg_color = user32.GetSysColor(COLOR_WINDOW)
+                fg_color = user32.GetSysColor(COLOR_WINDOWTEXT)
+                gui_font = gdi32.GetStockObject(DEFAULT_GUI_FONT)
+                status_hwnd_box: list[Any] = [None]
 
-            def wnd_proc(cb_hwnd: Any, msg: int, wparam: int, lparam: int) -> int:
-                if msg == WM_APP_UPDATE_TEXT:
-                    target = status_hwnd_box[0]
-                    if target is not None:
+                def wnd_proc(cb_hwnd: Any, msg: int, wparam: int, lparam: int) -> int:
+                    if msg == WM_APP_UPDATE_TEXT:
+                        target = status_hwnd_box[0]
+                        if target is not None:
+                            with self._lock:
+                                text = self._status_text
+                            user32.SetWindowTextW(target, text)
+                        return 0
+                    if msg == WM_CTLCOLORSTATIC:
+                        hdc = wintypes.HDC(wparam)
+                        gdi32.SetBkMode(hdc, OPAQUE)
+                        gdi32.SetBkColor(hdc, bg_color)
+                        gdi32.SetTextColor(hdc, fg_color)
+                        if bg_brush:
+                            return int(ctypes.c_ssize_t(int(bg_brush)).value)
+                    if msg == WM_CLOSE:
+                        user32.DestroyWindow(cb_hwnd)
+                        return 0
+                    if msg == WM_DESTROY:
                         with self._lock:
-                            text = self._status_text
-                        user32.SetWindowTextW(target, text)
-                    return 0
-                if msg == WM_CTLCOLORSTATIC:
-                    hdc = wintypes.HDC(wparam)
-                    gdi32.SetBkMode(hdc, OPAQUE)
-                    gdi32.SetBkColor(hdc, bg_color)
-                    gdi32.SetTextColor(hdc, fg_color)
-                    if bg_brush:
-                        return int(ctypes.c_ssize_t(int(bg_brush)).value)
-                if msg == WM_CLOSE:
-                    user32.DestroyWindow(cb_hwnd)
-                    return 0
-                if msg == WM_DESTROY:
-                    with self._lock:
-                        self._hwnd = None
-                    user32.PostQuitMessage(0)
-                    return 0
-                return int(user32.DefWindowProcW(cb_hwnd, msg, wparam, lparam))
+                            self._hwnd = None
+                        user32.PostQuitMessage(0)
+                        return 0
+                    return int(user32.DefWindowProcW(cb_hwnd, msg, wparam, lparam))
 
-            wnd_proc_cb = _WNDPROC(wnd_proc)
-            with self._lock:
-                if self._stop_event.is_set():
+                wnd_proc_cb = _WNDPROC(wnd_proc)
+                with self._lock:
+                    if self._stop_event.is_set():
+                        return
+                    self._win32 = api
+                    self._wnd_proc_ref = wnd_proc_cb
+
+                with _CLASS_COUNTER_LOCK:
+                    class_seq = next(_CLASS_COUNTER)
+                class_name = f"AlchemixBootstrapStatus_{id(self)}_{class_seq}"
+
+                wnd_class = _WNDCLASSW()
+                wnd_class.lpfnWndProc = wnd_proc_cb
+                wnd_class.hInstance = hinstance
+                wnd_class.hCursor = user32.LoadCursorW(None, ctypes.c_void_p(IDC_ARROW))
+                wnd_class.hbrBackground = ctypes.c_void_p(COLOR_WINDOW + 1)
+                wnd_class.lpszClassName = class_name
+
+                atom = user32.RegisterClassW(ctypes.byref(wnd_class))
+                if not atom:
                     return
-                self._win32 = api
-                self._wnd_proc_ref = wnd_proc_cb
+                class_registered = True
 
-            with _CLASS_COUNTER_LOCK:
-                class_seq = next(_CLASS_COUNTER)
-            class_name = f"AlchemixBootstrapStatus_{id(self)}_{class_seq}"
+                screen_w = int(user32.GetSystemMetrics(SM_CXSCREEN))
+                screen_h = int(user32.GetSystemMetrics(SM_CYSCREEN))
+                pos_x = max(0, (screen_w - _WINDOW_WIDTH) // 2)
+                pos_y = max(0, (screen_h - _WINDOW_HEIGHT) // 2)
 
-            wnd_class = _WNDCLASSW()
-            wnd_class.lpfnWndProc = wnd_proc_cb
-            wnd_class.hInstance = hinstance
-            wnd_class.hCursor = user32.LoadCursorW(None, ctypes.c_void_p(IDC_ARROW))
-            wnd_class.hbrBackground = ctypes.c_void_p(COLOR_WINDOW + 1)
-            wnd_class.lpszClassName = class_name
+                window_style = WS_OVERLAPPED | WS_CAPTION
+                hwnd = user32.CreateWindowExW(
+                    0,
+                    class_name,
+                    self._title,
+                    window_style,
+                    pos_x,
+                    pos_y,
+                    _WINDOW_WIDTH,
+                    _WINDOW_HEIGHT,
+                    None,
+                    None,
+                    hinstance,
+                    None,
+                )
+                if not hwnd:
+                    return
 
-            atom = user32.RegisterClassW(ctypes.byref(wnd_class))
-            if not atom:
-                return
-            class_registered = True
-
-            screen_w = int(user32.GetSystemMetrics(SM_CXSCREEN))
-            screen_h = int(user32.GetSystemMetrics(SM_CYSCREEN))
-            pos_x = max(0, (screen_w - _WINDOW_WIDTH) // 2)
-            pos_y = max(0, (screen_h - _WINDOW_HEIGHT) // 2)
-
-            window_style = WS_OVERLAPPED | WS_CAPTION
-            hwnd = user32.CreateWindowExW(
-                0,
-                class_name,
-                self._title,
-                window_style,
-                pos_x,
-                pos_y,
-                _WINDOW_WIDTH,
-                _WINDOW_HEIGHT,
-                None,
-                None,
-                hinstance,
-                None,
-            )
-            if not hwnd:
-                return
-
-            client_rect = wintypes.RECT()
-            if user32.GetClientRect(hwnd, ctypes.byref(client_rect)):
-                client_w = int(client_rect.right - client_rect.left)
-                client_h = int(client_rect.bottom - client_rect.top)
-            else:
-                client_w = _WINDOW_WIDTH - 16
-                client_h = _WINDOW_HEIGHT - 39
-
-            margin_x = 24
-            content_w = max(100, client_w - (margin_x * 2))
-            static_style = WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX
-
-            heading_hwnd = user32.CreateWindowExW(
-                0,
-                "STATIC",
-                self._title,
-                static_style,
-                margin_x,
-                18,
-                content_w,
-                22,
-                hwnd,
-                None,
-                hinstance,
-                None,
-            )
-            with self._lock:
-                initial_text = self._status_text
-            status_hwnd = user32.CreateWindowExW(
-                0,
-                "STATIC",
-                initial_text,
-                static_style,
-                margin_x,
-                48,
-                content_w,
-                max(36, client_h - 62),
-                hwnd,
-                None,
-                hinstance,
-                None,
-            )
-            status_hwnd_box[0] = status_hwnd
-
-            if gui_font:
-                font_param = int(gui_font)
-                if heading_hwnd:
-                    user32.SendMessageW(heading_hwnd, WM_SETFONT, font_param, 1)
-                if status_hwnd:
-                    user32.SendMessageW(status_hwnd, WM_SETFONT, font_param, 1)
-
-            hwnd_val = int(hwnd)
-            with self._lock:
-                if self._stop_event.is_set():
-                    aborted = True
+                client_rect = wintypes.RECT()
+                if user32.GetClientRect(hwnd, ctypes.byref(client_rect)):
+                    client_w = int(client_rect.right - client_rect.left)
+                    client_h = int(client_rect.bottom - client_rect.top)
                 else:
-                    self._hwnd = hwnd_val
-                    latest_text = self._status_text
-                    aborted = False
-            if aborted:
+                    client_w = _WINDOW_WIDTH - 16
+                    client_h = _WINDOW_HEIGHT - 39
+
+                margin_x = 24
+                content_w = max(100, client_w - (margin_x * 2))
+                static_style = WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX
+
+                heading_hwnd = user32.CreateWindowExW(
+                    0,
+                    "STATIC",
+                    self._title,
+                    static_style,
+                    margin_x,
+                    18,
+                    content_w,
+                    22,
+                    hwnd,
+                    None,
+                    hinstance,
+                    None,
+                )
+                with self._lock:
+                    initial_text = self._status_text
+                status_hwnd = user32.CreateWindowExW(
+                    0,
+                    "STATIC",
+                    initial_text,
+                    static_style,
+                    margin_x,
+                    48,
+                    content_w,
+                    max(36, client_h - 62),
+                    hwnd,
+                    None,
+                    hinstance,
+                    None,
+                )
+                status_hwnd_box[0] = status_hwnd
+
+                if gui_font:
+                    font_param = int(gui_font)
+                    if heading_hwnd:
+                        user32.SendMessageW(heading_hwnd, WM_SETFONT, font_param, 1)
+                    if status_hwnd:
+                        user32.SendMessageW(status_hwnd, WM_SETFONT, font_param, 1)
+
+                hwnd_val = int(hwnd)
+                with self._lock:
+                    if self._stop_event.is_set():
+                        aborted = True
+                    else:
+                        self._hwnd = hwnd_val
+                        latest_text = self._status_text
+                        aborted = False
+                if aborted:
+                    return
+
+                if status_hwnd:
+                    user32.SetWindowTextW(status_hwnd, latest_text)
+                user32.ShowWindow(hwnd, SW_SHOWNORMAL)
+                user32.UpdateWindow(hwnd)
+
+                msg = wintypes.MSG()
+                while True:
+                    ret = int(user32.GetMessageW(ctypes.byref(msg), None, 0, 0))
+                    if ret <= 0:
+                        if ret == 0:
+                            hwnd = None
+                        break
+                    user32.TranslateMessage(ctypes.byref(msg))
+                    user32.DispatchMessageW(ctypes.byref(msg))
+            except Exception:
                 return
-
-            if status_hwnd:
-                user32.SetWindowTextW(status_hwnd, latest_text)
-            user32.ShowWindow(hwnd, SW_SHOWNORMAL)
-            user32.UpdateWindow(hwnd)
-
-            msg = wintypes.MSG()
-            while True:
-                ret = int(user32.GetMessageW(ctypes.byref(msg), None, 0, 0))
-                if ret <= 0:
-                    if ret == 0:
-                        hwnd = None
-                    break
-                user32.TranslateMessage(ctypes.byref(msg))
-                user32.DispatchMessageW(ctypes.byref(msg))
-        except Exception:
-            return
-        finally:
-            with self._lock:
-                self._hwnd = None
-            if api is not None:
-                if hwnd is not None:
-                    with contextlib.suppress(Exception):
-                        api.user32.DestroyWindow(hwnd)
-                if class_registered and class_name is not None:
-                    with contextlib.suppress(Exception):
-                        api.user32.UnregisterClassW(class_name, hinstance)
+            finally:
+                with self._lock:
+                    self._hwnd = None
+                if api is not None:
+                    if hwnd is not None:
+                        with contextlib.suppress(Exception):
+                            api.user32.DestroyWindow(hwnd)
+                    if class_registered and class_name is not None:
+                        with contextlib.suppress(Exception):
+                            api.user32.UnregisterClassW(class_name, hinstance)
 
 
 __all__ = ["WM_APP_UPDATE_TEXT", "BootstrapStatusWindow"]
