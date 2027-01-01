@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import socket
 import sys
@@ -25,6 +26,11 @@ from alchemix.core.runtime_backend import (
     resolve_effective_backend,
 )
 from alchemix.installer.downloader import cleanup_part_files
+from alchemix.platform.logging_base import (
+    LOG_FILE_PREFIX,
+    LOG_FILE_SUFFIX,
+    SESSION_LOG_PATH_ENV_VAR,
+)
 from alchemix.window_bounds import (
     WindowSystemEventsWatcher,
     apply_maximized_bounds,
@@ -37,10 +43,55 @@ from alchemix.window_bounds import (
     reconcile_window_bounds,
 )
 
+logger = logging.getLogger(__name__)
+
 HOST = "127.0.0.1"
 WINDOW_TITLE = "Alchemix"
 BOUNDS_RECONCILE_DEBOUNCE_SEC = 0.30
 BOUNDS_RECONCILE_SETTLE_SEC = 1.20
+
+
+def resolve_session_log_path(logs_dir: Path) -> Path | None:
+    """Validate and return the inherited session log path from the environment, if safe."""
+    raw = os.environ.get(SESSION_LOG_PATH_ENV_VAR, "").strip()
+    if not raw:
+        return None
+    raw_path = Path(raw).expanduser()
+    if raw_path.is_symlink():
+        logger.warning(
+            "Ignoring symlink %s path: %s",
+            SESSION_LOG_PATH_ENV_VAR,
+            raw,
+        )
+        return None
+    resolved_dir = logs_dir.resolve()
+    resolved_target = raw_path.resolve()
+    if not resolved_target.is_relative_to(resolved_dir):
+        logger.warning(
+            "Ignoring %s outside logs directory %s: %s",
+            SESSION_LOG_PATH_ENV_VAR,
+            resolved_dir,
+            raw,
+        )
+        return None
+    if resolved_target.exists() and not resolved_target.is_file():
+        logger.warning(
+            "Ignoring %s pointing to non-file path: %s",
+            SESSION_LOG_PATH_ENV_VAR,
+            raw,
+        )
+        return None
+    if not (
+        resolved_target.name.startswith(LOG_FILE_PREFIX)
+        and resolved_target.name.endswith(LOG_FILE_SUFFIX)
+    ):
+        logger.warning(
+            "Ignoring %s with unexpected filename: %s",
+            SESSION_LOG_PATH_ENV_VAR,
+            raw,
+        )
+        return None
+    return resolved_target
 
 
 def run_startup_hygiene(output_dir: Path, models_dir: Path) -> tuple[int, int]:
@@ -82,8 +133,9 @@ def main() -> None:
     detected_backend: str | None = None
     try:
         hardware_profile = get_cached_hardware_profile()
-        detected_backend = hardware_profile.to_dict().get("recommended_backend")
+        detected_backend = hardware_profile.recommended_backend
     except Exception:
+        logger.exception("Hardware detection failed during startup; continuing with default policy")
         hardware_profile = None
 
     eff_backend = resolve_effective_backend(
@@ -91,7 +143,14 @@ def main() -> None:
         detected_backend=detected_backend,
     )
 
-    diagnostic_logger = DiagnosticLogManager(logs_dir=get_logs_dir(data_dir))
+    logs_dir = get_logs_dir(data_dir)
+    existing_log_path = (
+        resolve_session_log_path(logs_dir) if config.enable_diagnostic_logs else None
+    )
+    diagnostic_logger = DiagnosticLogManager(
+        logs_dir=logs_dir,
+        existing_log_path=existing_log_path,
+    )
     session_header = (
         build_session_header(
             active_backend=eff_backend.backend,
@@ -364,5 +423,6 @@ __all__ = [
     "HOST",
     "WINDOW_TITLE",
     "main",
+    "resolve_session_log_path",
     "run_startup_hygiene",
 ]

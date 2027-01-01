@@ -240,9 +240,7 @@ class TestDetectSystemLanguageLinux:
         monkeypatch.setenv("LANG", "es_ES.UTF-8")
         assert detect_system_language() == "en"
 
-    def test_unsupported_lc_all_overrides_lang_to_en(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_unsupported_lc_all_overrides_lang_to_en(self, monkeypatch: pytest.MonkeyPatch) -> None:
         _clear_locale_env(monkeypatch)
         monkeypatch.setattr(sys, "platform", "linux")
         monkeypatch.setenv("LC_ALL", "fr_FR.UTF-8")
@@ -324,7 +322,10 @@ class TestFrontendI18nContract:
         src = I18N_TS.read_text(encoding="utf-8")
 
         assert 'export const DEFAULT_LANGUAGE: LanguageCode = "en";' in src
-        assert 'export const LANGUAGE_ORDER: readonly LanguageCode[] = ["cat", "es", "en"] as const;' in src
+        assert (
+            'export const LANGUAGE_ORDER: readonly LanguageCode[] = ["cat", "es", "en"] as const;'
+            in src
+        )
         assert "function matchSupportedLanguage(" in src
         assert 'const POSIX_LOCALE_SENTINELS = new Set(["c", "posix"]);' in src
         assert 'for (const part of raw.split(":"))' in src

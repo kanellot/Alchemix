@@ -1,21 +1,21 @@
 ---
 doc_id: SPEC-ARCH
-version: "0.1.2"
+version: "0.1.3"
 spec_series: "0.1"
 implements_functional: "0.1.2"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-27"
+last_updated: "2027-01-01"
 ---
 
-# Arquitectura de Software y Stack Tecnológico — Alchemix (v0.1.2)
+# Arquitectura de Software y Stack Tecnológico — Alchemix (v0.1.3)
 
 > **Propósito del documento:** Ofrecer una vista arquitectónica consolidada, visual y de extremo a extremo de **Alchemix v0.1.x**: capas del sistema, responsabilidad única de cada paquete del backend Python (`src/alchemix/`), pipeline de gráficos UI (`ui_graphics/` + `scripts/bake_ui_assets.py` en modo `vector_svg_and_webgl`), ciclo de vida de memoria **Zero-Idle** en VRAM/RAM e inventario completo del stack tecnológico open source.
 >
 > **Documentos normativos relacionados:**
 > * [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.2`)
-> * [especificacion_tecnica.md](./especificacion_tecnica.md) (`SPEC-TECH v0.1.7`)
-> * [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.2`, ADR-001 a ADR-011)
+> * [especificacion_tecnica.md](./especificacion_tecnica.md) (`SPEC-TECH v0.1.10`)
+> * [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.4`, ADR-001 a ADR-011)
 > * [FASES_DEL_PROYECTO.md](./FASES_DEL_PROYECTO.md) (`SPEC-PHASES v0.1.2`)
 > * [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`)
 
@@ -38,6 +38,11 @@ flowchart LR
         BAKE["scripts/bake_ui_assets.py (100 % stdlib)<br/>Exporta 11 iconos SVG + bake_manifest.json (--check < 0.1 s)"]
     end
 
+    subgraph Launcher["0b. Proceso 0 — Thin Bootstrapper (launcher/ · fast-path + log único)"]
+        direction TB
+        LCH["entrypoint.py + bootstrap.py<br/>Hash uv.lock · máx. 1 reintento reactivo · ALCHEMIX_LOG_PATH"]
+    end
+
     subgraph Desktop["1. Ventana Nativa Frameless (pywebview · window_bounds · app_icon)"]
         direction TB
         UI["Frontend Web (Vite + TS + i18n CAT/ES/EN)<br/>SVG nativo + WebGL 3-Pass event-driven · 0 % GPU en reposo"]
@@ -49,6 +54,7 @@ flowchart LR
         API["api/<br/>REST /api/v1/* + WS /ws/events<br/>+ Auth X-Session-Token"]
         subgraph Modules["3. Módulos Python (src/alchemix/)"]
             direction TB
+            PLAT["platform/ (100 % stdlib)<br/>HardwareProfile + logging_base"]
             CORE["core/<br/>Config · Jobs · Errors · Claves i18n"]
             AUDIO_IO["audio_io/<br/>Validación · Picos · WAV PCM_24<br/>(NO reproduce audio)"]
             INST["installer/<br/>Manifest · Descargas · Modos atómicos"]
@@ -67,6 +73,8 @@ flowchart LR
 
     UIGFX --> BAKE
     BAKE -.->|"frontend/public/assets/ui/"| UI
+    LCH -->|"launcher → alchemix.platform (stdlib)"| PLAT
+    LCH -->|"ALCHEMIX_LOG_PATH / ALCHEMIX_HARDWARE_PROFILE"| API
     UI <-->|"HTTP REST + WS + Token"| API
     AUDIO_FE <-->|"Streaming HTTP 206 + Peaks JSON"| API
     API --> CORE
@@ -90,9 +98,10 @@ El backend está organizado por responsabilidad única para mantener un acoplami
 
 | Paquete / Dominio (`src/alchemix/`) | Responsabilidad Única | Componentes Clave y Correspondencia |
 | :--- | :--- | :--- |
-| **`core/`** | Orquestación central de la aplicación, ciclo de vida de trabajos, persistencia de configuración, tuning de CPU, logs de diagnóstico, resolución del backend efectivo y errores de dominio. | `config.py` (`ConfigManager` en `platformdirs` con escritura atómica), `jobs.py` (`JobManager`: subproceso `spawn`, `.tmp_<job_id>/`, cancelación en ≤ 2 s, nomenclatura anti-colisión `_1`, `_2`…), `cpu_tuning.py` (EcoQoS / afinidad P-core e hilos dinámicos), `logging_utils.py` (logs rotativos, máx. 5 archivos, redacción de tokens), `runtime_backend.py` (backend efectivo `override > config > detected > fallback`), limpieza de huérfanos al arrancar y `errors.py` (jerarquía tipada de errores, warnings `WARN_*` y claves `i18n_key`). |
+| **`platform/`** | **Base compartida estrictamente 100 % stdlib** (sin imports de terceros ni del resto de `alchemix`), importada en dirección única por `launcher/` y `src/alchemix/core/`. Protegida triplemente (`build_local.py --check-stdlib-boundary`, `.github/workflows/release.yml` y test guardián AST) para preservar `< 80 MB` en el *Thin Bootstrapper*. | `hardware.py` (sondeo OS/GPU/VRAM/RAM/drivers y serialización JSON de `HardwareProfile`) y `logging_base.py` (redacción de secretos, rotación `MAX_LOG_FILES = 5` y handlers stdlib de archivo único de log de sesión). `src/alchemix/` nunca importa de `launcher/`. |
+| **`core/`** | Orquestación central de la aplicación, ciclo de vida de trabajos, persistencia de configuración, tuning de CPU, logs de diagnóstico, resolución del backend efectivo y errores de dominio. | `config.py` (`ConfigManager` en `platformdirs` con escritura atómica), `jobs.py` (`JobManager`: subproceso `spawn`, `.tmp_<job_id>/`, cancelación en ≤ 2 s, nomenclatura anti-colisión `_1`, `_2`…), `cpu_tuning.py` (EcoQoS / afinidad P-core e hilos dinámicos), `logging_utils.py` (`DiagnosticLogManager` sobre `platform.logging_base`; reutiliza `ALCHEMIX_LOG_PATH` en modo `append` para un único archivo de sesión `Proceso 0 → 1 → 2` sin podar dos veces), `runtime_backend.py` (backend efectivo `override > config > detected > fallback`; lee `ALCHEMIX_HARDWARE_PROFILE` o invoca `alchemix.platform.hardware`), limpieza de huérfanos al arrancar y `errors.py` (jerarquía tipada de errores, warnings `WARN_*` y claves `i18n_key`). |
 | **`audio_io/`** | **Únicamente E/S de archivos de audio en disco** (sin reproducción). | `audio.py` (`AudioService` sobre `soundfile` / `libsndfile` + `numpy` + `scipy`): valida y decodifica archivos de entrada (`WAV`, `FLAC`, `MP3`), extrae metadatos, normaliza a `float32` 44.1 kHz estéreo para inferencia, precalcula el vector compacto de picos `(min, max)` (~2.000–4.000 puntos en JSON) para `wavesurfer.js`, y escribe los resultados finales en formato **`WAV` PCM_24** (ADR-006). |
-| **`installer/`** | Gestión del catálogo de modelos, descargas transaccionales y administración atómica de modos en disco (coordinado con `launcher/`). | `manifest.py` (validación de `manifests/models_manifest.json`), `downloader.py` (descargador resiliente `*.part`, `>= 1.5×` espacio libre, SHA-256 en streaming, `Range` fallback) y `manager.py` (instalación directa `install_mode(mode_id)`, activación, reparación de modos incompletos y borrado atómico por modo). Complementa el sondeo sin dependencias, bootstrapper `uv` y lanzador congelado de `launcher/` (`detect_hardware.py`, `bootstrap.py`, `entrypoint.py`). |
+| **`installer/`** | Gestión del catálogo de modelos, descargas transaccionales y administración atómica de modos en disco (coordinado con `launcher/`). | `manifest.py` (validación de `manifests/models_manifest.json`), `downloader.py` (descargador resiliente `*.part`, `>= 1.5×` espacio libre, SHA-256 en streaming, `Range` fallback) y `manager.py` (instalación directa `install_mode(mode_id)`, activación, reparación de modos incompletos y borrado atómico por modo). Complementa el bootstrapper optimista y lanzador congelado de `launcher/` (`bootstrap.py`, `entrypoint.py`), que consumen `alchemix.platform`, ejecutan *fast-path* por hash de `uv.lock` (omitiendo *smoke test* en arranques normales), propagan `ALCHEMIX_LOG_PATH` y `ALCHEMIX_HARDWARE_PROFILE`, y aplican recuperación reactiva de **máx. 1 reintento** ante fallo temprano de arranque. |
 | **`engines/`** | Abstracción de inferencia y único backend activo de v0.1 (**`PyTorchBackend`** con formato **`.ckpt`/`.th`**). | `base.py` (Protocolo `InferenceBackend`), `router.py` (`InferenceRouter`: selección por backend efectivo `override > config > detected > fallback`) y `pytorch_backend.py` (`cuda` `cu130`, `rocm` Linux / Win11 pendiente de wheels oficiales, `xpu`, `macos` `PyTorch MPS`, `cpu` solo `light`), apoyado en `python-audio-separator`. *(ONNX/DirectML, OpenVINO y Apple MLX quedan fuera de v0.1 como rutas futuras v0.2+.)* |
 | **`tasks/`** | Pipelines de separación musical por tarea y modo activo. | `base.py` (`SeparationTask`), `acapella.py` (`MDX23C` / `Mel-Band Vocals` / `BS-RoFormer 1297`), `instrumental.py` (incluye **Ensemble secuencial** en Modo Estudio sin duplicar pico de VRAM) y `stems.py` (`HTDemucs v4` 4s / `HTDemucs 6s` / `BS-RoFormer-SW` 6s). |
 | **`api/`** | Exposición HTTP/WebSocket local, seguridad de sesión y servicio del bundle estático. | `server.py` (FastAPI + `uvicorn`, middleware `X-Session-Token`), `routes_system.py`, `routes_models.py`, `routes_audio.py` (streaming HTTP 206 `Range`), `routes_jobs.py`, `ws.py` (`WS /ws/events`) y ciclo de vida junto a `pywebview` (`src/alchemix/app.py`). |

@@ -218,7 +218,8 @@ class TestCoreConfig(unittest.TestCase):
 
     def test_app_config_defaults(self) -> None:
         cfg = config.AppConfig()
-        self.assertEqual(cfg.language, "es")
+        self.assertIn(cfg.language, config.VALID_LANGUAGES)
+        self.assertEqual(cfg.language, config.detect_system_language())
         self.assertEqual(cfg.schema_version, "0.1.1")
         self.assertIs(cfg.onboarding_completed, False)
         self.assertIsNone(cfg.active_backend)
@@ -295,7 +296,8 @@ class TestCoreConfig(unittest.TestCase):
 
             # Missing file returns defaults without creating file.
             default_cfg = manager.load()
-            self.assertEqual(default_cfg.language, "es")
+            self.assertIn(default_cfg.language, config.VALID_LANGUAGES)
+            self.assertEqual(default_cfg.language, config.detect_system_language())
             self.assertFalse(config_path.exists())
 
             # Atomic save creates parents, persists JSON, and leaves no *.tmp files.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from launcher.detect_hardware import (
+from alchemix.platform.hardware import (
     GPUAdapter,
     HardwareProfile,
     detect_hardware,

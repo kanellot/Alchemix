@@ -9,6 +9,7 @@ while strictly preserving user models/, config.json, and .venv.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import os
 import platform
@@ -23,7 +24,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT_DIR = REPO_ROOT / "dist"
-MAX_ARTIFACT_BYTES = 80 * 1024 * 1024  # 80 MiB hard gate (ADR-003)
+MAX_ARTIFACT_BYTES = 80 * 1024 * 1024  # 80 MiB hard gate
+_STDLIB_MODULES: frozenset[str] = frozenset(sys.stdlib_module_names) | {"__future__"}
 
 INCLUDED_ROOT_FILES: tuple[str, ...] = (
     "pyproject.toml",
@@ -147,6 +149,145 @@ def write_sha256_sums(artifacts: list[Path], output_dir: Path) -> Path:
     return sums_path
 
 
+def _is_stdlib_or_prefix(module_name: str, allowed_prefixes: tuple[str, ...]) -> bool:
+    if not module_name:
+        return False
+    root = module_name.split(".", 1)[0]
+    if root in _STDLIB_MODULES:
+        return True
+    return any(
+        module_name == prefix or module_name.startswith(f"{prefix}.") for prefix in allowed_prefixes
+    )
+
+
+def _resolve_import_targets(
+    node: ast.Import | ast.ImportFrom, package_parts: list[str]
+) -> list[str]:
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    if node.level == 0:
+        if node.module:
+            return [node.module]
+        return [alias.name for alias in node.names]
+
+    trim = node.level - 1
+    if trim > len(package_parts):
+        return ["<relative-escape>"]
+    base_parts = package_parts[: len(package_parts) - trim]
+    if node.module:
+        return [".".join([*base_parts, node.module])]
+    return [".".join([*base_parts, alias.name]) for alias in node.names]
+
+
+def _module_package_parts(file_path: Path, import_root: Path) -> list[str]:
+    return list(file_path.relative_to(import_root).parts[:-1])
+
+
+def _check_file_imports(
+    file_path: Path,
+    repo_root: Path,
+    import_root: Path,
+    allowed_prefixes: tuple[str, ...],
+    *,
+    forbid_prefixes: tuple[str, ...] = (),
+) -> list[str]:
+    rel_display = file_path.relative_to(repo_root).as_posix()
+    try:
+        source = file_path.read_text(encoding="utf-8")
+        tree = ast.parse(source, filename=rel_display)
+    except (OSError, SyntaxError) as exc:
+        return [f"{rel_display}: failed to parse file ({exc})"]
+
+    package_parts = _module_package_parts(file_path, import_root)
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.Import, ast.ImportFrom)):
+            continue
+        for target in _resolve_import_targets(node, package_parts):
+            if forbid_prefixes and any(
+                target == prefix or target.startswith(f"{prefix}.") for prefix in forbid_prefixes
+            ):
+                violations.append(f"{rel_display}:{node.lineno}: forbidden import '{target}'")
+                continue
+            if allowed_prefixes and not _is_stdlib_or_prefix(target, allowed_prefixes):
+                violations.append(
+                    f"{rel_display}:{node.lineno}: disallowed non-stdlib import '{target}'"
+                )
+    return violations
+
+
+def validate_platform_stdlib_boundary(repo_root: Path = REPO_ROOT) -> list[str]:
+    """Check stdlib-only and directional import boundaries across platform, app, and launcher.
+
+    Enforces:
+      - ``src/alchemix/__init__.py`` and ``src/alchemix/platform/**/*.py`` import only
+        Python stdlib modules or ``alchemix.platform.*``.
+      - ``launcher/**/*.py`` imports only Python stdlib modules, ``launcher.*``, or
+        ``alchemix.platform.*``.
+      - No module under ``src/alchemix/`` imports ``launcher`` or ``launcher.*``.
+    """
+    root = Path(repo_root).resolve()
+    src_root = root / "src"
+    violations: list[str] = []
+
+    alchemix_init = src_root / "alchemix" / "__init__.py"
+    if alchemix_init.is_file():
+        violations.extend(
+            _check_file_imports(
+                alchemix_init,
+                root,
+                src_root,
+                ("alchemix.platform",),
+            )
+        )
+
+    platform_dir = src_root / "alchemix" / "platform"
+    if platform_dir.is_dir():
+        for py_file in sorted(platform_dir.rglob("*.py")):
+            violations.extend(
+                _check_file_imports(
+                    py_file,
+                    root,
+                    src_root,
+                    ("alchemix.platform",),
+                )
+            )
+
+    launcher_dir = root / "launcher"
+    if launcher_dir.is_dir():
+        for py_file in sorted(launcher_dir.rglob("*.py")):
+            violations.extend(
+                _check_file_imports(
+                    py_file,
+                    root,
+                    root,
+                    ("launcher", "alchemix.platform"),
+                )
+            )
+
+    alchemix_dir = src_root / "alchemix"
+    if alchemix_dir.is_dir():
+        for py_file in sorted(alchemix_dir.rglob("*.py")):
+            violations.extend(
+                _check_file_imports(
+                    py_file,
+                    root,
+                    src_root,
+                    (),
+                    forbid_prefixes=("launcher",),
+                )
+            )
+
+    return violations
+
+
+def _assert_stdlib_boundary(repo_root: Path) -> None:
+    violations = validate_platform_stdlib_boundary(repo_root)
+    if violations:
+        details = "\n".join(f"  - {item}" for item in violations)
+        raise RuntimeError(f"Stdlib import boundary validation failed:\n{details}")
+
+
 def build_release_archive(
     *,
     repo_root: Path = REPO_ROOT,
@@ -155,6 +296,7 @@ def build_release_archive(
     max_bytes: int = MAX_ARTIFACT_BYTES,
 ) -> tuple[Path, Path]:
     """Package release files into a zip archive, enforce < max_bytes, write SHA256SUMS."""
+    _assert_stdlib_boundary(repo_root)
     out_dir = Path(output_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     name = archive_name or f"{detect_platform_tag()}.zip"
@@ -326,6 +468,7 @@ def build_native_artifact(
 ) -> tuple[Path, Path]:
     """Build single-file native executable/installer (.exe/.AppImage/.dmg) with bundled uv."""
     root = Path(repo_root).resolve()
+    _assert_stdlib_boundary(root)
     out_dir = Path(output_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     uv_path = resolve_uv_binary(uv_binary)
@@ -438,6 +581,11 @@ def build_native_artifact(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Alchemix local/CI Thin Bootstrapper builder")
     parser.add_argument(
+        "--check-stdlib-boundary",
+        action="store_true",
+        help="Validate stdlib-only and directional import boundaries without building.",
+    )
+    parser.add_argument(
         "--bake",
         action="store_true",
         help="Run scripts/bake_ui_assets.py before validating manifest hash.",
@@ -471,6 +619,16 @@ def main() -> int:
         help="Path to the uv/uv.exe binary to bundle when building with --format native.",
     )
     args = parser.parse_args()
+
+    if args.check_stdlib_boundary:
+        violations = validate_platform_stdlib_boundary(REPO_ROOT)
+        if violations:
+            print("Stdlib import boundary validation failed:", file=sys.stderr)
+            for item in violations:
+                print(f"  - {item}", file=sys.stderr)
+            return 1
+        print("OK: Stdlib import boundary check passed.")
+        return 0
 
     bake_script = REPO_ROOT / "scripts" / "bake_ui_assets.py"
     if args.bake:

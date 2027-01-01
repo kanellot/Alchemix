@@ -15,6 +15,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from alchemix.platform.hardware import (
+    HARDWARE_PROFILE_ENV_VAR,
+    HardwareProfile,
+    detect_hardware,
+)
+
 logger = logging.getLogger(__name__)
 
 OVERRIDE_ENV_VAR = "ALCHEMIX_BACKEND_OVERRIDE"
@@ -41,7 +47,7 @@ class EffectiveBackend:
 
 
 _cache_lock = threading.Lock()
-_cached_hardware_profile: Any = None
+_cached_hardware_profile: HardwareProfile | None = None
 _cached_probes: dict[str, bool] | None = None
 
 
@@ -98,14 +104,25 @@ def probe_active_env_backends(*, force_refresh: bool = False) -> dict[str, bool]
         return dict(probes)
 
 
-def get_cached_hardware_profile() -> Any:
-    """Run detect_hardware() at most once per process and cache the result."""
+def get_cached_hardware_profile() -> HardwareProfile:
+    """Return the cached HardwareProfile, preferring the env payload when present."""
     global _cached_hardware_profile
     with _cache_lock:
         if _cached_hardware_profile is not None:
             return _cached_hardware_profile
-        from launcher.detect_hardware import detect_hardware
-
+        raw_profile = os.environ.get(HARDWARE_PROFILE_ENV_VAR)
+        if raw_profile:
+            try:
+                profile = HardwareProfile.from_json(raw_profile)
+            except ValueError as exc:
+                logger.warning(
+                    "Ignoring invalid %s payload (%s); falling back to local hardware probe",
+                    HARDWARE_PROFILE_ENV_VAR,
+                    exc,
+                )
+            else:
+                _cached_hardware_profile = profile
+                return profile
         profile = detect_hardware()
         _cached_hardware_profile = profile
         return profile

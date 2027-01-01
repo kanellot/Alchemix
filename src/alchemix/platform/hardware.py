@@ -1,21 +1,29 @@
-"""Zero-dependency hardware detection and mode eligibility rules (SPEC-TECH §§2.2, 3.4)."""
+"""Zero-dependency hardware detection, mode eligibility rules, and JSON serialization.
+
+This module is part of ``alchemix.platform`` and must import only Python
+standard-library modules.
+"""
 
 from __future__ import annotations
 
 import ctypes
 import json
 import logging
+import math
 import os
 import platform
 import re
 import subprocess
-import sys
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, TypedDict
+from typing import Any, Literal
 
-logger = logging.getLogger("alchemix.launcher.detect_hardware")
+from alchemix.platform.logging_base import windows_subprocess_kwargs
+
+logger = logging.getLogger("alchemix.platform.hardware")
+
+HARDWARE_PROFILE_ENV_VAR = "ALCHEMIX_HARDWARE_PROFILE"
 
 ModeId = Literal["light", "normal", "studio"]
 BackendId = Literal["cuda", "rocm", "xpu", "macos", "cpu"]
@@ -51,6 +59,106 @@ _AMD_RDNA34_RE = re.compile(
 )
 
 
+def _require_str(data: Mapping[str, Any], field: str) -> str:
+    value = data.get(field)
+    if not isinstance(value, str):
+        raise ValueError(f"Expected string for field {field!r}.")
+    return value
+
+
+def _require_optional_str(data: Mapping[str, Any], field: str) -> str | None:
+    value = data.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"Expected string or null for field {field!r}.")
+    return value
+
+
+def _require_bool(data: Mapping[str, Any], field: str) -> bool:
+    value = data.get(field)
+    if not isinstance(value, bool):
+        raise ValueError(f"Expected boolean for field {field!r}.")
+    return value
+
+
+def _require_int(data: Mapping[str, Any], field: str, *, minimum: int | None = None) -> int:
+    value = data.get(field)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"Expected integer for field {field!r}.")
+    if minimum is not None and value < minimum:
+        raise ValueError(f"Field {field!r} must be >= {minimum}, got {value}.")
+    return value
+
+
+def _require_float(data: Mapping[str, Any], field: str, *, minimum: float | None = None) -> float:
+    value = data.get(field)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"Expected number for field {field!r}.")
+    numeric = float(value)
+    if not math.isfinite(numeric):
+        raise ValueError(f"Field {field!r} must be finite.")
+    if minimum is not None and numeric < minimum:
+        raise ValueError(f"Field {field!r} must be >= {minimum}, got {numeric}.")
+    return numeric
+
+
+def _parse_os_name(value: object) -> OsName:
+    if value == "windows":
+        return "windows"
+    if value == "linux":
+        return "linux"
+    if value == "macos":
+        return "macos"
+    raise ValueError(f"Invalid os_name: {value!r}.")
+
+
+def _parse_arch_name(value: object) -> ArchName:
+    if value == "x86_64":
+        return "x86_64"
+    if value == "arm64":
+        return "arm64"
+    raise ValueError(f"Invalid arch: {value!r}.")
+
+
+def _parse_backend_id(value: object) -> BackendId:
+    if value == "cuda":
+        return "cuda"
+    if value == "rocm":
+        return "rocm"
+    if value == "xpu":
+        return "xpu"
+    if value == "macos":
+        return "macos"
+    if value == "cpu":
+        return "cpu"
+    raise ValueError(f"Invalid backend id: {value!r}.")
+
+
+def _parse_mode_id(value: object) -> ModeId:
+    if value == "light":
+        return "light"
+    if value == "normal":
+        return "normal"
+    if value == "studio":
+        return "studio"
+    raise ValueError(f"Invalid mode id: {value!r}.")
+
+
+def _parse_gpu_vendor(value: object) -> GpuVendor:
+    if value == "nvidia":
+        return "nvidia"
+    if value == "amd":
+        return "amd"
+    if value == "intel":
+        return "intel"
+    if value == "apple":
+        return "apple"
+    if value == "unknown":
+        return "unknown"
+    raise ValueError(f"Invalid gpu vendor: {value!r}.")
+
+
 @dataclass(frozen=True)
 class GPUAdapter:
     """Detected graphics adapter metadata."""
@@ -64,6 +172,7 @@ class GPUAdapter:
     compute_cap: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize this adapter to a JSON-compatible dictionary."""
         return {
             "name": self.name,
             "vendor": self.vendor,
@@ -73,6 +182,21 @@ class GPUAdapter:
             "score": self.score,
             "compute_cap": self.compute_cap,
         }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> GPUAdapter:
+        """Deserialize and validate a GPUAdapter from a dictionary."""
+        if not isinstance(data, Mapping):
+            raise ValueError("GPUAdapter data must be a mapping.")
+        return cls(
+            name=_require_str(data, "name"),
+            vendor=_parse_gpu_vendor(data.get("vendor")),
+            vram_gb=_require_float(data, "vram_gb", minimum=0.0),
+            driver_version=_require_optional_str(data, "driver_version"),
+            is_discrete=_require_bool(data, "is_discrete"),
+            score=_require_int(data, "score"),
+            compute_cap=_require_optional_str(data, "compute_cap"),
+        )
 
 
 @dataclass(frozen=True)
@@ -93,6 +217,7 @@ class HardwareProfile:
     mode_restrictions: dict[ModeId, str]
 
     def to_dict(self) -> dict[str, Any]:
+        """Serialize this hardware profile to a JSON-compatible dictionary."""
         return {
             "os_name": self.os_name,
             "arch": self.arch,
@@ -107,6 +232,78 @@ class HardwareProfile:
             "warnings": [dict(w) for w in self.warnings],
             "mode_restrictions": dict(self.mode_restrictions),
         }
+
+    def to_json(self) -> str:
+        """Serialize this hardware profile as a compact JSON string."""
+        return json.dumps(self.to_dict(), ensure_ascii=False, separators=(",", ":"))
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> HardwareProfile:
+        """Deserialize and validate a HardwareProfile from a dictionary."""
+        if not isinstance(data, Mapping):
+            raise ValueError("HardwareProfile data must be a mapping.")
+
+        raw_gpus = data.get("gpus")
+        if not isinstance(raw_gpus, (list, tuple)):
+            raise ValueError("Expected list for field 'gpus'.")
+        gpus = tuple(GPUAdapter.from_dict(item) for item in raw_gpus)
+
+        raw_selected = data.get("selected_gpu")
+        selected_gpu = None if raw_selected is None else GPUAdapter.from_dict(raw_selected)
+
+        raw_allowed = data.get("allowed_modes")
+        if not isinstance(raw_allowed, (list, tuple)):
+            raise ValueError("Expected list for field 'allowed_modes'.")
+        allowed_modes = tuple(_parse_mode_id(item) for item in raw_allowed)
+
+        raw_warnings = data.get("warnings")
+        if not isinstance(raw_warnings, (list, tuple)):
+            raise ValueError("Expected list for field 'warnings'.")
+        warnings: list[dict[str, str]] = []
+        for entry in raw_warnings:
+            if not isinstance(entry, Mapping):
+                raise ValueError("Each warning entry must be a mapping.")
+            parsed_warning: dict[str, str] = {}
+            for key, value in entry.items():
+                if not isinstance(key, str) or not isinstance(value, str):
+                    raise ValueError("Warning keys and values must be strings.")
+                parsed_warning[key] = value
+            warnings.append(parsed_warning)
+
+        raw_restrictions = data.get("mode_restrictions")
+        if not isinstance(raw_restrictions, Mapping):
+            raise ValueError("Expected mapping for field 'mode_restrictions'.")
+        mode_restrictions: dict[ModeId, str] = {}
+        for key, value in raw_restrictions.items():
+            if not isinstance(value, str):
+                raise ValueError("Mode restriction values must be strings.")
+            mode_restrictions[_parse_mode_id(key)] = value
+
+        return cls(
+            os_name=_parse_os_name(data.get("os_name")),
+            arch=_parse_arch_name(data.get("arch")),
+            os_version=_require_str(data, "os_version"),
+            cpu_cores_physical=_require_int(data, "cpu_cores_physical", minimum=1),
+            ram_total_gb=_require_float(data, "ram_total_gb", minimum=0.0),
+            gpus=gpus,
+            selected_gpu=selected_gpu,
+            recommended_backend=_parse_backend_id(data.get("recommended_backend")),
+            allowed_modes=allowed_modes,
+            recommended_mode=_parse_mode_id(data.get("recommended_mode")),
+            warnings=tuple(warnings),
+            mode_restrictions=mode_restrictions,
+        )
+
+    @classmethod
+    def from_json(cls, raw: str) -> HardwareProfile:
+        """Deserialize and validate a HardwareProfile from a JSON string."""
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Invalid HardwareProfile JSON: {exc}") from exc
+        if not isinstance(parsed, dict):
+            raise ValueError("HardwareProfile JSON must decode to an object.")
+        return cls.from_dict(parsed)
 
 
 def is_ignored_adapter(name: str) -> bool:
@@ -367,7 +564,7 @@ def evaluate_hardware_profile(
     gpus: Sequence[GPUAdapter],
     linux_kfd_accessible: bool | None = None,
 ) -> HardwareProfile:
-    """Pure, deterministic hardware evaluator implementing SPEC-TECH §§2.2 and 3.4."""
+    """Compute a deterministic HardwareProfile from normalized system metrics."""
     ordered_gpus, selected_gpu = _select_best_gpu(gpus)
     warnings: list[dict[str, str]] = []
     cores = max(1, int(cpu_cores_physical))
@@ -502,26 +699,17 @@ def evaluate_hardware_profile(
     return profile
 
 
-class _WindowsSubprocessKwargs(TypedDict, total=False):
-    creationflags: int
-
-
-def _windows_subprocess_kwargs() -> _WindowsSubprocessKwargs:
-    """Hide console windows for child processes on Windows."""
-    if sys.platform == "win32":
-        return {"creationflags": int(getattr(subprocess, "CREATE_NO_WINDOW", 0))}
-    return {}
-
-
 def _run_cmd(args: Sequence[str], timeout: float = 5.0) -> str | None:
     try:
         completed = subprocess.run(
             list(args),
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             check=False,
-            **_windows_subprocess_kwargs(),
+            **windows_subprocess_kwargs(),
         )
     except subprocess.TimeoutExpired:
         logger.warning("Hardware probe command timed out after %.1fs: %s", timeout, list(args))
@@ -579,7 +767,7 @@ def _detect_ram_total_gb(os_name: OsName) -> float:
             windll = getattr(ctypes, "windll", None)
             if windll is not None and windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(stat)):
                 return float(stat.ullTotalPhys) / (1024**3)
-        except Exception as exc:
+        except (AttributeError, OSError, ctypes.ArgumentError, ValueError, TypeError) as exc:
             logger.warning("Failed to detect Windows RAM total via GlobalMemoryStatusEx: %s", exc)
     elif os_name == "macos":
         out = _run_cmd(["sysctl", "-n", "hw.memsize"])
@@ -765,6 +953,7 @@ def detect_hardware() -> HardwareProfile:
 
 
 __all__ = [
+    "HARDWARE_PROFILE_ENV_VAR",
     "LINUX_KFD_FIX_CMD",
     "MIN_CUDA_COMPUTE_CAP",
     "MIN_NVIDIA_DRIVER_MAJOR",
@@ -775,7 +964,9 @@ __all__ = [
     "ArchName",
     "BackendId",
     "GPUAdapter",
+    "GpuVendor",
     "HardwareProfile",
+    "ModeId",
     "OsName",
     "detect_hardware",
     "evaluate_hardware_profile",

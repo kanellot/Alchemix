@@ -1,9 +1,9 @@
 ---
 doc_id: DOC-DEV-INDEX
-version: "0.1.2"
+version: "0.1.3"
 status: "draft"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-27"
+last_updated: "2027-01-01"
 ---
 
 # Documentación Técnica para Desarrolladores — Alchemix (v0.1)
@@ -12,6 +12,7 @@ Guía de contribución, arquitectura, entorno local en caliente, pipeline de gr�
 
 ## Documentos de referencia
 
+* [Proceso 0: Launcher, Thin Bootstrapper y `alchemix.platform`](./proceso0_launcher_y_bootstrap.md) (`DOC-DEV-PROC0`, `draft`) — Arquitectura del arranque ligero `< 80 MB`, regla estricta 100 % stdlib de `src/alchemix/platform/` y su triple protección determinista, *fast-path* por hash de `uv.lock`, recuperación reactiva (máx. 1 reintento) y archivo único de log por sesión (`Proceso 0 → Proceso 1 → Proceso 2`).
 * [Referencia Oficial de Diseño UI (v0.1.6)](./ui_design_reference.md) (`DOC-DEV-UI`, `approved`) — Catálogo visual BG2 con los mockups oficiales de las 10 vistas y diálogos de **Alchemix**, reglas normativas de UI y arquitectura del pipeline `vector_svg_and_webgl` (`ui_graphics/` → `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`).
 * [Especificación Funcional](../../spec/especificacion_funcional.md) (`SPEC-FUNC`, `approved`) — Comportamiento funcional y requisitos UX de v0.1.2.
 * [Especificación Técnica](../../spec/especificacion_tecnica.md) (`SPEC-TECH`, `approved`) — Contratos de módulos, API REST/WebSocket, matriz VRAM y CI/CD.
@@ -49,14 +50,14 @@ Alchemix/
 │                              # TaskProgressModal, ModeManagerView, SettingsModal,
 │                              # ErrorModal, DownloadProgressModal, WindowResizeHandles
 ├── launcher/
-│   ├── detect_hardware.py     # Sondeo OS/GPU/VRAM/RAM/drivers 100 % stdlib (sin PyTorch)
-│   ├── bootstrap.py           # Provisión Python + .venv aislado con uv sync --extra <backend>
-│   └── entrypoint.py          # Lanzador congelado del Thin Bootstrapper (sincroniza payload + uv)
+│   ├── bootstrap.py           # Fast-path por hash de uv.lock, provisión .venv con uv y smoke test post-sync
+│   ├── entrypoint.py          # Lanzador congelado Thin Bootstrapper (log único, recuperación reactiva)
+│   └── progress_window.py     # Ventana nativa Win32 de estado (ctypes, diferida 0.35 s, no-op POSIX)
 ├── manifests/
 │   └── models_manifest.json   # Catálogo de modelos v0.1 (MIT, gated: false, requisitos, SHA-256)
 ├── scripts/
 │   ├── bake_ui_assets.py      # Exportación SVG (100 % stdlib, sin Playwright/Chromium/Pillow) + validador --check
-│   ├── build_local.py         # Empaquetado multiplataforma local/CI (< 80 MB) + --install-local
+│   ├── build_local.py         # Empaquetado multiplataforma (< 80 MB), --check-stdlib-boundary y --install-local
 │   ├── dev_engines.py         # Helper manual multi-venv en Windows (stdlib, excluido de CI/release)
 │   ├── packaging/             # Plantillas PyInstaller, NSIS (.exe) y Linux AppRun/.desktop (.AppImage)
 │   └── uninstall.py           # Desinstalación limpia completa 100 % stdlib (incluido en release)
@@ -65,6 +66,10 @@ Alchemix/
 │   ├── app_icon.py            # Icono nativo (Win HICON/AppUserModelID, macOS Dock, pywebview)
 │   ├── window_bounds.py       # Límites frameless, arrastre/resize Win32 y reconciliación sleep/wake
 │   ├── assets/                # Icono oficial del caldero dorado (alchemix.{ico,icns,png})
+│   ├── platform/              # Primitivas 100 % stdlib compartidas con launcher/ (protegido por AST)
+│   │   ├── __init__.py        # Docstring normativo stdlib y re-exportación pública
+│   │   ├── hardware.py        # Sondeo OS/GPU/VRAM/RAM/drivers, elegibilidad y serialización JSON
+│   │   └── logging_base.py    # Rutas SO, redacción, rotación, handlers y flags de subproceso Windows
 │   ├── core/                  # config.py, cpu_tuning.py, logging_utils.py, runtime_backend.py,
 │   │                          # jobs.py (spawn + .tmp_*), errors.py (códigos e i18n_key)
 │   ├── audio_io/              # audio.py (soundfile: validación, picos, WAV PCM_24; NO reproduce)

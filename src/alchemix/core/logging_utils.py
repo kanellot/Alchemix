@@ -1,4 +1,4 @@
-"""Rotating plain-text diagnostic logs with strict secret redaction (SPEC-TECH §4.5)."""
+"""Rotating plain-text diagnostic logs with strict secret redaction."""
 
 from __future__ import annotations
 
@@ -7,104 +7,37 @@ import importlib
 import json
 import logging
 import platform
-import re
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from alchemix.core.config import get_data_dir
+from alchemix.platform.hardware import HardwareProfile
+from alchemix.platform.logging_base import (
+    LOG_FILE_PREFIX,
+    LOG_FILE_SUFFIX,
+    MAX_LOG_FILES,
+    SESSION_LOG_PATH_ENV_VAR,
+    attach_file_handler,
+    detach_file_handler,
+    next_log_path,
+    prune_old_logs,
+    redact_secrets,
+    sanitize_log_line_text,
+)
 
-MAX_LOG_FILES = 5
-LOG_FILE_PREFIX = "alchemix_"
-LOG_FILE_SUFFIX = ".log"
 MAX_CLIENT_ERROR_MESSAGE_LEN = 4096
 MAX_CLIENT_ERROR_SOURCE_LEN = 512
 MAX_CLIENT_ERROR_STACK_LEN = 8192
 
 SUBPROCESS_LOGGER_NAMES: tuple[str, ...] = ("alchemix", "audio_separator", "separator")
 
-_TOKEN_QUERY_RE = re.compile(
-    r"""(?i)((?<![a-z0-9])token(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^&\s\r\n"',;)\]}])+)"""
-)
-_SESSION_HEADER_RE = re.compile(
-    r"""(?i)(x-session-token(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^\s\r\n"',;}\]])(?:(?!\\")[^\r\n"',;}\]])*)"""
-)
-_AUTH_HEADER_RE = re.compile(
-    r"""(?i)(authorization(?:\\"|["'])?\s*[:=]\s*(?:\\"|["'])?)(?!\[REDACTED\])((?:(?!\\")[^\s\r\n"',;}\]])(?:(?!\\")[^\r\n"',;}\]])*)"""
-)
-
-_LOG_FORMAT = "%(asctime)s [%(levelname)s] %(name)s: %(message)s"
-
 
 def get_logs_dir(data_dir: Path | None = None) -> Path:
     """Return the managed directory for rotating diagnostic session logs."""
     base = Path(data_dir) if data_dir is not None else get_data_dir()
     return base / "logs"
-
-
-def redact_secrets(text: str) -> str:
-    """Mask session tokens, query tokens, and Authorization headers in log text."""
-    if not text:
-        return text
-    redacted = _TOKEN_QUERY_RE.sub(r"\1[REDACTED]", text)
-    redacted = _SESSION_HEADER_RE.sub(r"\1[REDACTED]", redacted)
-    redacted = _AUTH_HEADER_RE.sub(r"\1[REDACTED]", redacted)
-    return redacted
-
-
-class _SecretRedactingFilter(logging.Filter):
-    """Defense-in-depth logging filter that redacts secrets from log records."""
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        try:
-            rendered = record.getMessage()
-            redacted = redact_secrets(rendered)
-            if redacted != rendered:
-                record.msg = redacted
-                record.args = None
-        except Exception:
-            pass
-        if isinstance(record.exc_text, str):
-            record.exc_text = redact_secrets(record.exc_text)
-        return True
-
-
-class _RedactingFormatter(logging.Formatter):
-    """Formatter guaranteeing secret redaction across messages and tracebacks."""
-
-    def format(self, record: logging.LogRecord) -> str:
-        return redact_secrets(super().format(record))
-
-
-def prune_old_logs(logs_dir: Path, keep: int = MAX_LOG_FILES) -> int:
-    """Delete oldest alchemix_*.log files so at most `keep` files remain."""
-    directory = Path(logs_dir)
-    if not directory.exists():
-        return 0
-    keep_count = max(0, int(keep))
-
-    candidates: list[tuple[float, str, Path]] = []
-    for entry in directory.iterdir():
-        if not entry.is_file():
-            continue
-        if not (entry.name.startswith(LOG_FILE_PREFIX) and entry.name.endswith(LOG_FILE_SUFFIX)):
-            continue
-        try:
-            mtime = entry.stat().st_mtime
-        except OSError:
-            continue
-        candidates.append((mtime, entry.name, entry))
-
-    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    removed = 0
-    for _, _, old_path in candidates[keep_count:]:
-        try:
-            old_path.unlink(missing_ok=True)
-            removed += 1
-        except OSError:
-            continue
-    return removed
 
 
 def collect_runtime_diagnostics() -> dict[str, Any]:
@@ -155,7 +88,7 @@ def build_session_header(
     active_backend: str | None = None,
     active_mode: str | None = None,
     installed_modes: list[str] | None = None,
-    hardware_profile: Any = None,
+    hardware_profile: HardwareProfile | None = None,
     configured_backend: str | None = None,
     backend_source: str | None = None,
     backend_override: bool | None = None,
@@ -196,16 +129,19 @@ def _utc_timestamp() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
-def _sanitize_log_line_text(text: str) -> str:
-    """Escape CR/LF control characters so structured log events remain single-line."""
-    return text.replace("\r\n", "\\n").replace("\r", "\\n").replace("\n", "\\n")
-
-
 class DiagnosticLogManager:
     """Manages rotating UTF-8 session logs with zero I/O when disabled."""
 
-    def __init__(self, logs_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        logs_dir: Path | None = None,
+        *,
+        existing_log_path: Path | None = None,
+    ) -> None:
         self.logs_dir = Path(logs_dir) if logs_dir is not None else get_logs_dir()
+        self._existing_log_path: Path | None = (
+            Path(existing_log_path) if existing_log_path is not None else None
+        )
         self._enabled = False
         self._log_path: Path | None = None
         self._handler: logging.FileHandler | None = None
@@ -219,28 +155,13 @@ class DiagnosticLogManager:
     def log_path(self) -> Path | None:
         return self._log_path
 
-    def _next_log_path(self) -> Path:
-        stem = datetime.now().strftime(f"{LOG_FILE_PREFIX}%Y-%m-%d_%H-%M-%S_%f")
-        candidate = self.logs_dir / f"{stem}{LOG_FILE_SUFFIX}"
-        counter = 1
-        while candidate.exists():
-            candidate = self.logs_dir / f"{stem}_{counter:03d}{LOG_FILE_SUFFIX}"
-            counter += 1
-        return candidate
-
     def _close_unlocked(self) -> None:
         handler = self._handler
         self._handler = None
         self._log_path = None
         if handler is None:
             return
-        logger = logging.getLogger("alchemix")
-        with contextlib.suppress(Exception):
-            logger.removeHandler(handler)
-        with contextlib.suppress(Exception):
-            handler.flush()
-        with contextlib.suppress(Exception):
-            handler.close()
+        detach_file_handler(handler)
 
     def _write_raw_line_unlocked(self, line: str) -> None:
         handler = self._handler
@@ -282,6 +203,7 @@ class DiagnosticLogManager:
         with self._lock:
             if not enabled:
                 self._enabled = False
+                self._existing_log_path = None
                 self._close_unlocked()
                 return None
 
@@ -308,19 +230,15 @@ class DiagnosticLogManager:
                     logger.addHandler(self._handler)
                 return self._log_path
 
-            self.logs_dir.mkdir(parents=True, exist_ok=True)
-            prune_old_logs(self.logs_dir, keep=max(0, MAX_LOG_FILES - 1))
-            log_path = self._next_log_path()
+            if self._existing_log_path is not None:
+                log_path = self._existing_log_path
+                self._existing_log_path = None
+            else:
+                self.logs_dir.mkdir(parents=True, exist_ok=True)
+                prune_old_logs(self.logs_dir, keep=max(0, MAX_LOG_FILES - 1))
+                log_path = next_log_path(self.logs_dir)
 
-            handler = logging.FileHandler(log_path, encoding="utf-8")
-            handler.setLevel(logging.INFO)
-            handler.setFormatter(_RedactingFormatter(_LOG_FORMAT))
-            handler.addFilter(_SecretRedactingFilter())
-
-            logger = logging.getLogger("alchemix")
-            if logger.level == logging.NOTSET or logger.level > logging.INFO:
-                logger.setLevel(logging.INFO)
-            logger.addHandler(handler)
+            handler = attach_file_handler(log_path, mode="a")
 
             self._handler = handler
             self._log_path = log_path
@@ -346,14 +264,14 @@ class DiagnosticLogManager:
         with self._lock:
             if not self._enabled or self._handler is None:
                 return
-            safe_category = _sanitize_log_line_text(str(category))
-            safe_message = _sanitize_log_line_text(str(message))
+            safe_category = sanitize_log_line_text(str(category))
+            safe_message = sanitize_log_line_text(str(message))
             suffix = ""
             if fields:
                 try:
                     suffix = " " + json.dumps(fields, ensure_ascii=False, default=str)
                 except Exception:
-                    suffix = f" {_sanitize_log_line_text(repr(fields))}"
+                    suffix = f" {sanitize_log_line_text(repr(fields))}"
             line = f"{_utc_timestamp()} [EVENT:{safe_category}] {safe_message}{suffix}"
             self._write_raw_line_unlocked(line)
 
@@ -391,8 +309,8 @@ class DiagnosticLogManager:
         """Log a bounded, redacted frontend error when diagnostic logging is enabled."""
         if not self._enabled:
             return
-        safe_message = _sanitize_log_line_text((message or "")[:MAX_CLIENT_ERROR_MESSAGE_LEN])
-        safe_source = _sanitize_log_line_text((source or "")[:MAX_CLIENT_ERROR_SOURCE_LEN])
+        safe_message = sanitize_log_line_text((message or "")[:MAX_CLIENT_ERROR_MESSAGE_LEN])
+        safe_source = sanitize_log_line_text((source or "")[:MAX_CLIENT_ERROR_SOURCE_LEN])
         safe_stack = (stack or "")[:MAX_CLIENT_ERROR_STACK_LEN]
         fields: dict[str, Any] = {}
         if safe_source:
@@ -412,33 +330,14 @@ def attach_subprocess_file_handler(log_path: str | None) -> logging.FileHandler 
     """Attach a redacting FileHandler inside a spawned worker subprocess."""
     if not log_path:
         return None
-    target = Path(log_path)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    handler = logging.FileHandler(target, mode="a", encoding="utf-8")
-    handler.setLevel(logging.INFO)
-    handler.setFormatter(_RedactingFormatter(_LOG_FORMAT))
-    handler.addFilter(_SecretRedactingFilter())
-
-    for logger_name in SUBPROCESS_LOGGER_NAMES:
-        logger = logging.getLogger(logger_name)
-        if logger.level == logging.NOTSET or logger.level > logging.INFO:
-            logger.setLevel(logging.INFO)
-        logger.addHandler(handler)
-    return handler
+    return attach_file_handler(Path(log_path), mode="a", logger_names=SUBPROCESS_LOGGER_NAMES)
 
 
 def detach_subprocess_file_handler(handler: logging.FileHandler | None) -> None:
     """Detach and close a subprocess FileHandler cleanly."""
     if handler is None:
         return
-    for logger_name in SUBPROCESS_LOGGER_NAMES:
-        logger = logging.getLogger(logger_name)
-        with contextlib.suppress(Exception):
-            logger.removeHandler(handler)
-    with contextlib.suppress(Exception):
-        handler.flush()
-    with contextlib.suppress(Exception):
-        handler.close()
+    detach_file_handler(handler, logger_names=SUBPROCESS_LOGGER_NAMES)
 
 
 __all__ = [
@@ -448,6 +347,7 @@ __all__ = [
     "MAX_CLIENT_ERROR_SOURCE_LEN",
     "MAX_CLIENT_ERROR_STACK_LEN",
     "MAX_LOG_FILES",
+    "SESSION_LOG_PATH_ENV_VAR",
     "SUBPROCESS_LOGGER_NAMES",
     "DiagnosticLogManager",
     "attach_subprocess_file_handler",

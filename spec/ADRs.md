@@ -1,13 +1,13 @@
 ---
 doc_id: SPEC-ADR
-version: "0.1.3"
+version: "0.1.4"
 spec_series: "0.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-29"
+last_updated: "2027-01-01"
 ---
 
-# Registros de Decisión Arquitectónica (ADRs) — Alchemix (v0.1.3)
+# Registros de Decisión Arquitectónica (ADRs) — Alchemix (v0.1.4)
 
 > **Propósito del documento:** Registrar de forma estructurada y auditable el *porqué* de las 11 decisiones arquitectónicas fundamentales de **Alchemix v0.1**, contrastando las alternativas evaluadas y sus consecuencias técnicas, legales y operativas como evidencia de ingeniería de software.
 >
@@ -123,12 +123,19 @@ Adoptar el patrón **Thin Bootstrapper + `uv` + `python-build-standalone`**:
    * **Windows (`x64`):** `Alchemix-x64-windows.exe` — instalador **NSIS** (licencia zlib/libpng, aprobada por OSI; instala en `$LOCALAPPDATA\Alchemix\app`, registra `Publisher`, `InstallLocation` y `EstimatedSize`, y preserva `models/`, `config.json`, `.venv/` y `uv/` en **actualizaciones**). En Windows la desinstalación oficial se realiza desde el sistema operativo (**Configuración → Aplicaciones** / **Panel de Control** → `Uninstall.exe`), donde `Section "Uninstall"` elimina por completo `%LOCALAPPDATA%\Alchemix` (`.venv/`, `models/`, `logs/`, `uv/`, `app/`), `%APPDATA%\Alchemix` (`config.json`), accesos directos y entradas del registro, **protegiendo siempre `output_dir`** (incluyendo borrado selectivo si está anidado).
    * **Linux (`x86_64`):** `Alchemix-x86_64-linux.AppImage` (`PyInstaller --onedir` + `appimagetool`, licencia MIT).
    * **macOS (`arm64`):** `Alchemix-arm64-macos.dmg` (`PyInstaller --onedir --windowed` `Alchemix.app` + `hdiutil`, `CFBundleIconFile=alchemix.icns`).
-2. **Detección de hardware sin dependencias pesadas:** En el primer arranque, `launcher/detect_hardware.py` sondea SO, GPU(s), VRAM dedicada, versión de driver y RAM total usando únicamente la librería estándar de Python y llamadas nativas del SO (`nvml.dll`/`nvidia-smi`, DXGI/CIM en Windows; `/dev/nvidia0`, `/dev/kfd`, `lspci` en Linux; `platform.machine()`, `sysctl`, `sw_vers` en macOS).
+2. **Módulo compartido `src/alchemix/platform/` (barrera 100 % stdlib con triple protección):** La detección de hardware (`hardware.py`, con serialización JSON de `HardwareProfile`) y la base de logging (`logging_base.py`: redacción de secretos, rotación `MAX_LOG_FILES = 5` y handlers de archivo) residen en `src/alchemix/platform/` usando únicamente la librería estándar de Python y llamadas nativas del SO (`nvml.dll`/`nvidia-smi`, DXGI/CIM en Windows; `/dev/nvidia0`, `/dev/kfd`, `lspci` en Linux; `platform.machine()`, `sysctl`, `sw_vers` en macOS).
+   * La dirección de dependencia es estrictamente **`launcher → alchemix.platform`**: `src/alchemix/` nunca importa de `launcher/`, permitiendo ejecutar la aplicación de forma autocontenida en desarrollo o como *wheel*.
+   * Para garantizar que nunca se introduzcan imports pesados ni se rompa el límite de **`< 80 MiB`**, la barrera 100 % stdlib de `src/alchemix/platform/` y `src/alchemix/__init__.py` se valida de forma triple: (a) test guardián AST en `tests/`, (b) `scripts/build_local.py --check-stdlib-boundary`, y (c) paso explícito previo al empaquetado en `.github/workflows/release.yml`.
    * En portátiles con doble GPU (Optimus / Switchable Graphics), se enumeran **todos** los adaptadores y se puntúa para seleccionar la GPU discreta de mayor capacidad (`NVIDIA > AMD dedicada > Intel Arc > iGPU`).
 3. **Instalación aislada del extra exacto:** El binario empaquetado de `uv` provisiona un intérprete Python embebido (`python-build-standalone`, Python `>=3.11,<3.13`) y crea un `.venv` aislado dentro del directorio de datos de usuario (`platformdirs`) configurando **`UV_PROJECT_ENVIRONMENT=<data_dir>/.venv`**, **`UV_PYTHON_INSTALL_DIR=<data_dir>/uv/python`** y **`UV_CACHE_DIR=<data_dir>/uv/cache`**, ejecutando **`uv sync --frozen --no-default-groups --extra <backend>`** con exactamente uno de los **5 extras mutuamente excluyentes** (`cuda`, `rocm`, `xpu`, `macos`, `cpu`) declarados mediante `[tool.uv] conflicts` e índices explícitos (`explicit = true`). Nunca se instalan los grupos `dev` ni `packaging` en máquinas de usuario ni se contamina un `uv` global del usuario.
-4. **Verificación y degradación segura:** Tras instalar el backend, se ejecuta un *smoke test* mínimo de tensor en el acelerador elegido; si falla por driver o permisos, se muestra un aviso claro y se degrada de forma segura a **`cpu` (limitado estrictamente a modo `light`)**.
-5. **Complemento para desarrolladores:** Publicación opcional como wheel Python estándar (`alchemix`) instalable con `uv`/`pip` en entornos de desarrollo.
-6. **Licenciamiento de empaquetado:** `PyInstaller` (GPLv2 con excepción de *bootloader* para binarios distribuidos), `NSIS` (zlib/libpng), `AppImageKit` (MIT) y `uv` (MIT / Apache-2.0).
+4. **Arranque optimista (*fast-path*) y recuperación reactiva (máx. 1 reintento):**
+   * En cada arranque, el launcher comprueba si existe `.venv` y si el hash SHA-256 del `uv.lock` empaquetado coincide con `.venv/.alchemix_lock_hash`.
+   * Si coincide (`needs_sync == False`), omite `detect_hardware()` y omite el *smoke test* previo, lanzando directamente `python -m alchemix.app`.
+   * Si no coincide (`needs_sync == True`), sondea hardware desde `alchemix.platform.hardware`, sincroniza `.venv` con `uv`, ejecuta el *smoke test* mínimo de tensor post-sync (con degradación segura a **`cpu` solo `light`** si el acelerador falla) y pasa **`ALCHEMIX_HARDWARE_PROFILE`** (JSON) al Proceso 1 para evitar trabajo duplicado.
+   * Si `alchemix.app` falla al arrancar (`returncode != 0` en arranque temprano / entorno dañado), el launcher regenera `.venv` **una única vez** (sondeo + `uv sync` + *smoke test* post-sync) y relanza la aplicación. Si el segundo intento falla, no reintenta más y expone/eleva el error fatal al usuario.
+5. **Archivo único de log por sesión (`Proceso 0 → Proceso 1 → Proceso 2`):** Con `enable_diagnostic_logs != false`, el Proceso 0 crea el único `alchemix_*.log` aplicando la rotación `MAX_LOG_FILES = 5`, cierra su `FileHandler` antes de lanzar el Proceso 1 (evitando bloqueos en Windows) y pasa **`ALCHEMIX_LOG_PATH`** por variable de entorno. El Proceso 1 reutiliza ese mismo archivo en modo `append` (sin crear un segundo log ni podar dos veces) y propaga su ruta al Proceso 2. En reapertura por error o recuperación reactiva, Proceso 0 vuelve a abrirlo en `append`. Con `enable_diagnostic_logs: false`, se crean 0 archivos y se realizan 0 operaciones I/O en todos los procesos.
+6. **Complemento para desarrolladores:** Publicación opcional como wheel Python estándar (`alchemix`) instalable con `uv`/`pip` en entornos de desarrollo.
+7. **Licenciamiento de empaquetado:** `PyInstaller` (GPLv2 con excepción de *bootloader* para binarios distribuidos), `NSIS` (zlib/libpng), `AppImageKit` (MIT) y `uv` (MIT / Apache-2.0).
 
 ### Alternativas Descartadas
 1. **Fat Portable Bundles (PyInstaller / Nuitka con PyTorch y runtimes preempaquetados):**
