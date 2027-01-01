@@ -104,7 +104,8 @@ class TestBuildLocal(unittest.TestCase):
         self.assertIn("LICENSE", rel_paths)
         self.assertIn("THIRD_PARTY_LICENSES.md", rel_paths)
         self.assertIn("manifests/models_manifest.json", rel_paths)
-        self.assertIn("launcher/detect_hardware.py", rel_paths)
+        self.assertIn("src/alchemix/platform/hardware.py", rel_paths)
+        self.assertIn("src/alchemix/platform/logging_base.py", rel_paths)
         self.assertIn("scripts/build_local.py", rel_paths)
 
         # Must strictly exclude dev-only directories and bake script.

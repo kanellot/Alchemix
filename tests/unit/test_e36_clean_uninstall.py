@@ -15,9 +15,10 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from launcher import bootstrap, entrypoint  # noqa: E402
-from launcher.detect_hardware import HardwareProfile  # noqa: E402
 from scripts import uninstall  # noqa: E402
+
+from alchemix.platform.hardware import HardwareProfile  # noqa: E402
+from launcher import bootstrap, entrypoint  # noqa: E402
 
 
 def _make_hw_profile(os_name: str = "windows") -> HardwareProfile:

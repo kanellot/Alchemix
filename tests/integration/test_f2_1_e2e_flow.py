@@ -42,8 +42,6 @@ for entry in (str(ROOT), str(SRC_DIR), str(SCRIPTS_DIR)):
     if entry not in sys.path:
         sys.path.insert(0, entry)
 
-from launcher.detect_hardware import GPUAdapter, evaluate_hardware_profile  # noqa: E402
-
 import build_local  # noqa: E402
 from alchemix.audio_io import (  # noqa: E402
     DEFAULT_PEAK_PAIRS,
@@ -63,6 +61,7 @@ from alchemix.installer.manifest import (  # noqa: E402
     ModelSource,
     load_manifest,
 )
+from alchemix.platform.hardware import GPUAdapter, evaluate_hardware_profile  # noqa: E402
 
 
 def _sha256_bytes(data: bytes) -> str:

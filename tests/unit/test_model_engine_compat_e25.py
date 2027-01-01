@@ -16,8 +16,6 @@ for _entry in (str(ROOT), str(SRC_DIR)):
     if _entry not in sys.path:
         sys.path.insert(0, _entry)
 
-from launcher.detect_hardware import GPUAdapter, evaluate_hardware_profile  # noqa: E402
-
 from alchemix.core.config import ConfigManager  # noqa: E402
 from alchemix.core.runtime_backend import (  # noqa: E402
     OVERRIDE_ENV_VAR,
@@ -26,6 +24,7 @@ from alchemix.core.runtime_backend import (  # noqa: E402
 )
 from alchemix.engines.base import ModelSpec  # noqa: E402
 from alchemix.engines.router import InferenceRouter  # noqa: E402
+from alchemix.platform.hardware import GPUAdapter, evaluate_hardware_profile  # noqa: E402
 
 try:
     from fastapi.testclient import TestClient
@@ -301,7 +300,7 @@ class TestApiModeGatingE25(unittest.TestCase):
             with (
                 mock.patch.dict(os.environ, {OVERRIDE_ENV_VAR: "cpu"}, clear=False),
                 mock.patch(
-                    "launcher.detect_hardware.detect_hardware",
+                    "alchemix.core.runtime_backend.detect_hardware",
                     return_value=fake_profile,
                 ),
                 mock.patch(

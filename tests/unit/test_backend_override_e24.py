@@ -177,7 +177,7 @@ class TestHardwareProfileCache(unittest.TestCase):
         fake_1 = _FakeHardwareProfile("cuda")
         fake_2 = _FakeHardwareProfile("rocm")
         with mock.patch(
-            "launcher.detect_hardware.detect_hardware",
+            "alchemix.core.runtime_backend.detect_hardware",
             side_effect=[fake_1, fake_2],
         ) as mocked_detect:
             first = get_cached_hardware_profile()
@@ -227,7 +227,7 @@ class TestSystemHardwareEndpoint(unittest.TestCase):
             with (
                 mock.patch.dict(os.environ, {OVERRIDE_ENV_VAR: "cpu"}, clear=False),
                 mock.patch(
-                    "launcher.detect_hardware.detect_hardware",
+                    "alchemix.core.runtime_backend.detect_hardware",
                     return_value=fake_profile,
                 ) as mocked_detect,
                 mock.patch(
