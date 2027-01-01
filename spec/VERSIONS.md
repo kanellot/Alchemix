@@ -17,7 +17,8 @@
 | Doc ID | Audiencia | Archivo | Versión | Serie App | Estado | Última actualización |
 | :--- | :--- | :--- | :---: | :---: | :--- | :---: |
 | `DOC-USER-INDEX` | Usuarios | [docs/usuarios/README.md](../docs/usuarios/README.md) | `0.1.4` | `0.1.x` | `draft` | 2026-12-29 |
-| `DOC-DEV-INDEX` | Desarrolladores | [docs/developers/README.md](../docs/developers/README.md) | `0.1.2` | `0.1.x` | `draft` | 2026-12-27 |
+| `DOC-DEV-INDEX` | Desarrolladores | [docs/developers/README.md](../docs/developers/README.md) | `0.1.3` | `0.1.x` | `draft` | 2027-01-01 |
+| `DOC-DEV-PROC0` | Desarrolladores | [docs/developers/proceso0_launcher_y_bootstrap.md](../docs/developers/proceso0_launcher_y_bootstrap.md) | `0.1.0` | `0.1.x` | `draft` | 2027-01-01 |
 | `DOC-DEV-UI` | Desarrolladores | [docs/developers/ui_design_reference.md](../docs/developers/ui_design_reference.md) | `0.1.6` | `0.1.x` | `approved` | 2026-12-27 |
 
 ---
@@ -58,3 +59,4 @@
 * **2026-12-29:** Actualizados `SPEC-FUNC` (`0.1.4`), `SPEC-TECH` (`0.1.9`), `SPEC-ADR` (`0.1.3`) y `DOC-USER-INDEX` (`0.1.4`) (estados preservados, PATCH — `E36.1`): aislamiento de `uv` en `<data_dir>/uv/`, desinstalación completa desde el SO en Windows (`alchemix.nsi`, protegiendo `output_dir` y preservando datos en actualizaciones), limpieza sin rastros en macOS/Linux (`scripts/uninstall.py` + rutas explícitas + `.app`/`.AppImage`), `GET /api/v1/system/platform`, `POST /api/v1/system/open-apps-settings` y guía completa por SO en `docs/usuarios/README.md`.
 * **2027-01-01:** Actualizado `SPEC-ORCH` a **`0.1.5`** (`active`): incorporadas `.agents/rules/engineering_standards.md` y `.agents/rules/testing_standards.md`, nuevo relevo secuencial `Worker → Testing Agent → Audit Agent` (para auditar código y tests en una pasada), *circuit-breaker* de 2 rondas + escalado pedagógico ante fricción arquitectónica (`DEC-029`), soporte Vitest en `Testing Agent` y adopción de Conventional Commits + ramas temáticas sobre rama de integración (`DEC-027`).
 * **2027-01-01:** Actualizados `SPEC-TECH` (`0.1.10`), `SPEC-ARCH` (`0.1.3`) y `SPEC-ADR` (`0.1.4`) (PATCH, `approved` preservado): nuevo submódulo 100 % stdlib `src/alchemix/platform/` (barrera protegida en tests, `build_local.py` y `release.yml`), eliminación de `launcher/detect_hardware.py`, *fast-path* optimista por hash de `uv.lock` con recuperación reactiva de 1 reintento y archivo único de log por sesión (`ALCHEMIX_LOG_PATH`).
+* **2027-01-01:** Creada la guía técnica `DOC-DEV-PROC0` (`0.1.0`, `draft`, `docs/developers/proceso0_launcher_y_bootstrap.md`) y actualizado `DOC-DEV-INDEX` (`0.1.3`, `draft`) documentando el Proceso 0, la barrera 100 % stdlib de `src/alchemix/platform/` y su triple protección determinista.
