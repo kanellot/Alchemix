@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import re
 import subprocess
 import sys
@@ -19,6 +20,8 @@ from typing import TypedDict
 
 logger = logging.getLogger("alchemix.platform.logging_base")
 
+APP_NAME_WIN_MAC = "Alchemix"
+APP_NAME_LINUX = "alchemix"
 MAX_LOG_FILES = 5
 LOG_FILE_PREFIX = "alchemix_"
 LOG_FILE_SUFFIX = ".log"
@@ -180,6 +183,32 @@ def detach_file_handler(
         handler.close()
 
 
+def get_managed_config_dir() -> Path:
+    """Return the OS-standard directory containing ``config.json``."""
+    if sys.platform == "win32":
+        appdata = os.environ.get("APPDATA")
+        base = Path(appdata) if appdata else Path.home() / "AppData" / "Roaming"
+        return base / APP_NAME_WIN_MAC
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP_NAME_WIN_MAC
+    xdg_config = os.environ.get("XDG_CONFIG_HOME")
+    base = Path(xdg_config) if xdg_config else Path.home() / ".config"
+    return base / APP_NAME_LINUX
+
+
+def get_managed_data_dir() -> Path:
+    """Return the OS-standard managed data directory (``.venv``, ``models/``, ``logs/``)."""
+    if sys.platform == "win32":
+        local_appdata = os.environ.get("LOCALAPPDATA")
+        base = Path(local_appdata) if local_appdata else Path.home() / "AppData" / "Local"
+        return base / APP_NAME_WIN_MAC
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / APP_NAME_WIN_MAC
+    xdg_data = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg_data) if xdg_data else Path.home() / ".local" / "share"
+    return base / APP_NAME_LINUX
+
+
 def is_diagnostic_logging_enabled(config_path: Path) -> bool:
     """Return whether diagnostic logging is enabled according to ``config.json``.
 
@@ -201,6 +230,8 @@ def is_diagnostic_logging_enabled(config_path: Path) -> bool:
 
 
 __all__ = [
+    "APP_NAME_LINUX",
+    "APP_NAME_WIN_MAC",
     "LOG_FILE_PREFIX",
     "LOG_FILE_SUFFIX",
     "LOG_FORMAT",
@@ -211,6 +242,8 @@ __all__ = [
     "WindowsSubprocessKwargs",
     "attach_file_handler",
     "detach_file_handler",
+    "get_managed_config_dir",
+    "get_managed_data_dir",
     "has_file_handler",
     "is_diagnostic_logging_enabled",
     "next_log_path",

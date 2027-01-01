@@ -51,7 +51,7 @@ BOUNDS_RECONCILE_DEBOUNCE_SEC = 0.30
 BOUNDS_RECONCILE_SETTLE_SEC = 1.20
 
 
-def _resolve_session_log_path(logs_dir: Path) -> Path | None:
+def resolve_session_log_path(logs_dir: Path) -> Path | None:
     """Validate and return the inherited session log path from the environment, if safe."""
     raw = os.environ.get(SESSION_LOG_PATH_ENV_VAR, "").strip()
     if not raw:
@@ -71,6 +71,13 @@ def _resolve_session_log_path(logs_dir: Path) -> Path | None:
             "Ignoring %s outside logs directory %s: %s",
             SESSION_LOG_PATH_ENV_VAR,
             resolved_dir,
+            raw,
+        )
+        return None
+    if resolved_target.exists() and not resolved_target.is_file():
+        logger.warning(
+            "Ignoring %s pointing to non-file path: %s",
+            SESSION_LOG_PATH_ENV_VAR,
             raw,
         )
         return None
@@ -138,7 +145,7 @@ def main() -> None:
 
     logs_dir = get_logs_dir(data_dir)
     existing_log_path = (
-        _resolve_session_log_path(logs_dir) if config.enable_diagnostic_logs else None
+        resolve_session_log_path(logs_dir) if config.enable_diagnostic_logs else None
     )
     diagnostic_logger = DiagnosticLogManager(
         logs_dir=logs_dir,
@@ -416,5 +423,6 @@ __all__ = [
     "HOST",
     "WINDOW_TITLE",
     "main",
+    "resolve_session_log_path",
     "run_startup_hygiene",
 ]

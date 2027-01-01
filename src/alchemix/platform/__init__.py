@@ -34,6 +34,8 @@ from alchemix.platform.hardware import (
     parse_os_version_tuple,
 )
 from alchemix.platform.logging_base import (
+    APP_NAME_LINUX,
+    APP_NAME_WIN_MAC,
     LOG_FILE_PREFIX,
     LOG_FILE_SUFFIX,
     LOG_FORMAT,
@@ -44,6 +46,8 @@ from alchemix.platform.logging_base import (
     WindowsSubprocessKwargs,
     attach_file_handler,
     detach_file_handler,
+    get_managed_config_dir,
+    get_managed_data_dir,
     has_file_handler,
     is_diagnostic_logging_enabled,
     next_log_path,
@@ -54,6 +58,8 @@ from alchemix.platform.logging_base import (
 )
 
 __all__ = [
+    "APP_NAME_LINUX",
+    "APP_NAME_WIN_MAC",
     "HARDWARE_PROFILE_ENV_VAR",
     "LINUX_KFD_FIX_CMD",
     "LOG_FILE_PREFIX",
@@ -81,6 +87,8 @@ __all__ = [
     "detach_file_handler",
     "detect_hardware",
     "evaluate_hardware_profile",
+    "get_managed_config_dir",
+    "get_managed_data_dir",
     "has_file_handler",
     "is_diagnostic_logging_enabled",
     "is_ignored_adapter",

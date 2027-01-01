@@ -15,9 +15,13 @@ from pathlib import Path
 
 from alchemix.platform.hardware import BackendId, HardwareProfile, detect_hardware
 from alchemix.platform.logging_base import (
+    APP_NAME_LINUX,
+    APP_NAME_WIN_MAC,
     MAX_LOG_FILES,
     attach_file_handler,
     detach_file_handler,
+    get_managed_config_dir,
+    get_managed_data_dir,
     has_file_handler,
     is_diagnostic_logging_enabled,
     next_log_path,
@@ -30,8 +34,6 @@ from alchemix.platform.logging_base import (
 logger = logging.getLogger("alchemix.launcher.bootstrap")
 
 LOCK_HASH_FILENAME = ".alchemix_lock_hash"
-APP_NAME_WIN_MAC = "Alchemix"
-APP_NAME_LINUX = "alchemix"
 DEFAULT_PYTHON_VERSION = "3.12"
 _SMOKE_DEVICE_STAGE_MARKER = "__ALCHEMIX_STAGE__=DEVICE"
 _CORRUPT_ATTR_RE = re.compile(r"module '([A-Za-z0-9_.-]+)' has no attribute")
@@ -47,7 +49,12 @@ def open_bootstrap_log_if_enabled(
     config_path: Path | None = None,
 ) -> logging.FileHandler | None:
     """Open a rotating bootstrap diagnostic log unless enable_diagnostic_logs is False."""
-    cfg_path = Path(config_path) if config_path is not None else Path(data_dir) / "config.json"
+    if config_path is not None:
+        cfg_path = Path(config_path)
+    else:
+        managed_cfg = get_managed_config_dir() / "config.json"
+        local_cfg = Path(data_dir) / "config.json"
+        cfg_path = managed_cfg if managed_cfg.exists() else local_cfg
     if not is_diagnostic_logging_enabled(cfg_path):
         return None
 
@@ -70,19 +77,6 @@ class BootstrapResult:
     degraded: bool
     lock_hash: str
     hardware_profile: HardwareProfile | None = None
-
-
-def get_managed_data_dir() -> Path:
-    """Return the OS-standard managed data directory using stdlib only."""
-    if sys.platform == "win32":
-        local_appdata = os.environ.get("LOCALAPPDATA")
-        base = Path(local_appdata) if local_appdata else Path.home() / "AppData" / "Local"
-        return base / APP_NAME_WIN_MAC
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / APP_NAME_WIN_MAC
-    xdg_data = os.environ.get("XDG_DATA_HOME")
-    base = Path(xdg_data) if xdg_data else Path.home() / ".local" / "share"
-    return base / APP_NAME_LINUX
 
 
 def get_venv_python(venv_dir: Path) -> Path:
@@ -544,6 +538,8 @@ def bootstrap_environment(
 
 
 __all__ = [
+    "APP_NAME_LINUX",
+    "APP_NAME_WIN_MAC",
     "DEFAULT_PYTHON_VERSION",
     "LOCK_HASH_FILENAME",
     "BootstrapResult",
@@ -553,6 +549,7 @@ __all__ = [
     "compute_file_sha256",
     "fallback_backend",
     "find_uv_executable",
+    "get_managed_config_dir",
     "get_managed_data_dir",
     "get_venv_python",
     "open_bootstrap_log_if_enabled",

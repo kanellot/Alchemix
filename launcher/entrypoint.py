@@ -25,6 +25,7 @@ from launcher.bootstrap import (
     BootstrapResult,
     bootstrap_environment,
     find_uv_executable,
+    get_managed_config_dir,
     get_managed_data_dir,
     open_bootstrap_log_if_enabled,
 )
@@ -160,7 +161,10 @@ def main() -> int:
     try:
         payload_dir = resolve_payload_dir()
         sync_payload_to_dir(payload_dir, app_dir)
-        log_handler = open_bootstrap_log_if_enabled(data_dir)
+        log_handler = open_bootstrap_log_if_enabled(
+            data_dir,
+            config_path=get_managed_config_dir() / "config.json",
+        )
         log_path = Path(log_handler.baseFilename) if log_handler is not None else None
         uv_path = find_uv_executable(search_dirs=(payload_dir, app_dir))
 
