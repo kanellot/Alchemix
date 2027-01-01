@@ -157,13 +157,19 @@ def test_discover_os_trace_paths_linux_xdg_desktop_and_icons(tmp_path: Path) -> 
     desktop_other = apps_dir / "firefox.desktop"
     desktop_other.write_text("[Desktop Entry]\n", encoding="utf-8")
 
-    icon_png = fake_home / ".local" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "alchemix.png"
+    icon_png = (
+        fake_home / ".local" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "alchemix.png"
+    )
     icon_png.parent.mkdir(parents=True)
     icon_png.write_bytes(b"png")
-    icon_svg = fake_home / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "alchemix.svg"
+    icon_svg = (
+        fake_home / ".local" / "share" / "icons" / "hicolor" / "scalable" / "apps" / "alchemix.svg"
+    )
     icon_svg.parent.mkdir(parents=True)
     icon_svg.write_text("<svg/>", encoding="utf-8")
-    icon_other = fake_home / ".local" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "other.png"
+    icon_other = (
+        fake_home / ".local" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "other.png"
+    )
     icon_other.write_bytes(b"other")
 
     paths = uninstall.discover_os_trace_paths(
@@ -217,7 +223,9 @@ def test_validate_app_path_accepts_valid_and_rejects_unsafe(tmp_path: Path) -> N
     # Rejects unexpected names
     wrong_mac = tmp_path / "Safari.app"
     wrong_mac.mkdir()
-    assert uninstall.validate_app_path(wrong_mac, platform_name="darwin", home=fake_home)[0] is False
+    assert (
+        uninstall.validate_app_path(wrong_mac, platform_name="darwin", home=fake_home)[0] is False
+    )
     wrong_lin = tmp_path / "OtherTool-x86_64.AppImage"
     wrong_lin.write_bytes(b"other")
     assert uninstall.validate_app_path(wrong_lin, platform_name="linux", home=fake_home)[0] is False
@@ -235,7 +243,9 @@ def test_validate_app_path_accepts_valid_and_rejects_unsafe(tmp_path: Path) -> N
     (git_repo / ".git").mkdir(parents=True)
     app_in_git = git_repo / "Alchemix.app"
     app_in_git.mkdir()
-    assert uninstall.validate_app_path(app_in_git, platform_name="darwin", home=fake_home)[0] is False
+    assert (
+        uninstall.validate_app_path(app_in_git, platform_name="darwin", home=fake_home)[0] is False
+    )
 
     # Rejects symlink
     link_appimage = tmp_path / "Alchemix-link.AppImage"
@@ -244,7 +254,10 @@ def test_validate_app_path_accepts_valid_and_rejects_unsafe(tmp_path: Path) -> N
     except (OSError, NotImplementedError):
         pass
     else:
-        assert uninstall.validate_app_path(link_appimage, platform_name="linux", home=fake_home)[0] is False
+        assert (
+            uninstall.validate_app_path(link_appimage, platform_name="linux", home=fake_home)[0]
+            is False
+        )
 
 
 def test_data_dir_only_skips_os_traces_and_appimage_env(
@@ -441,11 +454,15 @@ def test_nsis_installer_and_uninstaller_contract() -> None:
 
 @pytest.mark.parametrize("lang", ["cat", "es", "en"])
 def test_i18n_uninstall_e36_keys_parity(lang: str) -> None:
-    data = json.loads((REPO_ROOT / "frontend" / "src" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+    data = json.loads(
+        (REPO_ROOT / "frontend" / "src" / "i18n" / f"{lang}.json").read_text(encoding="utf-8")
+    )
     uninstall_cfg = data["settings"]["uninstall"]
     for key in ("willDelete", "osManagedNotice", "openAppsSettings", "openAppsSettingsError"):
         val = uninstall_cfg.get(key)
-        assert isinstance(val, str) and val.strip(), f"Missing settings.uninstall.{key} in {lang}.json"
+        assert isinstance(val, str) and val.strip(), (
+            f"Missing settings.uninstall.{key} in {lang}.json"
+        )
     assert "uv/" in uninstall_cfg["willDelete"]
 
 
