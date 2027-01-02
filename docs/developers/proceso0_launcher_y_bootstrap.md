@@ -1,9 +1,9 @@
 ---
 doc_id: DOC-DEV-PROC0
-version: "0.1.1"
+version: "0.1.2"
 status: "draft"
 applies_to_app: "0.1.x"
-last_updated: "2027-01-01"
+last_updated: "2027-01-02"
 ---
 
 # Proceso 0 — Launcher, Thin Bootstrapper y `alchemix.platform`
@@ -96,7 +96,7 @@ flowchart TD
 * **Archivo único (`Proceso 0 → 1 → 2`):** se genera `<data_dir>/logs/alchemix_YYYY-MM-DD_HH-MM-SS_ffffff.log` con redacción de secretos y se propaga vía `ALCHEMIX_LOG_PATH`.
 * **Cierre previo en Proceso 0:** `entrypoint.py` llama siempre a `detach_file_handler()` (`flush` + `close`) antes de lanzar Proceso 1 para evitar bloqueos de fichero en Windows; solo lo reabre en `"a"` ante error o excepción.
 * **Cero I/O si está desactivado:** si `config_dir/config.json` declara `"enable_diagnostic_logs": false`, no se crea ni abre ningún archivo y se elimina `ALCHEMIX_LOG_PATH` del entorno hijo.
-* **Rotación y validación:** Proceso 0 poda a `4` archivos antes de crear el nuevo (máximo `5`). Proceso 1 (`src/alchemix/app.py`) valida que `ALCHEMIX_LOG_PATH` no sea symlink, resida dentro de `logs/` y coincida con `alchemix_*.log`; lo abre en `"a"` sin volver a podar. `JobManager` propaga esa misma ruta al worker `spawn` (Proceso 2), que la abre en `"a"` y la cierra en `finally`.
+* **Rotación y validación:** Proceso 0 poda a `4` archivos antes de crear el nuevo (máximo `5`). Proceso 1 (`resolve_session_log_path()` en `src/alchemix/core/logging_utils.py`) valida que `ALCHEMIX_LOG_PATH` no sea symlink, resida dentro de `logs/` y coincida con `alchemix_*.log`; lo abre en `"a"` sin volver a podar. `JobManager` propaga esa misma ruta al worker `spawn` (Proceso 2), que la abre en `"a"` y la cierra en `finally`.
 * **Perfil de hardware (`ALCHEMIX_HARDWARE_PROFILE`):** tras sync o reparación, Proceso 0 serializa `HardwareProfile` a JSON en esta variable para evitar un segundo sondeo en Proceso 1. En el *fast-path* la elimina del entorno hijo para no arrastrar datos obsoletos. En modo standalone/IDE (sin la variable o con JSON inválido), `get_cached_hardware_profile()` invoca `detect_hardware()` de forma autónoma.
 
 ## 6. Verificación local rápida

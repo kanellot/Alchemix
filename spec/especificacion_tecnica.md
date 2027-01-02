@@ -1,16 +1,16 @@
 ---
 doc_id: SPEC-TECH
-version: "0.1.10"
+version: "0.1.11"
 spec_series: "0.1"
 implements_functional: "0.1.4"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2027-01-01"
+last_updated: "2027-01-02"
 ---
 
-# Especificación Técnica — Alchemix (v0.1.10)
+# Especificación Técnica — Alchemix (v0.1.11)
 
-> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de gráficos UI (`vector_svg_and_webgl`), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.4`), [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.3`), [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.6`) y los 11 registros de [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.4`).
+> **Propósito del documento:** Definir la arquitectura de software, los contratos de módulos e interfaces (Python, REST/WebSocket, JSON), el pipeline de gráficos UI (`vector_svg_and_webgl`), los umbrales exactos de hardware, el entorno de desarrollo local y la estrategia de CI/CD para implementar **Alchemix v0.1.x**, cumpliendo estrictamente [especificacion_funcional.md](./especificacion_funcional.md) (`SPEC-FUNC v0.1.4`), [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.4`), [ui_design_reference.md](../docs/developers/ui_design_reference.md) (`DOC-DEV-UI v0.1.7`) y los 11 registros de [ADRs.md](./ADRs.md) (`SPEC-ADR v0.1.4`).
 
 ---
 
@@ -25,7 +25,7 @@ last_updated: "2027-01-01"
 3. **Plano de Control y Servicios (`src/alchemix/`):** Servidor local **FastAPI** enlazado exclusivamente a `127.0.0.1` en puerto efímero con autenticación por token de sesión por arranque. Orquesta configuración (`config.json`), catálogo (`models_manifest.json`), descargas transaccionales, decodificación/picos de audio (`soundfile`) y ciclo de vida de trabajos.
 4. **Plano de Cómputo Aislado (Subproceso de Inferencia — Política Zero-Idle):** Cada tarea de separación de audio (**Acapella**, **Instrumental**, **Stems**) se ejecuta en un **subproceso hijo aislado** (`spawn`) que carga el modelo (`.ckpt` / `.th`) bajo demanda desde caché local, invoca el `InferenceRouter` sobre el único backend activo de v0.1 (`PyTorchBackend` vía `audio-separator`: `cuda`, `rocm`, `xpu`, `macos` MPS o `cpu`, ADR-004), escribe en `.tmp_<job_id>/` y garantiza cancelación instantánea con 0 residuos (ADR-008) y liberación del 100 % de VRAM/RAM al terminar (ADR-010).
 
-> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.3`).
+> **Referencia visual y stack consolidado:** Para el diagrama arquitectónico completo, el diagrama de secuencia del ciclo de vida **Zero-Idle** y el inventario consolidado end-to-end del stack open source, consultar [arquitectura_software.md](./arquitectura_software.md) (`SPEC-ARCH v0.1.4`).
 
 ```mermaid
 flowchart TD
@@ -111,18 +111,21 @@ Alchemix/
 │   └── uninstall.py                   # Desinstalación limpia completa 100 % stdlib (incluido en el archive de release por build_local.py)
 ├── spec/
 │   ├── especificacion_funcional.md    # SPEC-FUNC v0.1.4
-│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.10 (este documento)
-│   ├── arquitectura_software.md       # SPEC-ARCH v0.1.3 (arquitectura visual, Zero-Idle y stack completo)
+│   ├── especificacion_tecnica.md      # SPEC-TECH v0.1.11 (este documento)
+│   ├── arquitectura_software.md       # SPEC-ARCH v0.1.4 (arquitectura visual, Zero-Idle y stack completo)
 │   ├── ADRs.md                        # SPEC-ADR v0.1.4 (ADR-001 a ADR-011)
-│   ├── FASES_DEL_PROYECTO.md          # SPEC-PHASES v0.1.2 (Fase 0 doc, Fase 1 impl v0.1, Fase 2 QA Win, Fase 3 alpha)
+│   ├── FASES_DEL_PROYECTO.md          # SPEC-PHASES v0.1.3 (Fase 0 doc, Fase 1 impl v0.1, Fase 2 QA Win, Fase 3 alpha)
 │   └── VERSIONS.md                    # Registro central de versiones
 ├── src/
 │   └── alchemix/
 │       ├── __init__.py                # __version__ = "0.1.0" (barrera 100 % stdlib validada en build/release/test AST)
-│       ├── app.py                     # Lanzador de FastAPI + ventana nativa pywebview (prod y dev)
-│       ├── app_icon.py                # Resolución/aplicación de icono nativo (Win HICON/AppUserModelID, macOS Dock)
-│       ├── window_bounds.py           # Límites frameless exactos, arrastre/resize Win32 y reconciliación sleep/wake
+│       ├── app.py                     # Thin entrypoint: higiene de arranque, FastAPI 127.0.0.1:0 y enlace con desktop/
 │       ├── assets/                    # Iconos oficiales del caldero dorado (alchemix.{ico,icns,png})
+│       ├── desktop/                   # Integración de ventana nativa frameless, iconos y ciclo de vida (pywebview)
+│       │   ├── __init__.py            # Re-exportación pública del subpaquete desktop
+│       │   ├── app_icon.py            # Resolución/aplicación de icono nativo (assets/, Win HICON/AppUserModelID, macOS Dock)
+│       │   ├── window_bounds.py       # Límites frameless exactos, arrastre/resize Win32 y reconciliación sleep/wake
+│       │   └── window_lifecycle.py    # WindowLifecycleController (eventos nativos, timers debounced y cierre limpio)
 │       ├── platform/                  # Subpaquete compartido 100 % stdlib (sin terceros ni imports del resto de alchemix)
 │       │   ├── __init__.py            # Docstring normativo de barrera stdlib (importado por launcher/ y core/)
 │       │   ├── hardware.py            # Sondeo OS/GPU/VRAM/RAM/drivers + serialización JSON HardwareProfile (stdlib + ctypes)
@@ -130,7 +133,7 @@ Alchemix/
 │       ├── core/
 │       │   ├── config.py              # ConfigManager (platformdirs + escritura atómica config.json)
 │       │   ├── cpu_tuning.py          # Detección de topología P/E-core, EcoQoS off y política dinámica de hilos
-│       │   ├── logging_utils.py       # DiagnosticLogManager (sobre platform.logging_base; reutiliza ALCHEMIX_LOG_PATH en append)
+│       │   ├── logging_utils.py       # DiagnosticLogManager y resolve_session_log_path (reutiliza ALCHEMIX_LOG_PATH en append)
 │       │   ├── runtime_backend.py     # Backend efectivo (override > config > detected > fallback; lee ALCHEMIX_HARDWARE_PROFILE)
 │       │   ├── jobs.py                # JobManager (subproceso spawn, .tmp_<job_id>/, cancelación, numeración)
 │       │   └── errors.py              # Jerarquía tipada de errores, warnings WARN_* y claves i18n
@@ -385,7 +388,7 @@ class HardwareProfile:
 
 **Responsabilidad:** Ofrecer una experiencia de escritorio nativa con la identidad visual oficial **Alchemix** (estilo RPG de finales de los 90, `DOC-DEV-UI v0.1.1`), guiada y trilingüe (**`CAT | ES | EN`**, autodetección del SO en primer arranque con fallback a **Inglés `"en"`**), conectada de forma segura al backend local FastAPI.
 
-#### Seguridad y Ciclo de Vida de Ventana (`src/alchemix/app.py`, `src/alchemix/api/server.py`, `src/alchemix/api/routes_system.py`)
+#### Seguridad y Ciclo de Vida de Ventana (`src/alchemix/app.py`, `src/alchemix/desktop/`, `src/alchemix/api/server.py`, `src/alchemix/api/routes_system.py`)
 
 * FastAPI se inicia en `127.0.0.1` con puerto efímero (`port=0`) asignado por el SO.
 * En cada arranque se genera un token aleatorio criptográfico (`secrets.token_urlsafe(32)`) inyectado en el `pywebview` y requerido en toda petición `/api/v1/*` (`Header: X-Session-Token`) y `/ws/events?token=...`.
@@ -394,8 +397,9 @@ class HardwareProfile:
   * `width=config.ui_preferences.window_width` y `height=config.ui_preferences.window_height` (por defecto `1280×820`) se preservan como el **tamaño restaurado (desmaximizado)** de la ventana.
   * Al usar `easy_drag=False`, el arrastre de ventana queda restringido exclusivamente a la región libre marcada con `pywebview-drag-region` en `TopBar`, evitando interferencias con botones, selectores de idioma y controles interactivos.
   * El estado maximizado real (`is_maximized`) se rastrea en backend (inicializado a `True` cuando la ventana arranca maximizada y sincronizado ante transiciones maximizar/restaurar) para que el botón *Maximizar/Restaurar* de `TopBar` muestre siempre el icono y tooltip correctos.
-* **Cierre limpio desde la ventana o el botón Cerrar integrado:**
-  * Tanto el evento nativo de cierre de la ventana como el botón personalizado *Cerrar* (`POST /api/v1/system/window/close`) ejecutan el ciclo de vida limpio `_on_closed`: cancelan cualquier descarga o tarea activa (`state.cancel_all_operations()`, limpieza transaccional ADR-008) y detienen `uvicorn` (`server.should_exit = True`, seguido de `server_thread.join(timeout=2.0)`) sin dejar procesos huérfanos.
+* **Coordinación de eventos y cierre limpio (`src/alchemix/desktop/window_lifecycle.py`):**
+  * `WindowLifecycleController` encapsula la suscripción a eventos nativos (`shown`, `activated`, `minimized`, `maximized`, `restored`, `closed`), la reconciliación de límites con *debounce*/*settle* (`BOUNDS_RECONCILE_DEBOUNCE_SEC = 0.30`, `BOUNDS_RECONCILE_SETTLE_SEC = 1.20`) y el teardown idempotente (`cleanup()`), admitiendo `timer_factory` y `on_close` inyectables. En Windows (`native_drag=True`), `on_shown()` aplica el icono nativo, calcula los límites restaurados por defecto, maximiza sobre `rcWork` mediante `apply_maximized_bounds()` y adjunta `WindowSystemEventsWatcher`.
+  * Tanto el evento nativo de cierre de la ventana como el botón personalizado *Cerrar* (`POST /api/v1/system/window/close`) ejecutan `WindowLifecycleController.on_closed()` / `cleanup()` y el callback `on_close` de `app.py`: cancelan cualquier descarga o tarea activa (`state.cancel_all_operations()`, limpieza transaccional ADR-008) y detienen `uvicorn` (`server.should_exit = True`, seguido de `server_thread.join(timeout=2.0)`) sin dejar procesos huérfanos.
 
 #### Pipeline de Gráficos UI (`vector_svg_and_webgl`, `ui_graphics/` + `scripts/bake_ui_assets.py`, ADR-011)
 
@@ -452,7 +456,7 @@ class HardwareProfile:
 | `GET /api/v1/system/window/state` | Devuelve el estado actual de la ventana nativa (para sincronizar icono y tooltip de *Maximizar/Restaurar* al iniciar y tras cambios). | `{ is_maximized: boolean }` *(devuelve `false` si no hay ventana nativa)* |
 | `POST /api/v1/system/window/minimize` | Minimiza la ventana nativa `pywebview` (requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
 | `POST /api/v1/system/window/toggle-maximize` | Alterna entre maximizar y restaurar la ventana nativa (respetando `window_width`/`window_height` al restaurar; requiere `X-Session-Token`). | `{ ok: boolean, is_maximized: boolean }` |
-| `POST /api/v1/system/window/close` | Cancela operaciones activas y solicita cierre limpio de la ventana (`_on_closed`: detiene `uvicorn` sin procesos huérfanos; requiere `X-Session-Token`). | `{ ok: boolean }` |
+| `POST /api/v1/system/window/close` | Cancela operaciones activas y solicita cierre limpio de la ventana (`WindowLifecycleController.on_closed()` / `on_close`: detiene `uvicorn` sin procesos huérfanos; requiere `X-Session-Token`). | `{ ok: boolean }` |
 | `POST /api/v1/system/uninstall` | Inicia la desinstalación limpia completa (`E16`, `E36`) en **macOS y Linux**: cancela operaciones activas, lanza `scripts/uninstall.py --wait-pid <pid> --yes --remove-self --data-dir <data_dir> --config-dir <config_dir> [--output-dir <output_dir>] [--app-path <ruta>]` desacoplado (copiado a directorio temporal) y programa `window.destroy()` diferido. En **Windows** devuelve `{ ok: false, supported: false, reason: "managed_by_os" }` (la vía oficial es `Uninstall.exe` desde el SO). Falla también de forma controlada en modo dev (checkout `.git/`), si `state.window is None` o si no hay intérprete Python externo fuera de `.venv/` (requiere `X-Session-Token`). | `{ ok: boolean, supported: boolean, reason?: string }` |
 | `POST /api/v1/system/logs/open-folder` | Crea `<data_dir>/logs/` si no existe y la abre en el explorador de archivos del SO (`E17`, requiere `X-Session-Token`). | `{ ok: boolean, path: string }` |
 | `POST /api/v1/system/logs/client-error` | Registra un error crítico del frontend en el log de sesión activo si `enable_diagnostic_logs` está activo (`E17`, payload acotado, requiere `X-Session-Token`). | Req: `{ message, source?, stack? }` → `{ ok: boolean }` |
@@ -941,7 +945,7 @@ Permite capturar registros detallados en texto plano durante el *beta testing* m
 
 * **Archivo único de log por ejecución completa (`Proceso 0 → Proceso 1 → Proceso 2`):**
   * Cuando arranca el **Proceso 0** (`launcher/entrypoint.py`) con `enable_diagnostic_logs != false` en `config.json`, crea el único archivo `alchemix_*.log` de la sesión mediante `alchemix.platform.logging_base` (aplicando la rotación `MAX_LOG_FILES = 5`), **cierra su `FileHandler` antes de invocar al Proceso 1** para evitar bloqueos de fichero en Windows y propaga su ruta en la variable de entorno **`ALCHEMIX_LOG_PATH`**. *(Solo si necesita registrar un error o una recuperación reactiva tras finalizar Proceso 1, reabre el mismo archivo en modo `append`.)*
-  * **`DiagnosticLogManager` en el Proceso 1** (`src/alchemix/core/logging_utils.py`) detecta `ALCHEMIX_LOG_PATH` y **reutiliza ese archivo en modo `append`** (sin crear un segundo archivo ni ejecutar una segunda poda de rotación), propagando el mismo `log_path` al **Proceso 2** (subprocesos de inferencia).
+  * **`resolve_session_log_path(logs_dir)` y `DiagnosticLogManager` en el Proceso 1** (`src/alchemix/core/logging_utils.py`) validan `ALCHEMIX_LOG_PATH` (rechazando symlinks, rutas fuera de `logs_dir`, no-archivos y nombres inesperados) y **reutilizan ese archivo en modo `append`** (sin crear un segundo archivo ni ejecutar una segunda poda de rotación), propagando el mismo `log_path` al **Proceso 2** (subprocesos de inferencia).
   * En ejecución *standalone* (sin launcher, p. ej. desarrollo/PyCharm), el Proceso 1 crea ese único archivo de sesión y aplica la rotación `MAX_LOG_FILES = 5` una sola vez.
 * **Clave persistente (opcional y retrocompatible):** `enable_diagnostic_logs: bool = True`. Si la clave falta en `config.json` o vale `null`, resuelve a `true` por defecto en la serie `0.1.x` (`E19`).
 * **Comportamiento cuando está en `false` explícito:** Un `"enable_diagnostic_logs": false` explícito se respeta siempre, con **0 archivos creados y 0 operaciones I/O** de escritura en `<data_dir>/logs/` en todos los procesos (`Proceso 0`, `Proceso 1` y `Proceso 2`).
@@ -1097,7 +1101,7 @@ uv run --only-group packaging python scripts/build_local.py --format native --uv
    * `uv lock --check` (verifica que el lockfile multi-backend no tiene conflictos).
    * `check_versions.py` **con guarda condicional** (se ejecuta solo cuando existe `.agents/hooks/check_versions.py` en entorno local/privado, evitando fallos en el repositorio público sin `.agents/`).
    * `python scripts/bake_ui_assets.py --check` (validación rápida en Python `< 0.1 s` del hash de `ui_graphics/` contra `frontend/public/assets/ui/bake_manifest.json`, **sin ejecutar WebGL ni requerir GPU o navegador headless**).
-   * `uv run pytest tests/ -v` (suite completa de tests unitarios e integración sin GPU: guardián AST 100 % stdlib de `src/alchemix/platform/` y `src/alchemix/__init__.py`, `alchemix/platform/hardware.py`, `alchemix/platform/logging_base.py`, `InferenceRouter`, `models_manifest.json`, cancelación transaccional `.tmp_*`/`*.part`, `AudioService`, `window_bounds.py`, `cpu_tuning.py`, logs y API FastAPI).
+   * `uv run pytest tests/ -v` (suite completa de tests unitarios e integración sin GPU: guardián AST 100 % stdlib de `src/alchemix/platform/` y `src/alchemix/__init__.py`, `alchemix/platform/hardware.py`, `alchemix/platform/logging_base.py`, `InferenceRouter`, `models_manifest.json`, cancelación transaccional `.tmp_*`/`*.part`, `AudioService`, `desktop/` (`window_bounds.py`, `window_lifecycle.py`, `app_icon.py`), `cpu_tuning.py`, logs y API FastAPI).
    * `npm --prefix frontend ci && npm --prefix frontend run build` (verifica compilación TypeScript y bundle Vite).
 
 2. **`release.yml` (al publicar un tag `v*.*.*`):**

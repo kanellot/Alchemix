@@ -1,12 +1,12 @@
 ---
 doc_id: DOC-DEV-UI
-version: "0.1.6"
+version: "0.1.7"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-27"
+last_updated: "2027-01-02"
 ---
 
-# Referencia Oficial de Diseño UI — Alchemix (v0.1.6)
+# Referencia Oficial de Diseño UI — Alchemix (v0.1.7)
 
 > **Propósito:** Fuente de verdad visual de **Alchemix** (estilo **RPG de finales de los 90** — piedra tallada, pergamino envejecido con tinta rojiza/sepia, jerarquía metálica Oro Luminoso vs. Plata Bruñida y barras de mármol veteado) para implementar el módulo de interfaz de usuario (`F1.5`: `FastAPI` + `pywebview` + Vite/TS + `wavesurfer.js` + SVG vectorial nativo y piedra WebGL 3-Pass *event-driven* vía `ADR-011`) sin ambigüedades.
 
@@ -63,8 +63,8 @@ last_updated: "2026-12-27"
 > * **Botón *«Abrir carpeta de logs»*:** Acción secundaria en estética BG2 siempre accesible en Ajustes para inspeccionar `<data_dir>/logs/` (hasta 5 archivos rotativos) llamando a `POST /api/v1/system/logs/open-folder`.
 
 > **Adenda Pulido Nativo y Reproducción Lineal (Fase 3 — v0.1.6):**
-> * **Icono oficial de la aplicación:** Caldero dorado de alquimista empaquetado en `src/alchemix/assets/alchemix.{ico,icns,png}` y aplicado en ventana, barra de tareas de Windows (`AppUserModelID` + `HICON`), Dock de macOS y artefactos nativos (`src/alchemix/app_icon.py`).
-> * **Redimensionado y límites de ventana *frameless*:** Tiradores invisibles en los 8 bordes/esquinas (`frontend/src/ui/WindowResizeHandles.ts`) conectados al redimensionado nativo Win32 con anchura mínima dinámica; tras suspensión/reanudación, desbloqueo de sesión o cambios de monitor/DPI en Windows, `src/alchemix/window_bounds.py` reconcilia los límites dentro de `rcWork`.
+> * **Icono oficial de la aplicación:** Caldero dorado de alquimista empaquetado en `src/alchemix/assets/alchemix.{ico,icns,png}` y aplicado en ventana, barra de tareas de Windows (`AppUserModelID` + `HICON`), Dock de macOS y artefactos nativos (`src/alchemix/desktop/app_icon.py`).
+> * **Redimensionado y límites de ventana *frameless*:** Tiradores invisibles en los 8 bordes/esquinas (`frontend/src/ui/WindowResizeHandles.ts`) conectados al redimensionado nativo Win32 con anchura mínima dinámica; tras suspensión/reanudación, desbloqueo de sesión o cambios de monitor/DPI en Windows, `src/alchemix/desktop/window_bounds.py` reconcilia los límites dentro de `rcWork` (orquestado por `WindowLifecycleController` en `src/alchemix/desktop/window_lifecycle.py`).
 > * **Progreso de reproducción estrictamente lineal y código de tiempo de ancho fijo:** El avance del cursor de onda y la barra/indicador de tiempo de reproducción progresan de forma estrictamente lineal con el reloj de `AudioContext`, usando tipografía/dígitos de ancho fijo para evitar saltos horizontales al actualizar el contador.
 
 ---
@@ -143,7 +143,8 @@ Alchemix/
 │   └── dist/                                    # IGNORADO EN GIT — generado por Vite (npm run build)
 └── src/
     └── alchemix/
-        ├── app.py                               # Abre la ventana nativa pywebview apuntando a FastAPI
+        ├── app.py                               # Thin entrypoint: arranca FastAPI y enlaza pywebview con desktop/
+        ├── desktop/                             # Integración nativa de ventana (window_bounds, window_lifecycle, app_icon)
         └── api/                                 # Sirve frontend/dist/ como estáticos (0 renderizado gráfico en Python)
 ```
 

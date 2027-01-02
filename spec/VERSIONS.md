@@ -8,7 +8,7 @@
 
 | Serie App | Spec Funcional (`SPEC-FUNC`) | Spec Técnica (`SPEC-TECH`) | Arquitectura (`SPEC-ARCH`) | Decisiones (`SPEC-ADR`) | Fases (`SPEC-PHASES`) | Estado | Git Tag | Fecha |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- | :--- | :---: |
-| `0.1.x` | [`0.1.4`](./especificacion_funcional.md) (`approved`) | [`0.1.10`](./especificacion_tecnica.md) (`approved`) | [`0.1.3`](./arquitectura_software.md) (`approved`) | [`0.1.4`](./ADRs.md) (`approved`) | [`0.1.2`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1; sincronización alfa; idioma SO; desinstalación sin rastros; módulo stdlib `platform`, launcher *fast-path* y log único | `spec_v0.1.1` | 2027-01-01 |
+| `0.1.x` | [`0.1.4`](./especificacion_funcional.md) (`approved`) | [`0.1.11`](./especificacion_tecnica.md) (`approved`) | [`0.1.4`](./arquitectura_software.md) (`approved`) | [`0.1.4`](./ADRs.md) (`approved`) | [`0.1.3`](./FASES_DEL_PROYECTO.md) (`approved`) | Fase 0 aprobada v0.1.1; sincronización alfa; idioma SO; desinstalación sin rastros; módulo stdlib `platform`, subpaquete `desktop/` y *thin entrypoint* `app.py` | `spec_v0.1.1` | 2027-01-02 |
 
 ---
 
@@ -17,9 +17,9 @@
 | Doc ID | Audiencia | Archivo | Versión | Serie App | Estado | Última actualización |
 | :--- | :--- | :--- | :---: | :---: | :--- | :---: |
 | `DOC-USER-INDEX` | Usuarios | [docs/usuarios/README.md](../docs/usuarios/README.md) | `0.1.4` | `0.1.x` | `draft` | 2026-12-29 |
-| `DOC-DEV-INDEX` | Desarrolladores | [docs/developers/README.md](../docs/developers/README.md) | `0.1.3` | `0.1.x` | `draft` | 2027-01-01 |
-| `DOC-DEV-PROC0` | Desarrolladores | [docs/developers/proceso0_launcher_y_bootstrap.md](../docs/developers/proceso0_launcher_y_bootstrap.md) | `0.1.1` | `0.1.x` | `draft` | 2027-01-01 |
-| `DOC-DEV-UI` | Desarrolladores | [docs/developers/ui_design_reference.md](../docs/developers/ui_design_reference.md) | `0.1.6` | `0.1.x` | `approved` | 2026-12-27 |
+| `DOC-DEV-INDEX` | Desarrolladores | [docs/developers/README.md](../docs/developers/README.md) | `0.1.4` | `0.1.x` | `draft` | 2027-01-02 |
+| `DOC-DEV-PROC0` | Desarrolladores | [docs/developers/proceso0_launcher_y_bootstrap.md](../docs/developers/proceso0_launcher_y_bootstrap.md) | `0.1.2` | `0.1.x` | `draft` | 2027-01-02 |
+| `DOC-DEV-UI` | Desarrolladores | [docs/developers/ui_design_reference.md](../docs/developers/ui_design_reference.md) | `0.1.7` | `0.1.x` | `approved` | 2027-01-02 |
 
 ---
 
@@ -60,3 +60,4 @@
 * **2027-01-01:** Actualizado `SPEC-ORCH` a **`0.1.5`** (`active`): incorporadas `.agents/rules/engineering_standards.md` y `.agents/rules/testing_standards.md`, nuevo relevo secuencial `Worker → Testing Agent → Audit Agent` (para auditar código y tests en una pasada), *circuit-breaker* de 2 rondas + escalado pedagógico ante fricción arquitectónica (`DEC-029`), soporte Vitest en `Testing Agent` y adopción de Conventional Commits + ramas temáticas sobre rama de integración (`DEC-027`).
 * **2027-01-01:** Actualizados `SPEC-TECH` (`0.1.10`), `SPEC-ARCH` (`0.1.3`) y `SPEC-ADR` (`0.1.4`) (PATCH, `approved` preservado): nuevo submódulo 100 % stdlib `src/alchemix/platform/` (barrera protegida en tests, `build_local.py` y `release.yml`), eliminación de `launcher/detect_hardware.py`, *fast-path* optimista por hash de `uv.lock` con recuperación reactiva de 1 reintento y archivo único de log por sesión (`ALCHEMIX_LOG_PATH`).
 * **2027-01-01:** Creada la guía técnica `DOC-DEV-PROC0` (`0.1.1`, `draft`, `docs/developers/proceso0_launcher_y_bootstrap.md`, condensada a manual breve en tiempo presente) y actualizado `DOC-DEV-INDEX` (`0.1.3`, `draft`) documentando el Proceso 0, la barrera 100 % stdlib de `src/alchemix/platform/` y su triple protección determinista.
+* **2027-01-02:** Actualizados `SPEC-TECH` (`0.1.11`), `SPEC-ARCH` (`0.1.4`), `SPEC-PHASES` (`0.1.3`), `DOC-DEV-UI` (`0.1.7`), `DOC-DEV-INDEX` (`0.1.4`) y `DOC-DEV-PROC0` (`0.1.2`) (PATCH, estados preservados): documentación sincronizada con el subpaquete `src/alchemix/desktop/` (`window_bounds.py`, `window_lifecycle.py` / `WindowLifecycleController`, `app_icon.py`), `app.py` como *thin entrypoint*, traslado de `resolve_session_log_path()` a `src/alchemix/core/logging_utils.py` y suite espejo en `tests/unit/desktop/` y `tests/unit/test_app.py`.

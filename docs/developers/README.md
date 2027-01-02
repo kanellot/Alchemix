@@ -1,9 +1,9 @@
 ---
 doc_id: DOC-DEV-INDEX
-version: "0.1.3"
+version: "0.1.4"
 status: "draft"
 applies_to_app: "0.1.x"
-last_updated: "2027-01-01"
+last_updated: "2027-01-02"
 ---
 
 # Documentación Técnica para Desarrolladores — Alchemix (v0.1)
@@ -13,7 +13,7 @@ Guía de contribución, arquitectura, entorno local en caliente, pipeline de gr�
 ## Documentos de referencia
 
 * [Proceso 0: Launcher, Thin Bootstrapper y `alchemix.platform`](./proceso0_launcher_y_bootstrap.md) (`DOC-DEV-PROC0`, `draft`) — Arquitectura del arranque ligero `< 80 MB`, regla estricta 100 % stdlib de `src/alchemix/platform/` y su triple protección determinista, *fast-path* por hash de `uv.lock`, recuperación reactiva (máx. 1 reintento) y archivo único de log por sesión (`Proceso 0 → Proceso 1 → Proceso 2`).
-* [Referencia Oficial de Diseño UI (v0.1.6)](./ui_design_reference.md) (`DOC-DEV-UI`, `approved`) — Catálogo visual BG2 con los mockups oficiales de las 10 vistas y diálogos de **Alchemix**, reglas normativas de UI y arquitectura del pipeline `vector_svg_and_webgl` (`ui_graphics/` → `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`).
+* [Referencia Oficial de Diseño UI (v0.1.7)](./ui_design_reference.md) (`DOC-DEV-UI`, `approved`) — Catálogo visual BG2 con los mockups oficiales de las 10 vistas y diálogos de **Alchemix**, reglas normativas de UI y arquitectura del pipeline `vector_svg_and_webgl` (`ui_graphics/` → `scripts/bake_ui_assets.py` → `frontend/public/assets/ui/`).
 * [Especificación Funcional](../../spec/especificacion_funcional.md) (`SPEC-FUNC`, `approved`) — Comportamiento funcional y requisitos UX de v0.1.2.
 * [Especificación Técnica](../../spec/especificacion_tecnica.md) (`SPEC-TECH`, `approved`) — Contratos de módulos, API REST/WebSocket, matriz VRAM y CI/CD.
 * [Arquitectura de Software](../../spec/arquitectura_software.md) (`SPEC-ARCH`, `approved`) — Diagramas de capas, política **Zero-Idle** e inventario completo de licencias open source.
@@ -62,22 +62,25 @@ Alchemix/
 │   ├── packaging/             # Plantillas PyInstaller, NSIS (.exe) y Linux AppRun/.desktop (.AppImage)
 │   └── uninstall.py           # Desinstalación limpia completa 100 % stdlib (incluido en release)
 ├── src/alchemix/
-│   ├── app.py                 # Higiene de arranque, FastAPI en 127.0.0.1:0 y ventana pywebview
-│   ├── app_icon.py            # Icono nativo (Win HICON/AppUserModelID, macOS Dock, pywebview)
-│   ├── window_bounds.py       # Límites frameless, arrastre/resize Win32 y reconciliación sleep/wake
+│   ├── app.py                 # Thin entrypoint: higiene de arranque, FastAPI en 127.0.0.1:0 y enlace con desktop/
 │   ├── assets/                # Icono oficial del caldero dorado (alchemix.{ico,icns,png})
+│   ├── desktop/               # Integración de ventana nativa, iconos y ciclo de vida (pywebview)
+│   │   ├── __init__.py        # Re-exportación pública del subpaquete desktop
+│   │   ├── app_icon.py        # Icono nativo (assets/, Win HICON/AppUserModelID, macOS Dock, pywebview)
+│   │   ├── window_bounds.py   # Límites frameless, arrastre/resize Win32 y reconciliación sleep/wake
+│   │   └── window_lifecycle.py # WindowLifecycleController (eventos nativos, timers debounced y cierre limpio)
 │   ├── platform/              # Primitivas 100 % stdlib compartidas con launcher/ (protegido por AST)
 │   │   ├── __init__.py        # Docstring normativo stdlib y re-exportación pública
 │   │   ├── hardware.py        # Sondeo OS/GPU/VRAM/RAM/drivers, elegibilidad y serialización JSON
 │   │   └── logging_base.py    # Rutas SO, redacción, rotación, handlers y flags de subproceso Windows
-│   ├── core/                  # config.py, cpu_tuning.py, logging_utils.py, runtime_backend.py,
+│   ├── core/                  # config.py, cpu_tuning.py, logging_utils.py (incl. resolve_session_log_path), runtime_backend.py,
 │   │                          # jobs.py (spawn + .tmp_*), errors.py (códigos e i18n_key)
 │   ├── audio_io/              # audio.py (soundfile: validación, picos, WAV PCM_24; NO reproduce)
 │   ├── installer/             # manifest.py, downloader.py (*.part + SHA-256), manager.py (modos atómicos)
 │   ├── engines/               # base.py, router.py y pytorch_backend.py (único backend activo v0.1, .ckpt/.th)
 │   ├── tasks/                 # base.py, acapella.py, instrumental.py, stems.py
 │   └── api/                   # server.py (factory create_app), routes_*.py, ws.py
-├── tests/                     # Suite de pruebas unitarias e integración sin GPU (pytest)
+├── tests/                     # Suite espejo unit/ e integration/ sin GPU (pytest)
 ├── ui_graphics/               # Solo desarrollo (excluido del release): shaders GLSL 3-Pass y SVG generators
 ├── LICENSE                    # Licencia MIT del proyecto
 ├── THIRD_PARTY_LICENSES.md    # Atribuciones y licencias de terceros (objetivo de inclusión en release)
@@ -300,7 +303,7 @@ npm --prefix frontend run build
 * **Política Zero-Idle (ADR-010):** la inferencia corre siempre en un subproceso hijo aislado (`spawn`); en estado *idle* el proceso padre mantiene **0 modelos en VRAM/RAM**.
 * **Backend único v0.1 y gating de modos:** `PyTorchBackend` (`audio-separator`) con **`.ckpt` / `.th`** es el único backend/formato activo en v0.1 (`cuda` `cu130`, `rocm`, `xpu`, `macos` MPS, `cpu`). `allowed_modes` y `mode_restrictions` se calculan sobre el backend efectivo (`override > config > detected > fallback`), y `POST /api/v1/models/plan` y `POST /api/v1/models/download` rechazan con HTTP `409` (`ERR_MODE_UNSUPPORTED_BY_BACKEND`) cualquier modo no permitido (en `cpu`, solo `light`).
 * **Modos atómicos e i18n:** los modos viven aislados en `<models_dir>/<mode_id>/` sin compartir archivos entre modos distintos. Todos los textos de usuario se añaden simultáneamente en `frontend/src/i18n/{cat,es,en}.json` manteniendo el orden de selector **`CAT | ES | EN`** y Español (`es`) por defecto.
-* **Ventana *frameless*, icono y reconciliación de límites en Windows (`window_bounds.py`, `app_icon.py`):** la ventana arranca sin borde nativo y maximizada dentro de `rcWork`, con tiradores invisibles de redimensionado (`WindowResizeHandles.ts`) y reconciliación automática ante suspensión/reanudación (`PowerModes.Resume`), desbloqueo de sesión (`SessionUnlock`) y cambios de pantalla/DPI (`DisplaySettingsChanged`) mediante `WindowSystemEventsWatcher` para evitar ventanas cortadas o fuera del monitor activo.
-* **Logs de diagnóstico y desinstalación:** `core/logging_utils.py` mantiene hasta 5 archivos rotativos en `<data_dir>/logs/` con redacción de tokens (`X-Session-Token` / `?token=`), y `scripts/uninstall.py` (100 % stdlib) limpia todos los directorios gestionados protegiendo siempre `output_dir`.
+* **Ventana *frameless*, icono y reconciliación de límites en Windows (`src/alchemix/desktop/`):** el subpaquete `desktop/` agrupa `window_bounds.py`, `window_lifecycle.py` y `app_icon.py` (dejando `src/alchemix/app.py` como *thin entrypoint*). La ventana arranca sin borde nativo y maximizada dentro de `rcWork`, con tiradores invisibles de redimensionado (`WindowResizeHandles.ts`); `WindowLifecycleController` coordina los eventos nativos, la reconciliación con *debounce* ante suspensión/reanudación (`PowerModes.Resume`), desbloqueo de sesión (`SessionUnlock`) y cambios de pantalla/DPI (`DisplaySettingsChanged`) mediante `WindowSystemEventsWatcher`, y el cierre limpio.
+* **Logs de diagnóstico y desinstalación:** `core/logging_utils.py` (`DiagnosticLogManager` y `resolve_session_log_path`) valida `ALCHEMIX_LOG_PATH` y mantiene hasta 5 archivos rotativos en `<data_dir>/logs/` con redacción de tokens (`X-Session-Token` / `?token=`), y `scripts/uninstall.py` (100 % stdlib) limpia todos los directorios gestionados protegiendo siempre `output_dir`.
 * **Licencias y modelos:** solo dependencias open source permisivas/OSI (`SIL OFL 1.1` para fuentes) y modelos públicos sin token (`gated: false`).
 * **Versionado y trazabilidad:** cualquier cambio en `spec/`, `docs/` o `Research/` debe mantener cabecera YAML Frontmatter válida y pasar `python .agents/hooks/check_versions.py`. Nunca modifiques `status` a `approved` ni incrementes `MAJOR`/`MINOR` sin aprobación explícita del usuario.
