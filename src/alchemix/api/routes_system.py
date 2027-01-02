@@ -28,7 +28,7 @@ from alchemix.core.runtime_backend import (
     compute_effective_mode_policy,
     resolve_effective_backend,
 )
-from alchemix.window_bounds import (
+from alchemix.desktop.window_bounds import (
     apply_maximized_bounds,
     apply_restored_bounds,
     get_window_hwnd,

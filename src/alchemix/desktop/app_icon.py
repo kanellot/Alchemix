@@ -38,7 +38,7 @@ def resolve_app_icon_path(platform_name: str | None = None) -> Path | None:
     target_platform = sys.platform if platform_name is None else platform_name
     filename = _icon_filename_for_platform(target_platform)
 
-    candidates: list[Path] = [Path(__file__).resolve().parent / "assets" / filename]
+    candidates: list[Path] = [Path(__file__).resolve().parents[1] / "assets" / filename]
     meipass = getattr(sys, "_MEIPASS", None)
     if isinstance(meipass, str) and meipass:
         candidates.append(Path(meipass) / "src" / "alchemix" / "assets" / filename)

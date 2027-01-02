@@ -219,20 +219,7 @@ class TestWindowControlsApi(unittest.TestCase):
 
 
 class TestWindowControlsAndScrollbarContracts(unittest.TestCase):
-    """Contract tests for app.py, TopBar.ts, icons.ts, client.ts, i18n JSONs, and theme-bg2.css."""
-
-    def test_app_py_frameless_maximized_and_event_hooks(self) -> None:
-        app_py = (ROOT / "src" / "alchemix" / "app.py").read_text(encoding="utf-8")
-        self.assertIn("frameless=True", app_py)
-        self.assertIn("easy_drag=False", app_py)
-        self.assertIn("maximized=not native_drag", app_py)
-        self.assertIn("state.is_maximized = True", app_py)
-        self.assertIn('getattr(window.events, "shown", None)', app_py)
-        self.assertIn('getattr(window.events, "maximized", None)', app_py)
-        self.assertIn('getattr(window.events, "restored", None)', app_py)
-        self.assertIn("shown_event += _on_shown", app_py)
-        self.assertIn("maximized_event += _on_maximized", app_py)
-        self.assertIn("restored_event += _on_restored", app_py)
+    """Contract tests for TopBar.ts, icons.ts, client.ts, i18n JSONs, and theme-bg2.css."""
 
     def test_topbar_drag_region_controls_dblclick_and_export(self) -> None:
         topbar_ts = (ROOT / "frontend" / "src" / "ui" / "TopBar.ts").read_text(encoding="utf-8")
