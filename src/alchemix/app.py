@@ -20,17 +20,17 @@ from alchemix.app_icon import (
 )
 from alchemix.core.config import ConfigManager, get_data_dir, get_models_dir
 from alchemix.core.jobs import cleanup_tmp_jobs
-from alchemix.core.logging_utils import DiagnosticLogManager, build_session_header, get_logs_dir
+from alchemix.core.logging_utils import (
+    DiagnosticLogManager,
+    build_session_header,
+    get_logs_dir,
+    resolve_session_log_path,
+)
 from alchemix.core.runtime_backend import (
     get_cached_hardware_profile,
     resolve_effective_backend,
 )
 from alchemix.installer.downloader import cleanup_part_files
-from alchemix.platform.logging_base import (
-    LOG_FILE_PREFIX,
-    LOG_FILE_SUFFIX,
-    SESSION_LOG_PATH_ENV_VAR,
-)
 from alchemix.window_bounds import (
     WindowSystemEventsWatcher,
     apply_maximized_bounds,
@@ -49,49 +49,6 @@ HOST = "127.0.0.1"
 WINDOW_TITLE = "Alchemix"
 BOUNDS_RECONCILE_DEBOUNCE_SEC = 0.30
 BOUNDS_RECONCILE_SETTLE_SEC = 1.20
-
-
-def resolve_session_log_path(logs_dir: Path) -> Path | None:
-    """Validate and return the inherited session log path from the environment, if safe."""
-    raw = os.environ.get(SESSION_LOG_PATH_ENV_VAR, "").strip()
-    if not raw:
-        return None
-    raw_path = Path(raw).expanduser()
-    if raw_path.is_symlink():
-        logger.warning(
-            "Ignoring symlink %s path: %s",
-            SESSION_LOG_PATH_ENV_VAR,
-            raw,
-        )
-        return None
-    resolved_dir = logs_dir.resolve()
-    resolved_target = raw_path.resolve()
-    if not resolved_target.is_relative_to(resolved_dir):
-        logger.warning(
-            "Ignoring %s outside logs directory %s: %s",
-            SESSION_LOG_PATH_ENV_VAR,
-            resolved_dir,
-            raw,
-        )
-        return None
-    if resolved_target.exists() and not resolved_target.is_file():
-        logger.warning(
-            "Ignoring %s pointing to non-file path: %s",
-            SESSION_LOG_PATH_ENV_VAR,
-            raw,
-        )
-        return None
-    if not (
-        resolved_target.name.startswith(LOG_FILE_PREFIX)
-        and resolved_target.name.endswith(LOG_FILE_SUFFIX)
-    ):
-        logger.warning(
-            "Ignoring %s with unexpected filename: %s",
-            SESSION_LOG_PATH_ENV_VAR,
-            raw,
-        )
-        return None
-    return resolved_target
 
 
 def run_startup_hygiene(output_dir: Path, models_dir: Path) -> tuple[int, int]:
@@ -423,6 +380,5 @@ __all__ = [
     "HOST",
     "WINDOW_TITLE",
     "main",
-    "resolve_session_log_path",
     "run_startup_hygiene",
 ]

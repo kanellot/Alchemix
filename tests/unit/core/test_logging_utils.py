@@ -18,7 +18,6 @@ import uvicorn
 from fastapi.testclient import TestClient
 
 from alchemix.api.server import SESSION_TOKEN_HEADER, AppState, create_app
-from alchemix.app import resolve_session_log_path
 from alchemix.core.config import AppConfig, ConfigManager
 from alchemix.core.errors import AssetUnreachableError
 from alchemix.core.logging_utils import (
@@ -32,6 +31,7 @@ from alchemix.core.logging_utils import (
     attach_subprocess_file_handler,
     build_session_header,
     detach_subprocess_file_handler,
+    resolve_session_log_path,
 )
 from alchemix.installer.downloader import (
     DownloadCancelledError,
@@ -271,40 +271,110 @@ def test_build_session_header_reuses_passed_hardware_profile(
 
 
 @pytest.mark.unit
-def test_resolve_session_log_path_validates_bounds_and_filename(
+def test_resolve_session_log_path_returns_resolved_path_when_valid(
     logs_dir: Path,
-    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     logs_dir.mkdir(parents=True, exist_ok=True)
     valid_path = logs_dir / f"{LOG_FILE_PREFIX}2027-01-01_12-00-00_000000{LOG_FILE_SUFFIX}"
-    outside_path = tmp_path / f"{LOG_FILE_PREFIX}outside{LOG_FILE_SUFFIX}"
-    traversal_path = logs_dir / ".." / f"{LOG_FILE_PREFIX}escape{LOG_FILE_SUFFIX}"
-    bad_name_path = logs_dir / "arbitrary.txt"
+    monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, str(valid_path))
+
+    result = resolve_session_log_path(logs_dir)
+
+    assert result == valid_path.resolve()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("raw_value", [None, "", "   "], ids=["unset", "empty", "whitespace"])
+def test_resolve_session_log_path_returns_none_when_missing_or_empty(
+    logs_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    raw_value: str | None,
+) -> None:
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    if raw_value is None:
+        monkeypatch.delenv(SESSION_LOG_PATH_ENV_VAR, raising=False)
+    else:
+        monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, raw_value)
+
+    result = resolve_session_log_path(logs_dir)
+
+    assert result is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("use_traversal", [False, True], ids=["outside", "traversal"])
+def test_resolve_session_log_path_rejects_outside_logs_dir(
+    logs_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    use_traversal: bool,
+) -> None:
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    candidate = (
+        logs_dir / ".." / f"{LOG_FILE_PREFIX}escape{LOG_FILE_SUFFIX}"
+        if use_traversal
+        else tmp_path / f"{LOG_FILE_PREFIX}outside{LOG_FILE_SUFFIX}"
+    )
+    monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, str(candidate))
+
+    result = resolve_session_log_path(logs_dir)
+
+    assert result is None
+
+
+@pytest.mark.unit
+def test_resolve_session_log_path_rejects_directory(
+    logs_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    logs_dir.mkdir(parents=True, exist_ok=True)
     dir_as_log = logs_dir / f"{LOG_FILE_PREFIX}dir{LOG_FILE_SUFFIX}"
     dir_as_log.mkdir()
-
-    monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, str(valid_path))
-    assert resolve_session_log_path(logs_dir) == valid_path.resolve()
-
-    monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, str(outside_path))
-    assert resolve_session_log_path(logs_dir) is None
-
-    monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, str(traversal_path))
-    assert resolve_session_log_path(logs_dir) is None
-
     monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, str(dir_as_log))
-    assert resolve_session_log_path(logs_dir) is None
 
-    monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, str(bad_name_path))
-    assert resolve_session_log_path(logs_dir) is None
+    result = resolve_session_log_path(logs_dir)
 
+    assert result is None
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "arbitrary.txt",
+        f"other_prefix_2027-01-01_12-00-00_000000{LOG_FILE_SUFFIX}",
+        f"{LOG_FILE_PREFIX}2027-01-01_12-00-00_000000.txt",
+    ],
+    ids=["arbitrary", "invalid_prefix", "invalid_suffix"],
+)
+def test_resolve_session_log_path_rejects_invalid_filename(
+    logs_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    filename: str,
+) -> None:
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    candidate = logs_dir / filename
+    monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, str(candidate))
+
+    result = resolve_session_log_path(logs_dir)
+
+    assert result is None
+
+
+@pytest.mark.unit
+def test_resolve_session_log_path_rejects_symlink(
+    logs_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    valid_path = logs_dir / f"{LOG_FILE_PREFIX}2027-01-01_12-00-00_000000{LOG_FILE_SUFFIX}"
     monkeypatch.setenv(SESSION_LOG_PATH_ENV_VAR, str(valid_path))
     monkeypatch.setattr(Path, "is_symlink", lambda self_path: self_path == valid_path)
-    assert resolve_session_log_path(logs_dir) is None
 
-    monkeypatch.delenv(SESSION_LOG_PATH_ENV_VAR, raising=False)
-    assert resolve_session_log_path(logs_dir) is None
+    result = resolve_session_log_path(logs_dir)
+
+    assert result is None
 
 
 @pytest.mark.unit
