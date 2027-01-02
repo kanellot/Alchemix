@@ -1,0 +1,71 @@
+"""Desktop window integration: icons, native bounds, and lifecycle management."""
+
+from __future__ import annotations
+
+from alchemix.desktop.app_icon import (
+    APP_USER_MODEL_ID,
+    apply_macos_dock_icon,
+    apply_windows_window_icon,
+    build_webview_start_kwargs,
+    resolve_app_icon_path,
+    set_windows_app_user_model_id,
+)
+from alchemix.desktop.window_bounds import (
+    WindowSystemEventsWatcher,
+    apply_maximized_bounds,
+    apply_restored_bounds,
+    attach_windows_display_listeners,
+    bounds_overflow_work_area,
+    clamp_bounds_to_work_area,
+    compute_centered_bounds,
+    compute_default_restored_bounds,
+    get_monitor_work_area,
+    get_window_dpi_scale,
+    get_window_hwnd,
+    get_window_rect,
+    is_native_window_maximized,
+    is_windows,
+    reconcile_window_bounds,
+    reset_native_window_state_normal,
+    set_window_bounds,
+    set_window_min_size,
+    start_native_drag,
+    start_native_resize,
+)
+from alchemix.desktop.window_lifecycle import (
+    BOUNDS_RECONCILE_DEBOUNCE_SEC,
+    BOUNDS_RECONCILE_SETTLE_SEC,
+    WindowLifecycleController,
+)
+
+__all__ = [
+    "APP_USER_MODEL_ID",
+    "BOUNDS_RECONCILE_DEBOUNCE_SEC",
+    "BOUNDS_RECONCILE_SETTLE_SEC",
+    "WindowLifecycleController",
+    "WindowSystemEventsWatcher",
+    "apply_macos_dock_icon",
+    "apply_maximized_bounds",
+    "apply_restored_bounds",
+    "apply_windows_window_icon",
+    "attach_windows_display_listeners",
+    "bounds_overflow_work_area",
+    "build_webview_start_kwargs",
+    "clamp_bounds_to_work_area",
+    "compute_centered_bounds",
+    "compute_default_restored_bounds",
+    "get_monitor_work_area",
+    "get_window_dpi_scale",
+    "get_window_hwnd",
+    "get_window_rect",
+    "is_native_window_maximized",
+    "is_windows",
+    "reconcile_window_bounds",
+    "reset_native_window_state_normal",
+    "resolve_app_icon_path",
+    "set_window_bounds",
+    "set_window_min_size",
+    "set_windows_app_user_model_id",
+    "start_native_drag",
+    "start_native_resize",
+]

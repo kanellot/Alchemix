@@ -6,6 +6,7 @@ import contextlib
 import importlib
 import json
 import logging
+import os
 import platform
 import threading
 from datetime import UTC, datetime
@@ -33,11 +34,56 @@ MAX_CLIENT_ERROR_STACK_LEN = 8192
 
 SUBPROCESS_LOGGER_NAMES: tuple[str, ...] = ("alchemix", "audio_separator", "separator")
 
+logger = logging.getLogger(__name__)
+
 
 def get_logs_dir(data_dir: Path | None = None) -> Path:
     """Return the managed directory for rotating diagnostic session logs."""
     base = Path(data_dir) if data_dir is not None else get_data_dir()
     return base / "logs"
+
+
+def resolve_session_log_path(logs_dir: Path) -> Path | None:
+    """Validate and return the inherited session log path from the environment, if safe."""
+    raw = os.environ.get(SESSION_LOG_PATH_ENV_VAR, "").strip()
+    if not raw:
+        return None
+    raw_path = Path(raw).expanduser()
+    if raw_path.is_symlink():
+        logger.warning(
+            "Ignoring symlink %s path: %s",
+            SESSION_LOG_PATH_ENV_VAR,
+            raw,
+        )
+        return None
+    resolved_dir = logs_dir.resolve()
+    resolved_target = raw_path.resolve()
+    if not resolved_target.is_relative_to(resolved_dir):
+        logger.warning(
+            "Ignoring %s outside logs directory %s: %s",
+            SESSION_LOG_PATH_ENV_VAR,
+            resolved_dir,
+            raw,
+        )
+        return None
+    if resolved_target.exists() and not resolved_target.is_file():
+        logger.warning(
+            "Ignoring %s pointing to non-file path: %s",
+            SESSION_LOG_PATH_ENV_VAR,
+            raw,
+        )
+        return None
+    if not (
+        resolved_target.name.startswith(LOG_FILE_PREFIX)
+        and resolved_target.name.endswith(LOG_FILE_SUFFIX)
+    ):
+        logger.warning(
+            "Ignoring %s with unexpected filename: %s",
+            SESSION_LOG_PATH_ENV_VAR,
+            raw,
+        )
+        return None
+    return resolved_target
 
 
 def collect_runtime_diagnostics() -> dict[str, Any]:
@@ -357,4 +403,5 @@ __all__ = [
     "get_logs_dir",
     "prune_old_logs",
     "redact_secrets",
+    "resolve_session_log_path",
 ]

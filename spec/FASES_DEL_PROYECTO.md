@@ -1,10 +1,10 @@
 ---
 doc_id: SPEC-PHASES
-version: "0.1.2"
+version: "0.1.3"
 spec_series: "0.1"
 status: "approved"
 applies_to_app: "0.1.x"
-last_updated: "2026-12-27"
+last_updated: "2027-01-02"
 ---
 
 # Fases del Proyecto — Alchemix
@@ -50,13 +50,13 @@ last_updated: "2026-12-27"
 * **Objetivo:** Consolidar la experiencia de escritorio, el rendimiento, el empaquetado nativo de archivo único y la observabilidad para publicar la primera **prerelease de *alpha testing*** (**`v0.1.0-alpha.1`**) multiplataforma.
 * **Hitos y entregables completados/incluidos en Fase 3:**
   * **Reconversión gráfica UI sin mosaicos (`ADR-011`):** Sustitución de las 15 losetas raster por **SVG vectorial nativo + motor WebGL 3-Pass *event-driven*** (720p–4K sin *tiling*, **0 % GPU en reposo**, fallback automático a CSS) y pipeline `scripts/bake_ui_assets.py` en 100 % stdlib (`vector_svg_and_webgl`).
-  * **Ventana *frameless*, redimensionado y seguridad de límites (`E07`/`E12`/`E15`/`E31`):** Barra superior integrada con controles BG2 y arrastre `pywebview-drag-region`, inicio maximizado, tiradores invisibles de redimensionado (`WindowResizeHandles.ts` + anchura mínima dinámica) y reconciliación de límites ante suspensión/reanudación y cambios de pantalla en Windows (`window_bounds.py`).
+  * **Ventana *frameless*, redimensionado y seguridad de límites (`E07`/`E12`/`E15`/`E31`):** Barra superior integrada con controles BG2 y arrastre `pywebview-drag-region`, inicio maximizado, tiradores invisibles de redimensionado (`WindowResizeHandles.ts` + anchura mínima dinámica) y reconciliación de límites ante suspensión/reanudación y cambios de pantalla en Windows (`src/alchemix/desktop/window_bounds.py` y `window_lifecycle.py`).
   * **Desinstalación limpia completa (`E16`):** Flujo en Ajustes (`06`) y `scripts/uninstall.py` (100 % stdlib) que elimina todos los directorios gestionados protegiendo siempre `output_dir`.
   * **Logs de diagnóstico rotativos (`E17`/`E19`):** Captura en texto plano (`<data_dir>/logs/`, hasta 5 sesiones rotativas, activada por defecto en `0.1.x`) con redacción estricta de tokens y acceso directo desde Ajustes (`06`).
   * **Motor único `PyTorchBackend` (`E25`):** Consolidación en un único backend activo (`audio-separator`, `.ckpt`/`.th`) para las 5 configuraciones (`cuda` `cu130`, `rocm`, `xpu`, `macos` MPS, `cpu` solo `light`), con gating HTTP `409 ERR_MODE_UNSUPPORTED_BY_BACKEND`.
   * **Optimización CPU (`E27`/`E28`):** Desactivación de EcoQoS / *power throttling* en Windows y política dinámica de hilos/afinidad P-core (`core/cpu_tuning.py`).
   * **Empaquetado nativo de archivo único (`E21`):** Thin Bootstrapper `< 80 MiB` por plataforma (`Alchemix-x64-windows.exe` NSIS, `Alchemix-x86_64-linux.AppImage`, `Alchemix-arm64-macos.dmg`) con `uv` empaquetado (`launcher/entrypoint.py` + `scripts/packaging/`).
-  * **Identidad visual del ejecutable (`E22`/`E23`):** Icono oficial de caldero dorado (`src/alchemix/assets/alchemix.{ico,icns,png}`) integrado en ventana, barra de tareas/Dock e instaladores (`app_icon.py`).
+  * **Identidad visual del ejecutable (`E22`/`E23`):** Icono oficial de caldero dorado (`src/alchemix/assets/alchemix.{ico,icns,png}`) integrado en ventana, barra de tareas/Dock e instaladores (`src/alchemix/desktop/app_icon.py`).
   * **Cierre de *alpha testing*:** Sincronización documental, verificación de licencias y preparación de la prerelease **`v0.1.0-alpha.1`**.
 * **Gate de cierre:** Auditoría y tests en verde + `check_versions.py` en verde + validación del release `v0.1.0-alpha.1` (prerelease) + aprobación explícita del usuario.
 
